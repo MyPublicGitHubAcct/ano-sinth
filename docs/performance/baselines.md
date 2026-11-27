@@ -6,6 +6,30 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-27: M1.6 the arpeggiator's pattern, stage 1
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-pattern]"`, 100 samples per benchmark, four runs; the table gives each row's median.
+- **What is measured** ([arpeggiator-pattern.md](../dsp/arpeggiator-pattern.md#cpu)): one step of the stage-1 prototype's `Pattern` (ns per step, not per sample), a key pressed and released in `HeldNotes`, and the stand-in clock with keys held and no event in a 512-sample block.
+
+| Benchmark | ns |
+|---|---:|
+| Up, 3 keys (a step) | 18.5 |
+| Up, 128 keys, Octave 4 | 35.6 |
+| Ordered, 128 keys, Octave 4 | 17.2 |
+| Random shuffle, 128 keys, Octave 4 | 39.1 |
+| Chord, 128 keys (128 notes) | 1,784 |
+| by index, a change every step, Up/Down, 128 keys, Octave 4 | 38.5 |
+| by pitch, a change every step, Up/Down, 128 keys, Octave 4 | 4,369 |
+| a key pressed and released, 16 held | 4.6 |
+| the stand-in clock, keys held, no event (a 512-sample block) | 3 |
+
+### Observations
+
+- **A step costs tens of nanoseconds** for any held chord, and nothing runs between steps. At most one step every 900 samples (1/64 at 200 BPM), so even by pitch's worst case (a 1022-step search after a change at every step) is under 5 ns per sample.
+- **Chord over 128 keys is O(n²)** in the set's select (each `sorted(i)` clears i bits); stage 2 can walk the bits once.
+
+---
+
 ## 2026-11-23: M1.5 global routes, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[global-routes]"`, 100 samples per benchmark, four runs; the table gives each row's median (the no-routes row spread 126.4–129.1).

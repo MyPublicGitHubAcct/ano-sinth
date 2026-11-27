@@ -2,6 +2,7 @@
 add_executable(anoesis_dsp_tests
     library_test.cpp
     benchmarks/amp_link_benchmark.cpp
+    benchmarks/arp_pattern_benchmark.cpp
     benchmarks/destination_benchmark.cpp
     benchmarks/foundations_benchmark.cpp
     benchmarks/drift_benchmark.cpp
@@ -85,6 +86,8 @@ add_executable(anoesis_dsp_tests
     oscillators/waveform_test.cpp
     output/output_stage_test.cpp
     resampling/oversampler_test.cpp
+    sequencing/arp_pattern_candidates_test.cpp
+    sequencing/arp_pattern_report.cpp
     support/allocation_counter.cpp
     voice/allocation_report.cpp
     voice/amp_link_report.cpp

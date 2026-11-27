@@ -79,7 +79,19 @@ The project owner's screenshots of the demo (2026-11-23) settle AR1's menu, AR13
 
 AR19 (the pages) and AR20 (the panel menu) are new. Requirements went to tasks 2, 3 and 5. Task 1 is done.
 
-**Next:** M1.6 task 2 (the pattern), stage 1.
+Task 2 (the pattern) is in progress (2026-11-27). Stage 1 prototyped every candidate in `tests/dsp/sequencing/` and measured them ([arpeggiator-pattern.md](docs/dsp/arpeggiator-pattern.md)). The prototype is a 128-key held set, the 10 modes as a `constexpr` registry, a `Pattern`, and a stand-in clock feeding the real `VoiceAllocator`. Found:
+- **By pitch is the best rule for a changing set**, but only when "the note after the last one" follows the cycle's own order. Over 2000 random changes per mode it never leaves a key unheard and repeats only at the turns. Comparing sounding pitches skips notes once the keys span more than an octave (18.6% of changes, Up at Octave 2). By index repeats or skips at 17–39% of changes, by counter is the worst, and restart stumbles at every change.
+- **The empty-set check must run after every event at a sample.** Run after each event, a quantised chord change restarts the pattern only when the host sends the offs first.
+- **The Up/Down readings** differ only in which variant repeats the ends. The developer's example can't tell them apart (AR2).
+- **Wrap's two readings** differ only above the pattern's length.
+- **A gather window for a loose chord** helps only when it is longer than the spread, and it delays every phrase.
+- **Today's allocator clamps a note past 0–127** to a wrong pitch (new AR21).
+- **Every candidate is the same to the bit** at host blocks 1/37/4096 (80 of 80), with no allocation.
+- **CPU:** a step costs 17–39 ns for a held chord, and 4.4 µs at worst for by pitch's search.
+
+Recommended: a new `sequencing` area; the registry; note-major; Wrap restarting every N steps; an independent Random draw; Step from the newest key; **by index**, kept replaceable so M1.13 can switch to by pitch; the empty-set check after every event at a sample; notes ending at their gate; no gather window; notes past the range skipped. 536 tests pass on macOS in debug. The recommendations await the project owner's decision.
+
+**Next:** the project owner's decision on M1.6 task 2, then stage 2.
 
 **Phase 5 (VCV Rack modules) added to the plan** (2026-11-14). Not started. It starts after Phase 2 (D10, decided 2026-11-14). Its license and distribution are still open (D11).
 
@@ -473,7 +485,7 @@ Written: [filter theory](docs/dsp/filter-theory.md), [filters](docs/dsp/filters.
     - **Not captured:** the LCD at Wrap's and Swing's ends. They are now the first step of AR15's protocol, for M1.13 or a later screenshot.
 
     Task 1 is done.
-- [ ] **Task 2: The pattern** (the modes, Octave, Wrap, the held-note set; AR1–AR9, AR16). Stage 1 prototypes and measures:
+- [~] **Task 2: The pattern** (the modes, Octave, Wrap, the held-note set; AR1–AR9, AR16). Stage 1 prototypes and measures:
   - each mode as a pure function of the set and the step number, with the Up/Down variants' two readings and note-major against octave-major octaves;
   - Wrap's count;
   - Random as an independent draw, a shuffle and a walk;
@@ -488,6 +500,8 @@ Written: [filter theory](docs/dsp/filter-theory.md), [filters](docs/dsp/filters.
   - **The modes** are exactly the 10, in the menu's order (Up, Down, Up/Down, Up/Down2, Down/Up, Down/Up2, Random, Ordered, Step, Chord). That is the registry's order and the parameter's value order (M1.9). The labels are ours (M1.11).
   - **There is no step-length parameter.** Wrap (0–16) is the only length, in every mode, including the step modes. Its bottom value reads "-", so Wrap 0 means off: each mode's natural length, and 16 steps in the step modes. That is the candidate to build on, and AR4 still measures it.
   - **The pages are a view** (8 steps each). They don't enter the pattern (AR19).
+
+  *Status (2026-11-27): stage 1 is done* ([arpeggiator-pattern.md](docs/dsp/arpeggiator-pattern.md); the prototype in [arp_pattern_candidates.hpp](tests/dsp/sequencing/arp_pattern_candidates.hpp); the report `"[arp-pattern-report]"`; the benchmark `"[arp-pattern]"`; inventory AR2–AR9 annotated, AR21 new). Every candidate the plan lists was prototyped, plus a rule by counter (a pure function of the set and the step), when an empty set ends a sequence, a gather window and notes past 0–127, and measured as summarised under Current status. Fourteen recommendations, listed in [the doc](docs/dsp/arpeggiator-pattern.md#recommendations), await the project owner's decision.
 - [ ] **Task 3: The clock** (Time, Gate, Swing, the events; AR10, AR15, S1, S4, S7–S10). Steps and gate ends at exact samples from the sequence's start, under tempo steps and ramps (the phase within a step kept, S9). The swing's law and the gate under swing. Gate 100% (off before on) and Gate 0. The onset's fraction of a sample to `noteOn(since)`. An external clock and reset in place of the tempo (R1). Bit for bit at host blocks 1/37/4096, and three hours at 1/8T and 93 BPM on the right samples (tempo-sync's test). *Requirement from task 1 (2026-11-23, the demo's panel): Swing is a 0–200 parameter (its knob's marks), with 0 straight (both presets shown sit at 0), so each candidate law maps 0–200 to the off-beat's delay. Candidates: 200 as a 75% pair (s/200 of half a step); 100 as a triplet feel and 200 as an 83% pair; or 100 as something else. The LCD at 0, 100 and 200 (AR15's first step) narrows them down. Gate's LCD reads "50.00 %" at its centre, to two decimals, so Gate is probably a continuous 0–100 %, not whole percents.*
 - [ ] **Task 4: The step sequencer, velocity and Step Velocity** (AR11–AR13, AR18, M23). Transpose, velocity and the rest, and Hold (a tie: no note-off, so the next note overlaps). The five velocity modes and the Step+Key and Step+Hold mixes. **Step Velocity replaces M1.5's stand-in.** *Requirement from M1.5 task 3 (decided 2026-11-22, [modulation-sources.md](docs/dsp/modulation-sources.md#the-decision)): the developer: "The gate is indeed always on", so **the step sequencer runs as a modulation source whether or not the arpeggiator is on** ("The arp does not need the step values"). Step Velocity is one global value, the current step's velocity (0–1), replacing M1.5's stand-in input (`modulation::SourceContext::stepVelocity`, [source_context.hpp](libs/dsp/include/anoesis/dsp/modulation/source_context.hpp); `SourceContext::stepVelocity` in the prototype). Each step's value arrives as an event at its sample and splits the block, so the value is constant between events and its bound from its two ends stays exact. M23 settles what clocks it, what a "-" step ("will skip the step") and a hold step output, and whether a note restarts the pattern.* *From M1.5 task 5 (decided 2026-11-23): no change. Step Velocity is a global source, so a route from it to a global destination (M1.7) reads the same value the voices read.*
 - [ ] **Task 5: Into the voices, and hand-offs** (AR16, AR17; AR19 and AR20 as hand-offs).
@@ -502,7 +516,7 @@ Written: [filter theory](docs/dsp/filter-theory.md), [filters](docs/dsp/filters.
     - onto R1: the clock and reset inputs.
   - Close the milestone: the docs, PLAN.md, and the Decisions log.
 
-**Docs:** [arpeggiator.md](docs/dsp/arpeggiator.md) (started in task 1): arpeggiator design; MIDI event scheduling inside an audio block; swing.
+**Docs:** [arpeggiator.md](docs/dsp/arpeggiator.md) (started in task 1): arpeggiator design; MIDI event scheduling inside an audio block; swing. [arpeggiator-pattern.md](docs/dsp/arpeggiator-pattern.md) (task 2): the pattern.
 
 ### M1.7 Master effects (§10)
 Each effect is a standalone, reusable `libs/dsp` processor. Add them to the fixed chain with bypass switches.
