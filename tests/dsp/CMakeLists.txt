@@ -88,6 +88,7 @@ add_executable(anoesis_dsp_tests
     resampling/oversampler_test.cpp
     sequencing/arp_pattern_candidates_test.cpp
     sequencing/arp_pattern_report.cpp
+    sequencing/arp_pattern_test.cpp
     support/allocation_counter.cpp
     voice/allocation_report.cpp
     voice/amp_link_report.cpp

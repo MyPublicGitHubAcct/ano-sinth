@@ -4,7 +4,8 @@ M1.6 task 2. [arpeggiator.md](arpeggiator.md) splits an arpeggiator into three p
 
 - **Theory:** a mode as a function of a position in a cycle; what "the next note" means when the set changes, and why "the next higher pitch" isn't it once the keys span more than an octave; Wrap as a restart against a cap; three kinds of random; when an empty set ends a sequence.
 - **Sylenth1:** what is known, from the inventory ([§9](../reference/sylenth1-features.md#the-arpeggiator-what-is-known), AR1–AR9, AR16; AR21 is new).
-- **Stage 1:** a prototype with every candidate as a setting, measured on its own and rendered through the real `VoiceAllocator`; the recommendations. Chosen by the project owner on 2026-11-27, every one ([The decision](#the-decision)). Stage 2 builds them.
+- **Stage 1:** a prototype with every candidate as a setting, measured on its own and rendered through the real `VoiceAllocator`; the recommendations. Chosen by the project owner on 2026-11-27, every one ([The decision](#the-decision)).
+- **Stage 2:** built in `libs/dsp` as `anoesis::dsp::sequencing` (`HeldNotes`, the mode registry, `Pattern`), bit for bit the prototype as decided, with its tests, deliberate breaks and CPU ([As built](#as-built)).
 
 Read [arpeggiator.md](arpeggiator.md) first. Its theory section introduces the modes, the Up/Down variants, the octave orders and the three rules for a changing set, and this page builds on them.
 
@@ -290,7 +291,7 @@ A step comes at most once every 900 samples (1/64 at 200 BPM, 48 kHz). So even b
 
 ## Recommendations
 
-*Stage 1's recommendations, as written. Chosen by the project owner on 2026-11-27, every one ([The decision](#the-decision)).*
+*Stage 1's recommendations, as written. Chosen by the project owner on 2026-11-27, every one ([The decision](#the-decision), [As built](#as-built)).*
 
 | # | Question | Recommendation | Why | Alternatives | Settled by |
 |---|---|---|---|---|---|
@@ -342,6 +343,81 @@ Chosen by the project owner on 2026-11-27: every recommendation (Decisions log).
 - **Hand-offs:** to tasks 3, 4 and 5 and M1.9, as listed under [What this pushes on to later tasks](#what-this-pushes-on-to-later-tasks).
 
 **The inventory:** AR2–AR9 and AR21 keep their hypotheses, and the demo settles them in M1.13.
+
+## As built
+
+Stage 2 (2026-11-27) built the decision in a new area of `libs/dsp`, [sequencing/](../../libs/dsp/include/anoesis/dsp/sequencing/), namespace `anoesis::dsp::sequencing`. It is the stage-1 prototype in its default settings (which are the decided ones) to the bit, and nothing in it allocates. It isn't wired into anything yet: task 3's clock calls it, and task 5 puts it before the allocator.
+
+### The structure
+
+- **[held_notes.hpp](../../libs/dsp/include/anoesis/dsp/sequencing/held_notes.hpp), `HeldNotes`:** one entry per MIDI key (`keyCount`, 128). Pitch order is two 64-bit words: `sorted(i)` finds the i-th lowest key by popcount, and **`forEachSorted(f)` walks the bits once**, lowest first. Press order is a list (`pressed(i)`, `newest()`). A key pressed again while held moves to the end of the press order and takes its new velocity. Velocities are held to 1–127, and keys outside 0–127 are ignored. `sameAs()` compares the keys and their press order, so a velocity change alone isn't a set change. 280 bytes.
+- **[arp_modes.hpp](../../libs/dsp/include/anoesis/dsp/sequencing/arp_modes.hpp), the registry:** `ArpMode` in the menu's order (up, down, upDown, upDown2, downUp, downUp2, random, ordered, step, chord). `modeEntries` lists each row with its enum value, `modeRows` places them by it, and two `static_assert`s check that every mode has exactly one row and that every row has its functions. A row is a key (the prototype's, for presets), a `ModeKind` (pitch-order walk, press-order walk, random, step, chord) and three functions of n, the number of notes in the expanded set: `length(n)`, `index(p, n)` and `ascending(p, n)`. The plain Up/Down and Down/Up have `turnOnceLength` (2n − 2, 1 for n = 1) and the "2" variants `turnTwiceLength` (2n), so AR2's swap, if the demo asks for it, is in four rows. Unlike the modulation registries, the rows carry their keys: the mode menu's saved values are the arpeggiator's own, and a test pins them to the prototype's.
+- **[arp_pattern.hpp](../../libs/dsp/include/anoesis/dsp/sequencing/arp_pattern.hpp), `Pattern`:** `Pattern(seed)`, `reset()` (as prepared: a new sequence, and Random's stream from its seed), `start()` (a new sequence; also R1's external reset; Random's stream goes on), `next(held, settings, out)` once per step, and `steps()`. `PatternSettings` carries only the decided controls: `mode`, `octaves` (held to 1–4), `wrap` (0–16, above 16 is 16) and the 16 `transpose`s. The settings are read at every step. `StepNotes` holds up to 128 notes, each a key and its velocity; `add()` drops a note outside 0–127, which is the skip.
+  - **The walks:** n = keys × octaves, the position from Wrap and the continuation, the expanded index from the row, and then note-major: the key `e mod keys` (in pitch or press order) and the octave `e / keys`.
+  - **Random:** `uniform(n)`, Lemire's multiply-shift of `nextUint32()` (the high 32 bits of 32 random bits times n), from the pattern's own `dsp::Random`. It has no position, so Wrap doesn't touch it.
+  - **Step and Chord:** a 16-step position under Wrap; Step adds the step's transpose to `newest()`, and Chord to every key, through `forEachSorted()`. That makes Chord O(n), not stage 1's O(n²) (each `sorted(i)` cleared i bits).
+  - **Wrap:** a count of steps since the last restart. When it reaches Wrap, the position goes back to 0, whatever the cycle's length.
+  - **A changing set: `continued(length)`,** one private function, is the only place the rule lives. By index, it is the old cycle's next position, modulo the new cycle's length. For an unchanged set that is simply the next position. M1.13 would replace this one function to continue by pitch, which needs the last note's place in the cycle's own order and its direction.
+  - **An empty set** plays nothing and leaves the pattern where it was. The prototype never sees one, because its clock ends the sequence first, and task 3's clock will do the same.
+
+Everything is `noexcept`, with fixed sizes, no allocation, no exceptions, RTTI or OS calls. It uses C++20 (`<bit>`, `<span>`, `std::cmp_less`, designated initializers) and nothing from C++23, so R0's Rack build can include it if its standard reaches C++20.
+
+### What differs from the prototype, and why
+
+Nothing in what it plays. The library drops what the decision didn't choose: the other candidates' settings and state, and the copy of the held set the prototype made at every step to detect a change, which by index doesn't need. One reading is worth stating, because the plan's shorthand for by index ("the old position + 1, modulo the new cycle") could be read two ways. The prototype keeps the next position modulo the *old* cycle, and then takes it modulo the new one. So when the old cycle has just ended, a longer new cycle starts at its position 0, not at old + 1 (C3 E3 G3, A3 added after G3: C3 E3 G3 A3, not A3 first). The library does the same, and a test pins it.
+
+### Tests (stage 2)
+
+[arp_pattern_test.cpp](../../tests/dsp/sequencing/arp_pattern_test.cpp), 20 cases (`[sequencing]`), with [arp_library_clock.hpp](../../tests/dsp/sequencing/arp_library_clock.hpp), a copy of the stand-in clock with only the decided rules, driving the library:
+
+- **The pieces on their own:**
+  - `HeldNotes`: both orders, a re-press, a release, both 64-bit words, keys and velocities past the range, all 128 keys held, `forEachSorted()`, and `sameAs()` (a velocity change alone is the same set; order, fewer keys or another key isn't);
+  - the registry: placement (each entry's row at its enum value, and `static_assert`s on the kinds), the menu's order, the keys unique and the prototype's; each walk's length, index and direction for n = 1–6;
+  - each mode's cycle on C3 E3 G3, one and two keys; Octave note-major (Up/Down turning at the top of the top octave, Ordered repeating the press order, 0 counting as 1 and 9 as 4, Random a third per octave at Octave 3, the step modes ignoring it); Wrap restarting shorter and longer than the pattern, the developer's example, above 16, the step modes at 0, 16 and 5, Random untouched; Step from the newest key and Chord from every key, with their velocities; a changing set by index on the doc's cases; notes past the range (Up at Octave 4, Step from C9 and from A#-1, Chord dropping only the one note); each note's velocity; an empty set; Random reproducible from its seed, `reset()` repeating the draws and `start()` continuing them, and `start()` mid-sequence playing as a fresh pattern, Wrap's count included.
+- **Bit for bit the prototype**, every step's notes and velocities, side by side from the same seed:
+  - every mode × Octave 1–4 × Wrap 0–16 over random sets of 1–40 keys (some anywhere in 0–127) with random velocities and transposes (some past ±24), each from its own seed: 190,400 steps;
+  - the same 680 settings with keys pressed, re-pressed and released at random between steps (48,999 changes over 97,920 steps);
+  - the mode, Octave and Wrap changed at random between steps;
+  - the transposes and notes past the range, at Octave 4.
+- **Through the real `VoiceAllocator`:** the library's clock at host blocks of 1, 37 and 4096 against the prototype's `Arp`, to the bit, with no allocation (`AllocationCounter`), on stage 1's scripts: the busy script (every mode, at Octave 1 Wrap 0 and at Octave 3 Wrap 5 with transposes), a quantised chord change and a gap shorter than a step (Octave 4, Wrap 16, transposes up to ±24) and a legato melody, for six modes. 96 library renders, every one the prototype's.
+
+The prototype is unchanged: its 14 cases pass, and its report prints the same tables.
+
+**Red first.** Against inert headers, the registry's `static_assert`s failed to compile. With those set aside, 19 of the 20 cases failed. The empty-set case passed, since an inert pattern plays nothing; a deliberate break below covers it.
+
+**Deliberate breaks:** 22 single mutations, each tried alone and reverted. All 22 are caught, by 1–10 failing cases each:
+
+- **the modes:** the Up/Down variants swapped (8 cases); an off-by-one in the turn's index, so the plain variant repeats the top (8); Ordered in pitch order (7);
+- **Octave:** octave-major (10); Octave not held to 4 (1, after a fix below); Random ignoring Octave (8);
+- **Wrap:** shortening only (5); applying to Random by restarting its draws (7); the step modes 8 steps long at Wrap 0 (5);
+- **a changing set:** by counter (9); by index read as the old position + 1 modulo the new cycle (5); a restart when the length changes (2);
+- **the step modes and the range:** Step from the lowest key (7); a clamp in place of the skip (5); Chord's notes all at the newest key's velocity (4);
+- **the held set:** a re-pressed key keeping its place in the press order (5); `sameAs()` ignoring the press order (1); a walk's note taking the velocity of the sounding note instead of its key's (5);
+- **Random and the sequence:** `reset()` keeping Random's stream (1); `start()` restarting it (3); a draw by modulo in place of multiply-shift (6); an empty set counting as a step (1).
+
+One survived its first run: Octave not held to 4. The test compared 8 steps at Octave 9 with 8 at Octave 4, and two keys over 4 octaves are exactly 8 notes, so the steps agreed. The test now plays 10 steps: the ninth must be C3 again, not C7. With that, it fails. One break first didn't compile (an unused parameter), and was rewritten to compile.
+
+### CPU (stage 2)
+
+One step (`tools/bench.sh "[arp-pattern]"`, four runs, medians, ns per step; [baselines](../performance/baselines.md#2026-11-27-m16-the-arpeggiators-pattern-as-built)). The prototype runs again beside the library in the same build:
+
+| Benchmark | prototype | library |
+|---|---:|---:|
+| Up, 3 keys | 18.6 | 6.1 |
+| Up, 128 keys, Octave 4 | 35.5 | 21.7 |
+| Ordered, 128 keys, Octave 4 | 17.2 | 6.6 |
+| Chord, 128 keys (128 notes) | 1,880 | 125 |
+| Random (independent), 128 keys, Octave 4 | 40.1 | 31.3 |
+| by index, a change every step, Up/Down, 128 keys, Octave 4 | 38.3 | 27.5 |
+| a key pressed and released, 16 held | 4.6 | 4.7 |
+| the stand-in clock, keys held, no event, per 512-sample block | 3 | 4 |
+
+- **Every step is cheaper.** The prototype copied the held set (280 bytes) at every step to detect a change, which by index doesn't need. That copy was most of a small set's step (18.6 → 6.1 ns).
+- **Chord is 15× cheaper** (1,880 → 125 ns for 128 notes), because it walks the set's bits once instead of calling `sorted(i)` for each key (O(n²)).
+- **A key press and release costs what it did.** A first version, with hand-written loops in place of `std::ranges::find` and `std::copy`, cost 6.9 ns and was changed back.
+- **The clock rows** are the tests' stand-in clock on each pattern, a few nanoseconds per block between steps either way.
+
+A step comes at most once every 900 samples (1/64 at 200 BPM, 48 kHz), so even Chord over all 128 keys is under 0.2 ns per sample.
 
 ## References
 

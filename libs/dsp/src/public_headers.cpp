@@ -47,6 +47,9 @@
 #include <anoesis/dsp/output/peak_meter.hpp>
 #include <anoesis/dsp/resampling/halfband.hpp>
 #include <anoesis/dsp/resampling/oversampler.hpp>
+#include <anoesis/dsp/sequencing/arp_modes.hpp>
+#include <anoesis/dsp/sequencing/arp_pattern.hpp>
+#include <anoesis/dsp/sequencing/held_notes.hpp>
 #include <anoesis/dsp/voice/mix_law.hpp>
 #include <anoesis/dsp/voice/part_solo.hpp>
 #include <anoesis/dsp/voice/voice.hpp>

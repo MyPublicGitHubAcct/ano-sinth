@@ -6,6 +6,32 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-27: M1.6 the arpeggiator's pattern, as built
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-pattern]"`, 100 samples per benchmark, four runs; the table gives each row's median (the library's Up, 3 keys spread 5.90–6.37).
+- **What is measured** ([arpeggiator-pattern.md](../dsp/arpeggiator-pattern.md#cpu-stage-2)): one step of `dsp::sequencing::Pattern` as built (ns per step, not per sample) beside the stage-1 prototype, run again in the same build; a key pressed and released in `HeldNotes`; and the tests' stand-in clock on each, keys held, with no event in a 512-sample block. The prototype's row for an independent Random draw is new, for comparison with the decided draw.
+
+| Benchmark | prototype | library |
+|---|---:|---:|
+| Up, 3 keys (a step) | 18.6 | 6.1 |
+| Up, 128 keys, Octave 4 | 35.5 | 21.7 |
+| Ordered, 128 keys, Octave 4 | 17.2 | 6.6 |
+| Chord, 128 keys (128 notes) | 1,880 | 125 |
+| Random (independent), 128 keys, Octave 4 | 40.1 | 31.3 |
+| by index, a change every step, Up/Down, 128 keys, Octave 4 | 38.3 | 27.5 |
+| a key pressed and released, 16 held | 4.6 | 4.7 |
+| the stand-in clock, keys held, no event (a 512-sample block) | 3 | 4 |
+
+The prototype's other rows this time: Random shuffle 39.3, by pitch 4,595.
+
+### Observations
+
+- **Every step is cheaper than stage 1's:** the library doesn't copy the held set at each step to detect a change, which by index doesn't need.
+- **Chord is 15× cheaper:** one walk of the set's bits, O(n), in place of `sorted(i)` per key, O(n²). Over all 128 keys, at most one step every 900 samples, that is under 0.2 ns per sample.
+- **The held set costs what it did:** a first version with hand-written loops for the press-order list cost 6.9 ns, and `std::ranges::find` with `std::copy` brought it back to 4.7.
+
+---
+
 ## 2026-11-27: M1.6 the arpeggiator's pattern, stage 1
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-pattern]"`, 100 samples per benchmark, four runs; the table gives each row's median.
