@@ -4,7 +4,7 @@ M1.6 task 2. [arpeggiator.md](arpeggiator.md) splits an arpeggiator into three p
 
 - **Theory:** a mode as a function of a position in a cycle; what "the next note" means when the set changes, and why "the next higher pitch" isn't it once the keys span more than an octave; Wrap as a restart against a cap; three kinds of random; when an empty set ends a sequence.
 - **Sylenth1:** what is known, from the inventory ([§9](../reference/sylenth1-features.md#the-arpeggiator-what-is-known), AR1–AR9, AR16; AR21 is new).
-- **Stage 1:** a prototype with every candidate as a setting, measured on its own and rendered through the real `VoiceAllocator`; the recommendations. **They await the project owner's decision.**
+- **Stage 1:** a prototype with every candidate as a setting, measured on its own and rendered through the real `VoiceAllocator`; the recommendations. Chosen by the project owner on 2026-11-27, every one ([The decision](#the-decision)). Stage 2 builds them.
 
 Read [arpeggiator.md](arpeggiator.md) first. Its theory section introduces the modes, the Up/Down variants, the octave orders and the three rules for a changing set, and this page builds on them.
 
@@ -290,7 +290,7 @@ A step comes at most once every 900 samples (1/64 at 200 BPM, 48 kHz). So even b
 
 ## Recommendations
 
-*Stage 1's recommendations. They await the project owner's decision.*
+*Stage 1's recommendations, as written. Chosen by the project owner on 2026-11-27, every one ([The decision](#the-decision)).*
 
 | # | Question | Recommendation | Why | Alternatives | Settled by |
 |---|---|---|---|---|---|
@@ -323,6 +323,25 @@ A step comes at most once every 900 samples (1/64 at 200 BPM, 48 kHz). So even b
 - **Task 5 (into the voices):** skipped notes never reach the allocator, so its clamp is no longer reached. The switch, the pedal and the limit are AR16 and AR17.
 - **M1.9:** Mode's 10 entries in the menu's order, Octave 1–4, Wrap 0–16 with 0 shown as "-".
 - **The inventory:** AR2–AR9 annotated with stage 1's findings, and AR21 new (notes past the range). AR5's protocol adds Random at Wrap 4 (does it repeat?).
+
+## The decision
+
+Chosen by the project owner on 2026-11-27: every recommendation (Decisions log).
+
+- **Where and how:** a new `sequencing` area in `libs/dsp` (`anoesis::dsp::sequencing`: `held_notes.hpp`, `arp_modes.hpp`, `arp_pattern.hpp`); the 10 modes as a `constexpr` registry placed by their enum values, in the menu's order.
+- **The held set:** one entry per MIDI key, in pitch order and press order with each key's velocity. A re-pressed key moves to the end of the press order, and a velocity change alone isn't a set change.
+- **The modes:**
+  - plain Up/Down and Down/Up play the ends once (2n − 2 steps), and the "2" variants twice (2n);
+  - octaves note-major, and ignored in the step modes;
+  - Wrap restarts every N steps, whatever the pattern's length; 0 is off (16 steps in the step modes), and Wrap doesn't apply to Random;
+  - Random is an independent draw from the arpeggiator's own seeded generator, reset at `prepare()`/`reset()`;
+  - Step plays from the newest key held, and Chord from every key.
+- **A changing set:** by index, as one replaceable function in `Pattern`, so M1.13 can switch it to by pitch (in the cycle's own order).
+- **The sequence:** the empty-set check runs after every event at a sample, and a key after silence restarts the sequence at its press. Every note ends at its gate. There is no gather window.
+- **Notes past 0–127** are skipped: that note is a rest.
+- **Hand-offs:** to tasks 3, 4 and 5 and M1.9, as listed under [What this pushes on to later tasks](#what-this-pushes-on-to-later-tasks).
+
+**The inventory:** AR2–AR9 and AR21 keep their hypotheses, and the demo settles them in M1.13.
 
 ## References
 
