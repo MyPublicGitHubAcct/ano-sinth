@@ -4,7 +4,7 @@
 // The stage-1 candidates for the arpeggiator's way into the voices (M1.6
 // task 5; docs/dsp/arpeggiator-voices.md), as settings of one router that
 // sits between the keys and the real VoiceAllocator, around the library's
-// sequencing::Arpeggiator (tasks 2-4, unchanged):
+// sequencing::Arpeggiator (tasks 2-4):
 //
 // - **The on/off switch, turned on with keys held (AR16):** the keys' own
 //   (dry) notes are released at the switch, then the arpeggiator joins its
@@ -37,6 +37,13 @@
 // side effects (Random's stream from its seed, Hold velocity from the keys
 // re-pressed) are the emulation's; a library restart wouldn't have them.
 //
+// Since stage 2 the library's Arpeggiator ends every overrun itself (the
+// decided rule), so the three overrun settings render alike; stage 1's
+// figures were measured at fc61cc2. Stage 2 also fixed one prototype bug: an
+// input listed before a switch at the switch's sample now goes into the piece
+// after it, ahead of the switch (the arpeggiator dropped its key, and its dry
+// note-on followed the switch's note-off).
+//
 // The keys always reach the arpeggiator (Step Velocity runs with it off, as
 // decided in task 4). The router splits the arpeggiator's block at each
 // switch (and, waiting for a key, where the held set empties); the
@@ -53,6 +60,7 @@
 
 #include <anoesis/dsp/sequencing/arp_clock.hpp>
 #include <anoesis/dsp/sequencing/arp_pattern.hpp>
+#include <anoesis/dsp/sequencing/arp_router.hpp>
 #include <anoesis/dsp/sequencing/arp_steps.hpp>
 #include <anoesis/dsp/sequencing/arpeggiator.hpp>
 #include <anoesis/dsp/voice/voice_allocator.hpp>
@@ -68,6 +76,7 @@
 #include <limits>
 #include <memory>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -135,22 +144,10 @@ struct RouterSettings
 
 // --- The router ---
 
-enum class InKind : std::uint8_t
-{
-    key,
-    pedal,     ///< on: down
-    arpSwitch, ///< on: the arpeggiator on
-};
-
-/// An input at a sample offset within its block (sorted by offset).
-struct InEvent
-{
-    std::size_t offset = 0;
-    InKind kind = InKind::key;
-    bool on = true;
-    int key = 60;
-    int velocity = 100;
-};
+// The inputs are the library's (stage 2): a key, the pedal (on: down) or
+// the switch (on: the arpeggiator on), at an offset within the block.
+using InKind = seq::RouterInput;
+using InEvent = seq::RouterEvent;
 
 /// What process() wrote, and what the router saw.
 struct RouterWritten
@@ -250,22 +247,37 @@ public:
         std::size_t i = 0;
         while (from < n)
         {
-            // This segment: up to the next switch, or past the key or pedal
-            // event that empties the set while waiting.
+            // This segment: up to the next switch after its start (the
+            // inputs at that sample, before the switch, go with it, stage 2's
+            // fix), or past the key or pedal event that empties the set
+            // while waiting.
             keyCountInSegment = 0;
             directCount = 0;
             std::size_t to = n;
+            for (std::size_t j = i; j < in.size(); ++j)
+            {
+                if (in[j].kind == InKind::arpSwitch && std::min(in[j].offset, n) > from)
+                {
+                    to = std::min(in[j].offset, n);
+                    break;
+                }
+            }
             while (i < in.size())
             {
                 const auto& e = in[i];
                 const auto at = std::min(e.offset, n);
+                if (at >= to && to < n)
+                {
+                    break;
+                }
                 if (e.kind == InKind::arpSwitch)
                 {
-                    if (at > from)
+                    // The inputs before the switch at this sample go out first.
+                    for (std::size_t j = 0; j < directCount; ++j)
                     {
-                        to = at;
-                        break;
+                        emitNow(directEvents[j]);
                     }
+                    directCount = 0;
                     flip(e.on, from);
                     ++i;
                     continue;
@@ -881,9 +893,11 @@ struct Render
     RouterCounts counts;
 };
 
-/// The script through ArpRouter and, with spec.audio, the allocator on
-/// dsp::Voice (LibraryStepEngine, Step Velocity on the engine's ramp), in
-/// host blocks of spec.hostBlock.
+/// The script through a router (the prototype's ArpRouter in spec.router's
+/// settings, or the library's seq::ArpRouter, the switch at spec.steps.enabled)
+/// and, with spec.audio, the allocator on dsp::Voice (LibraryStepEngine, Step
+/// Velocity on the engine's ramp), in host blocks of spec.hostBlock.
+template <typename Router = ArpRouter>
 inline Render render(const Spec& spec, std::vector<ScriptIn> script)
 {
     sortScript(script);
@@ -892,7 +906,19 @@ inline Render render(const Spec& spec, std::vector<ScriptIn> script)
     {
         r.out = Buffer{2, spec.length};
     }
-    auto router = std::make_unique<ArpRouter>(spec.seed, spec.router);
+    auto router = [&]
+    {
+        if constexpr (std::is_same_v<Router, ArpRouter>)
+        {
+            return std::make_unique<ArpRouter>(spec.seed, spec.router);
+        }
+        else
+        {
+            auto made = std::make_unique<Router>(spec.seed);
+            made->setSwitchAtReset(spec.steps.enabled);
+            return made;
+        }
+    }();
     router->setPattern(spec.pattern);
     router->setSteps(spec.steps);
     router->setClock(spec.clock);
@@ -996,7 +1022,10 @@ inline Render render(const Spec& spec, std::vector<ScriptIn> script)
         }
         r.allocations = counter.count();
     }
-    r.counts = router->counters();
+    if constexpr (std::is_same_v<Router, ArpRouter>)
+    {
+        r.counts = router->counters();
+    }
     if (spec.audio)
     {
         r.steals = voices.steals();

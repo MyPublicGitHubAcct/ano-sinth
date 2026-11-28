@@ -340,11 +340,104 @@ Chosen by the project owner on 2026-11-28: every recommendation and the hand-off
 
 **The inventory:** AR16, AR17 and AR26 keep their hypotheses, and the demo settles them in M1.13.
 
+## As built
+
+Stage 2 (2026-11-28) built the decision in `libs/dsp`: [sequencing/arp_router.hpp](../../libs/dsp/include/anoesis/dsp/sequencing/arp_router.hpp) (new), and the overrun rule and `releaseNotes()` in [sequencing/arpeggiator.hpp](../../libs/dsp/include/anoesis/dsp/sequencing/arpeggiator.hpp). In its decided settings, the router's voice events, Step Velocity's values and the audio are the stage-1 prototype's, to the bit, wherever the prototype checked overruns (no step can tie). Nothing in it allocates. It isn't wired in yet: M1.8's engine feeds it MIDI and the switch, and calls it in pieces.
+
+### The structure
+
+- **The inputs:** `RouterInput` (a key, the pedal, the arpeggiator's switch) and `RouterEvent` (an offset, the kind, `on`, a key and a velocity), sorted by offset. An offset past the block counts as its last sample.
+- **`ArpRouter(seed)`:**
+  - `setPattern()`, `setSteps()` and `setClock()` go to the arpeggiator it owns. `setSteps()` ignores `enabled`, because the switch is the router's. `setSwitchAtReset()` is where `prepare()` and `reset()` put it; otherwise it moves only by switch events, at their samples.
+  - `process(n, inputs, host, events, values)` returns `ArpWritten`, as `Arpeggiator::process()` does.
+  - Its state per key is three flags: down, latched (released under the pedal, still held for the arpeggiator) and dry (sounding in the allocator as the key itself). Counts of latched and dry keys skip the 128-key scans at pedal-up and switch-on when there is nothing to find. It keeps no count of the arpeggiator's notes, which the arpeggiator already knows.
+  - **The block in pieces:** a piece ends at each switch after its first sample. It also ends where its scratch would fill: each input's worst case is one key for the arpeggiator and one dry event, or every latched key at pedal-up. It also ends where a host list (the tempo, ticks or resets) would pass 64 entries. Inputs already handled at the sample where a piece ends are carried into the next piece, so the arpeggiator gets them at that sample. If a switch follows them there, the dry events among them go out before it.
+  - **The merge:** the arpeggiator writes straight into the caller's buffer, and the piece's dry events (at most 512) are merged into it in place, from the back, the arpeggiator's first at a shared sample. The router holds about 37 KB, 10 KB of it the arpeggiator. The prototype's 8192-event scratch alone was 196 KB.
+  - `pieceSamples` (64) and `pieceEvents` (2048) are recommendation 7's piece and room, for the engine.
+- **`Arpeggiator`:**
+  - **Overruns:** at a step that plays notes, every sounding note that isn't due here as a tie ends before the step's note-ons, lowest key first.
+  - **`releaseNotes(offset, out)`:** every sounding note ends now, in key order, and its own end is dropped. The sequence, the clock and Step Velocity run on.
+
+Everything is `noexcept`, with fixed sizes, no allocation, no exceptions, RTTI or OS calls.
+
+### What differs from the prototype, and why
+
+- **The overrun check is the arpeggiator's, with ties.** The prototype's router could check only where no step can tie, because a tie that continues sends no event. The arpeggiator knows its ties. A tie due at the onset continues or ends after the ons (task 4). Any other note still sounding is an overrun, including a tie from the last sequence whose next onset never came, since it wasn't tied into this one. A case pins this with ties possible.
+- **A fix to the prototype: an input at a switch's sample, listed before the switch.** The prototype handled it in the piece that ended at the switch. The arpeggiator never got the key, because it drops a key at its block's end, and a dry note-on went out after the switch's note-off for it, so the note hung. The prototype now handles such inputs in the next piece, and its dry events go out before the switch. The library carries them over. None of the stage-1 tests' scripts had one, and they pass as before.
+- **Only the decided rules:** join; released, and the keys when pressed; the latch, also while off. The router has no counters.
+- **An equivalent rule: the arpeggiator's events first at a shared sample.** Under the decided rules a piece never holds both arpeggiator events and dry events. With the switch on there are no dry events (the allocator's pedal stays up). With it off the arpeggiator writes no notes (its notes were released at the switch). So the order can't be heard yet. It is kept for M1.8's inputs (All Notes Off), and its deliberate break below is equivalent.
+
+### What changes for tasks 3 and 4, and for stage 1
+
+- **The task-3 and task-4 prototypes take the overrun rule as an option** (`ClockSettings::endOverruns` and `StepSettings::endOverruns`). It is off for their stage-1 figures and on in the library comparisons, and every task-3 and task-4 comparison holds to the bit with it. Two overran. One was task 3's external clock under Swing 100, where a swung note's estimated gate passed an early tick after a reset. The other was task 4's busy script: a key after silence within an on-beat note's gate of 1.3 steps, at Swing 120.
+- **Three of stage 1's candidate tests** pinned the overruns the library no longer makes: a key after silence, the same key, and an external clock. They now pin that every rule renders alike with none left, and the report's section 5 prints 0. Stage 1's figures above were measured at fc61cc2.
+
+### Tests (stage 2)
+
+[arp_router_test.cpp](../../tests/dsp/sequencing/arp_router_test.cpp), 11 cases (`[arp-router]`), with the prototype's `render()`, which now takes either router:
+
+- **Bit for bit the prototype** in its decided settings, on 10 scripts: the busy script, with the switch on and off at the start; Chord at Gate 100% with switches at a step and at a 4096 block's edge, and the pedal; inputs at a switch's sample in both orders; keys after silence, poly and in Mono Legato with Normal portamento; an external clock that speeds up, one key and three; Random in Step+Key with rests through the gater; and every key held. The events, the values and the audio, at host blocks 1, 37 and 4096 (the audio at 37), with no allocation and nothing dropped.
+- **With the switch off**, the keys straight to the allocator, to the bit, poly and Mono Legato, under the pedal. **With it on**, and no pedal or switch, the arpeggiator's own events, in Up, Chord and Random.
+- **Each rule on its own:** switched on, the pedal up, then the dry notes' offs in key order, then the first note at the running clock's next step. Switched off, the notes' offs in key order and the allocator's pedal down, then a key sounding only when pressed again, at its velocity. An input at a switch's sample, in each order. The latch, on and with the switch off then on. `setSteps()` leaving the switch alone.
+- **The overrun rule in `Arpeggiator`:** a key after silence; the same key keeping its new note; with ties possible (a tie from the last sequence ending, one within a sequence continuing); two overruns ending in key order where they sound in another; an external clock's early ticks.
+- **Any block and input count:** 1000 key events in one block, and 300 ticks in one block, each the same at host blocks 1 and 4096, nothing dropped; an offset past the block.
+- **The bound:** every key in Chord, a 22-sample step at Swing 200, in 64-sample pieces: at most 2048 events, nothing dropped.
+
+**Red first, in part.** The router's header and its tests were written together, so no router case was seen failing before the code existed. The deliberate breaks below are the evidence that each case can fail. The overrun rule did go in under the existing suites: five of their cases failed, which showed where the old renders overran. They were then handled as described above.
+
+**Deliberate breaks:** 22 single edits to the library, each built and run alone against the router's, the step sequencer's, the clock's and the stage-1 router's suites:
+
+| Mutation | caught |
+|---|---|
+| no overrun rule | yes |
+| the overrun rule ending ties due at the onset | yes |
+| overruns ended in the order they sound | after a test was strengthened |
+| overruns ended only where the step isn't tied | yes |
+| `releaseNotes()` writing nothing | yes |
+| switched on, the dry notes kept | yes |
+| switched on, the allocator's pedal left down | yes |
+| switched off, the allocator's pedal left up | yes |
+| no latch | yes |
+| the latch only while on | yes |
+| the keys kept from the arpeggiator while off | yes |
+| the dry events first at a shared sample | no: equivalent (above) |
+| no carry-over at a piece's end | yes |
+| the inputs before a switch not sent before it | yes |
+| an offset past the block clamped to the block's end | yes |
+| no limit for the host lists | yes |
+| no split when the scratch would fill | after a test was strengthened |
+| Step Velocity's offsets not re-based | yes |
+| the arpeggiator's offsets not re-based | yes |
+| `setSteps()` taking `enabled` | after a test was strengthened |
+| pedal-up keeping the latched keys | yes |
+| a dry note's velocity changed | yes |
+
+21 are caught, and one is equivalent. Three survived their first run:
+- **The overruns' order.** Only a tie can make the sounding list differ from key order: a continued note keeps its place and the new one goes after it. A Chord case with a tie now does that.
+- **The split when full.** The case also sent 300 ticks, which split the block every 64 ticks, so no piece filled. The keys and the ticks are now separate cases.
+- **`setSteps()` taking `enabled`.** Every render set the steps before `prepare()`, which puts the switch back. A case now calls `setSteps()` with `enabled` off after `prepare()`.
+
+### CPU (stage 2)
+
+`tools/bench.sh "[arp-voices]"`, three runs, medians ([baselines](../performance/baselines.md#2026-11-28-m16-into-the-voices-as-built)). The prototype runs again beside the library in the same build. A 512-sample block with a step every 24 samples and three keys held:
+
+| Benchmark | ns |
+|---|---:|
+| the library's arpeggiator alone | 2,319 |
+| the prototype router, arpeggiator on, overruns ended at the onset | 4,575 |
+| the library router, arpeggiator on | 2,267 |
+| the prototype router, arpeggiator off (keys through, Step Velocity) | 1,484 |
+| the library router, arpeggiator off | 1,441 |
+
+- **The library router costs nothing measurable over the arpeggiator alone** (2,267 against 2,319, within the runs' spread). It does no work per onset: it doesn't scan the keys, and the overrun check reads only the notes sounding.
+- **Against the prototype** it saves about 2.3 µs a block at this rate, the 128-key scan per onset.
+
 ## Tests
 
 - [arp_voice_candidates_test.cpp](../../tests/dsp/sequencing/arp_voice_candidates_test.cpp): the 14 cases above (`[arp-voices]`).
 - [arp_voice_report.cpp](../../tests/dsp/sequencing/arp_voice_report.cpp): the tables (`"[arp-voices-report]"`, hidden).
-- [arp_voice_benchmark.cpp](../../tests/dsp/benchmarks/arp_voice_benchmark.cpp): CPU (`"[arp-voices]"`, a `[!benchmark]`).
+- [arp_voice_benchmark.cpp](../../tests/dsp/benchmarks/arp_voice_benchmark.cpp): CPU (`"[arp-voices]"`, a `[!benchmark]`), the prototype and, since stage 2, the library router.
+- [arp_router_test.cpp](../../tests/dsp/sequencing/arp_router_test.cpp) (stage 2): the router and the overrun rule as built, 11 cases (`[arp-router]`).
 
 ## References
 

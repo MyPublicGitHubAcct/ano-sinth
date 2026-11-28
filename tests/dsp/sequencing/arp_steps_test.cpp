@@ -95,6 +95,7 @@ Spec specFor(ArpMode mode, std::size_t length = 48000)
     s.pattern.mode = mode;
     s.length = length;
     s.audio = false;
+    s.steps.endOverruns = true; // the library ends overruns (task 5)
     return s;
 }
 

@@ -454,46 +454,38 @@ TEST_CASE("Arp voices: the pedal's latch with the arpeggiator off moves only Ste
     CHECK_FALSE(sameLevels(latched.levels, unlatched.levels));
 }
 
-TEST_CASE("Arp voices: an external clock that speeds up leaves notes open at the next tick; the rules end them",
+// Since stage 2 the library's Arpeggiator ends every overrun itself (task 5,
+// recommendation 6), so the three rules below render alike and none finds an
+// overrun left. Stage 1's figures (the rules on the library before it did:
+// counts, glides, the lost notes) were measured at fc61cc2 and are recorded in
+// docs/dsp/arpeggiator-voices.md, section 5.
+
+TEST_CASE("Arp voices: an external clock that speeds up: the library ends its notes at the next tick",
           "[dsp][sequencing][arp-voices]")
 {
     auto spec = specFor(40000);
     spec.clock.source = seq::ArpTimeSource::external;
     spec.clock.gate = 0.9;
     spec.ticks = {1000, 7000, 13000, 16000, 19000, 21000, 23000, 25000};
-    SECTION("one key: started again while open")
+    for (const auto& script : {std::vector<ScriptIn>{press(500, 48), lift(30000, 48)}, chordAt(500, 30000)})
     {
-        const std::vector<ScriptIn> script{press(500, 48), lift(30000, 48)};
         const auto asIs = render(spec, script);
-        CHECK(asIs.counts.overlaps > 0);
-        CHECK(asIs.counts.overruns == asIs.counts.overlaps);
-        CHECK(twoOpenOnOneKey(asIs.events)); // the allocator's next note-off ends both
+        CHECK(asIs.counts.overlaps == 0);
+        CHECK(asIs.counts.overruns == 0);
+        CHECK_FALSE(twoOpenOnOneKey(asIs.events));
+        CHECK(noteOffs(asIs.events) == noteOns(asIs.events).size()); // each note ends once
+        CHECK(openNotes(asIs.events) == 0);
         for (const auto rule : {Overrun::sameKey, Overrun::nextOnset})
         {
             spec.router.overrun = rule;
-            const auto guarded = render(spec, script);
-            CHECK(guarded.counts.retriggers == asIs.counts.overlaps);
-            CHECK_FALSE(twoOpenOnOneKey(guarded.events));
-            CHECK(noteOns(guarded.events).size() == noteOns(asIs.events).size());
-            CHECK(noteOffs(guarded.events) == noteOns(guarded.events).size()); // each note ends once
-            CHECK(openNotes(guarded.events) == 0);
+            const auto r = render(spec, script);
+            CHECK(r.counts.retriggers == 0);
+            CHECK(sameEvents(r.events, asIs.events));
         }
-    }
-    SECTION("three keys: an untied note overlaps the next, which Mono Legato would take as a tie")
-    {
-        const auto script = chordAt(500, 30000);
-        const auto asIs = render(spec, script);
-        CHECK(asIs.counts.overlaps == 0);
-        CHECK(asIs.counts.overruns > 0);
-        spec.router.overrun = Overrun::sameKey;
-        CHECK(render(spec, script).counts.retriggers == 0);
-        spec.router.overrun = Overrun::nextOnset;
-        const auto ended = render(spec, script);
-        CHECK(ended.counts.retriggers == asIs.counts.overruns);
-        CHECK(noteOffs(ended.events) == noteOns(ended.events).size()); // each note ends once
-        // Every note-on now finds no other arpeggiated note open.
+        spec.router.overrun = Overrun::asIs;
+        // Every note-on finds no other arpeggiated note open.
         std::size_t open = 0;
-        for (const auto& e : ended.events)
+        for (const auto& e : asIs.events)
         {
             if (e.event.kind == dsp::VoiceEventKind::noteOn)
             {
@@ -508,11 +500,11 @@ TEST_CASE("Arp voices: an external clock that speeds up leaves notes open at the
     }
 }
 
-TEST_CASE("Arp voices: a key after silence starts a sequence while the last one's note rings; the rule ends it",
+TEST_CASE("Arp voices: a key after silence while the last one's note rings: the library ends it at the onset",
           "[dsp][sequencing][arp-voices]")
 {
-    // C3's note ends at its gate (3000), after its key went up at 100; E3 at
-    // 1000 starts a new sequence while it still sounds.
+    // C3's note would end at its gate (3000), after its key went up at 100;
+    // E3 at 1000 starts a new sequence, and C3's note ends there.
     const std::vector<ScriptIn> script{press(0, 48), lift(100, 48), press(1000, 52), lift(2000, 52)};
     for (const bool mono : {false, true})
     {
@@ -522,33 +514,34 @@ TEST_CASE("Arp voices: a key after silence starts a sequence while the last one'
         spec.tracePitch = true;
         spec.monoLegato = mono;
         spec.portamentoSeconds = 0.02f;
-        const auto asIs = render(spec, script);
-        CHECK(asIs.counts.overruns == 1);
-        const auto ons = noteOns(asIs.events);
-        REQUIRE(ons.size() == 2);
-        CHECK(ons[1].at == 1000);
-        CHECK(firstAtOrAfter(asIs.events, 1, dsp::VoiceEventKind::noteOff) == 3000);
-        CHECK((asIs.glide[1024] > 0.05f) == true); // Normal glides: another note is held (mono: legato)
-        spec.router.overrun = Overrun::nextOnset;
-        const auto ended = render(spec, script);
-        CHECK(firstAtOrAfter(ended.events, 1, dsp::VoiceEventKind::noteOff) == 1000);
-        CHECK(ended.glide[1024] < 1e-4f);
+        for (const auto rule : {Overrun::asIs, Overrun::nextOnset})
+        {
+            spec.router.overrun = rule;
+            const auto r = render(spec, script);
+            CHECK(r.counts.overruns == 0);
+            const auto ons = noteOns(r.events);
+            REQUIRE(ons.size() == 2);
+            CHECK(ons[1].at == 1000);
+            CHECK(firstAtOrAfter(r.events, 1, dsp::VoiceEventKind::noteOff) == 1000);
+            CHECK(r.glide[1024] < 1e-4f); // no slide from a note nobody held
+        }
     }
 }
 
-TEST_CASE("Arp voices: the same key after silence while its last note rings loses the new note at the old end",
+TEST_CASE("Arp voices: the same key after silence while its last note rings keeps the new note",
           "[dsp][sequencing][arp-voices]")
 {
     const std::vector<ScriptIn> script{press(0, 48), lift(100, 48), press(1000, 48), lift(5000, 48)};
     auto spec = specFor(12000);
-    const auto asIs = render(spec, script);
-    CHECK(asIs.counts.overlaps == 1);
-    CHECK(twoOpenOnOneKey(asIs.events)); // the old note's end at 3000 releases the new one too
-    spec.router.overrun = Overrun::nextOnset;
-    const auto ended = render(spec, script);
-    CHECK_FALSE(twoOpenOnOneKey(ended.events));
-    CHECK(firstAtOrAfter(ended.events, 1, dsp::VoiceEventKind::noteOff) == 1000);
-    CHECK(noteOffs(ended.events) == noteOns(ended.events).size());
+    for (const auto rule : {Overrun::asIs, Overrun::nextOnset})
+    {
+        spec.router.overrun = rule;
+        const auto r = render(spec, script);
+        CHECK(r.counts.overlaps == 0);
+        CHECK_FALSE(twoOpenOnOneKey(r.events));
+        CHECK(firstAtOrAfter(r.events, 1, dsp::VoiceEventKind::noteOff) == 1000);
+        CHECK(noteOffs(r.events) == noteOns(r.events).size());
+    }
 }
 
 TEST_CASE("Arp voices: with every key held, Up plays all 128", "[dsp][sequencing][arp-voices]")

@@ -98,6 +98,7 @@ add_executable(anoesis_dsp_tests
     sequencing/arp_step_candidates_test.cpp
     sequencing/arp_step_report.cpp
     sequencing/arp_steps_test.cpp
+    sequencing/arp_router_test.cpp
     sequencing/arp_voice_candidates_test.cpp
     sequencing/arp_voice_report.cpp
     support/allocation_counter.cpp

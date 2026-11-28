@@ -196,6 +196,11 @@ struct StepSettings
     Shape shape = Shape::gate;
     SourceClock sourceClock = SourceClock::runOn;
     Stopped stopped = Stopped::zero;
+    /// Task 5's overrun rule (decided 2026-11-28, built in the library): a
+    /// note still sounding at a step that plays, and not tied into it, ends
+    /// there before the ons, in key order. Off for stage 1's figures; on for
+    /// the library comparisons.
+    bool endOverruns = false;
 };
 
 // --- Pure rules --------------------------------------------------------------------------------
@@ -877,6 +882,26 @@ private:
         }
         if (plays)
         {
+            while (steps.endOverruns)
+            {
+                auto low = soundingCount;
+                for (std::size_t i = 0; i < soundingCount; ++i)
+                {
+                    if (!sounding[i].due && (low == soundingCount || sounding[i].key < sounding[low].key))
+                    {
+                        low = i;
+                    }
+                }
+                if (low == soundingCount)
+                {
+                    break;
+                }
+                emit({.offset = offset, .kind = dsp::VoiceEventKind::noteOff, .value = sounding[low].key});
+                std::copy(sounding.begin() + static_cast<std::ptrdiff_t>(low + 1),
+                          sounding.begin() + static_cast<std::ptrdiff_t>(soundingCount),
+                          sounding.begin() + static_cast<std::ptrdiff_t>(low));
+                --soundingCount;
+            }
             for (const auto& note : notes.view())
             {
                 if (steps.tie == Tie::legato)

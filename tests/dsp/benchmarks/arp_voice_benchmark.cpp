@@ -9,13 +9,16 @@
 // - the router around it, the arpeggiator on (the pedal a latch), with each
 //   overrun rule;
 // - the router with the arpeggiator off: the keys straight through, the
-//   arpeggiator running for Step Velocity.
+//   arpeggiator running for Step Velocity;
+// - stage 2: the library's sequencing::ArpRouter, on and off, beside the
+//   prototype in the same build.
 //
 // Tagged [!benchmark][arp-voices]: run with
 // tools/bench.sh "[arp-voices]" in relwithdebinfo.
 
 #include "../sequencing/arp_voice_candidates.hpp"
 
+#include <anoesis/dsp/sequencing/arp_router.hpp>
 #include <anoesis/dsp/sequencing/arpeggiator.hpp>
 
 #include <catch2/benchmark/catch_benchmark.hpp>
@@ -85,4 +88,23 @@ TEST_CASE("Arp voices: CPU", "[!benchmark][arp-voices]")
     routed("router, arpeggiator on, same-key guard", true, Overrun::sameKey);
     routed("router, arpeggiator on, overruns ended at the onset", true, Overrun::nextOnset);
     routed("router, arpeggiator off (keys through, Step Velocity)", false, Overrun::asIs);
+    const auto library = [&](const char* name, bool on)
+    {
+        const std::array keys{
+            seq::RouterEvent{.offset = 0, .key = 48},
+            seq::RouterEvent{.offset = 0, .key = 52},
+            seq::RouterEvent{.offset = 0, .key = 55},
+        };
+        auto router = std::make_unique<seq::ArpRouter>(1);
+        router->setSwitchAtReset(on);
+        router->setClock(fastClock());
+        router->prepare(48000.0);
+        router->process(512, keys, {.tempo = tempo}, out, values);
+        BENCHMARK(name)
+        {
+            return router->process(512, {}, none, out, values).count;
+        };
+    };
+    library("library router, arpeggiator on", true);
+    library("library router, arpeggiator off (keys through, Step Velocity)", false);
 }

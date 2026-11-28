@@ -255,6 +255,10 @@ struct ClockSettings
     SwingLaw law = SwingLaw::quarterPair;
     SwingParity parity = SwingParity::sequence;
     ExternalGate externalGate = ExternalGate::lastInterval;
+    /// Task 5's overrun rule (decided 2026-11-28, built in the library): a
+    /// note still sounding at a step that plays ends there, before the ons, in
+    /// key order. Off for stage 1's figures; on for the library comparisons.
+    bool endOverruns = false;
 };
 
 /// Swing's delay of a swung step, in 1/120000 of a step.
@@ -1036,6 +1040,23 @@ private:
                                  : 0.0;
         if (!silent)
         {
+            while (cs.endOverruns && notes.count != 0 && soundingCount > 0)
+            {
+                std::size_t low = 0;
+                for (std::size_t i = 1; i < soundingCount; ++i)
+                {
+                    low = sounding[i].key < sounding[low].key ? i : low;
+                }
+                out.add({.offset = offset, .kind = dsp::VoiceEventKind::noteOff, .value = sounding[low].key});
+                if (log != nullptr && sounding[low].logIndex < log->count)
+                {
+                    log->notes[sounding[low].logIndex].off = at;
+                }
+                std::copy(sounding.begin() + static_cast<std::ptrdiff_t>(low + 1),
+                          sounding.begin() + static_cast<std::ptrdiff_t>(soundingCount),
+                          sounding.begin() + static_cast<std::ptrdiff_t>(low));
+                --soundingCount;
+            }
             for (const auto& note : notes.view())
             {
                 out.add({

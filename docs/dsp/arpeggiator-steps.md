@@ -468,6 +468,7 @@ Everything is `noexcept`, with fixed sizes, no allocation, no exceptions, RTTI o
   Nothing in the decision changes.
 - **The task-3 arpeggiator's clock now runs on** after the keys go up (`stepClock().isRunning()` stays true). Its notes are unchanged: every task-2 and task-3 test passes as before.
 - **Only the decided rules**: no other step index, rest, tie, mix, Hold, shape or clock.
+- **Since task 5 (2026-11-28), an overrun ends at the onset.** A note still sounding at a step that plays, and not tied into it, ends before the ons. That happens after a key after silence within the last gate, or after an external clock's early tick ([as built](arpeggiator-voices.md#as-built)). This prototype takes the rule as an option, `StepSettings::endOverruns`. It is off for the figures above and on in the comparisons below, which hold to the bit.
 
 ### Tests (stage 2)
 

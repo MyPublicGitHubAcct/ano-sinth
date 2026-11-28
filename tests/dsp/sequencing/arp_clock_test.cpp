@@ -84,6 +84,7 @@ RenderSpec specAt(double bpm, double fs, std::size_t length)
     r.host = {.from = bpm, .to = bpm, .sampleRate = fs};
     r.audio = false;
     r.logCapacity = 0;
+    r.clock.endOverruns = true; // the library ends overruns (task 5)
     return r;
 }
 
@@ -335,6 +336,7 @@ TEST_CASE("Arpeggiator: the stage-1 prototype in its decided settings, to the bi
                     spec.host = host;
                     spec.host.sampleRate = 48000.0;
                     spec.clock = c;
+                    spec.clock.endOverruns = true;
                     spec.delivery = delivery;
                     spec.hostBlock = block;
                     spec.pattern.mode = ds::ArpMode::upDown;

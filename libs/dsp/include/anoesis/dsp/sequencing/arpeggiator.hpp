@@ -41,6 +41,12 @@
 ///   kept as a sample and, while its sequence runs, recomputed from its
 ///   position whenever the clock's rate changes, so a tempo change moves it
 ///   with the step. Gate 0 plays nothing; the pattern still advances.
+/// - **An overrun ends at the onset** (task 5): a note still sounding at a
+///   step that plays notes, and not tied into it, ends there before the
+///   step's note-ons (in key order), as Gate 100% does. Only a key after
+///   silence within the last note's gate, or an external clock's tick before
+///   the gate end estimated from the last interval, leaves one: so a new
+///   sequence never slides from the old note, nor loses a note on its key.
 /// - **The steps** (task 4, arp_steps.hpp): each step reads the step at the
 ///   pattern's Wrap count. Wherever the step sequencer is used (Mode Step or
 ///   Chord, or a Step velocity mode), a "-" step (velocity 0) is a rest that
@@ -183,6 +189,21 @@ public:
     [[nodiscard]] float stepVelocity() const noexcept
     {
         return level;
+    }
+
+    /// Ends every note it is sounding, now: a note-off each at `offset` in
+    /// `out` (the caller's block), in key order. Their own ends are dropped;
+    /// the sequence, the clock and Step Velocity run on. (ArpRouter's switch
+    /// turned off.)
+    ArpWritten releaseNotes(std::size_t offset, std::span<VoiceEvent> out) noexcept
+    {
+        written = {};
+        output = out;
+        while (soundingCount > 0)
+        {
+            emitEnd(lowestKey(), offset);
+        }
+        return written;
     }
 
     /// One block of n samples, without Step Velocity's values.
@@ -551,6 +572,11 @@ private:
         }
         if (plays)
         {
+            // An overrun: still sounding, and not tied into this onset.
+            for (auto i = lowestKey(true); i != soundingCount; i = lowestKey(true))
+            {
+                emitEnd(i, offset);
+            }
             for (const auto& note : notes.view())
             {
                 if (auto* s = dueOn(note.key))
@@ -587,13 +613,34 @@ private:
                 ++i;
                 continue;
             }
-            emit({.offset = offset, .kind = VoiceEventKind::noteOff, .value = sounding[i].key});
-            for (std::size_t j = i + 1; j < soundingCount; ++j)
-            {
-                sounding[j - 1] = sounding[j];
-            }
-            --soundingCount;
+            emitEnd(i, offset);
         }
+    }
+
+    /// The sounding note with the lowest key (the first of equals), among
+    /// those not due at this step if `overrunsOnly`; soundingCount if none.
+    [[nodiscard]] std::size_t lowestKey(bool overrunsOnly = false) const noexcept
+    {
+        auto best = soundingCount;
+        for (std::size_t i = 0; i < soundingCount; ++i)
+        {
+            if ((!overrunsOnly || !sounding[i].due) && (best == soundingCount || sounding[i].key < sounding[best].key))
+            {
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /// The note-off for sounding[i], which leaves the list (order kept).
+    void emitEnd(std::size_t i, std::size_t offset) noexcept
+    {
+        emit({.offset = offset, .kind = VoiceEventKind::noteOff, .value = sounding[i].key});
+        for (std::size_t j = i + 1; j < soundingCount; ++j)
+        {
+            sounding[j - 1] = sounding[j];
+        }
+        --soundingCount;
     }
 
     void stepVelocityAt(std::uint64_t at, std::uint64_t k, const ArpStep& st) noexcept

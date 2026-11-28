@@ -6,6 +6,28 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-28: M1.6 into the voices, as built
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-voices]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([arpeggiator-voices.md](../dsp/arpeggiator-voices.md#cpu-stage-2)): the library's `sequencing::ArpRouter` beside the stage-1 prototype in the same build, over a 512-sample block with a step every 24 samples (Time 0.5 ms, Sync off) and three keys held.
+
+| Benchmark | ns |
+|---|---:|
+| the library's arpeggiator alone | 2,319 |
+| the prototype router, arpeggiator on, overruns as is | 4,671 |
+| the prototype router, arpeggiator on, the same-key guard | 4,525 |
+| the prototype router, arpeggiator on, overruns ended at the onset | 4,575 |
+| the prototype router, arpeggiator off (keys through, Step Velocity) | 1,484 |
+| the library router, arpeggiator on | 2,267 |
+| the library router, arpeggiator off (keys through, Step Velocity) | 1,441 |
+
+### Observations
+
+- **The library router costs nothing measurable over the arpeggiator alone** (2,267 against 2,319 ns, within the runs' spread): no per-onset key scan, and the overrun check reads only the notes sounding.
+- **The prototype's rows** are within the runs' spread of stage 1's. Since stage 2 its arpeggiator ends overruns itself, so its three rules now do the same work.
+
+---
+
 ## 2026-11-28: M1.6 into the voices, stage 1
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-voices]"`, 100 samples per benchmark, three runs; the table gives each row's median.

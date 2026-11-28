@@ -51,6 +51,7 @@
 #include <anoesis/dsp/sequencing/arp_clock.hpp>
 #include <anoesis/dsp/sequencing/arp_modes.hpp>
 #include <anoesis/dsp/sequencing/arp_pattern.hpp>
+#include <anoesis/dsp/sequencing/arp_router.hpp>
 #include <anoesis/dsp/sequencing/arp_steps.hpp>
 #include <anoesis/dsp/sequencing/arpeggiator.hpp>
 #include <anoesis/dsp/sequencing/held_notes.hpp>
