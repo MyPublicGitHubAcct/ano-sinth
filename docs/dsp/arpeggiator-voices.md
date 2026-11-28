@@ -266,7 +266,7 @@ All 14 are caught. Four survived their first run:
 
 ## Recommendations
 
-*Stage 1's recommendations, as written. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default. They await the project owner's decision.*
+*Stage 1's recommendations, as written. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default. Chosen by the project owner on 2026-11-28, every one ([The decision](#the-decision)).*
 
 | # | Question | Recommendation | Why | Alternatives | Settled by |
 |---|---|---|---|---|---|
@@ -327,7 +327,18 @@ All 14 are caught. Four survived their first run:
 
 ## The decision
 
-*Awaiting the project owner's decision.*
+Chosen by the project owner on 2026-11-28: every recommendation and the hand-offs (Decisions log).
+
+- **The notes:** the arpeggiator's `VoiceEvent`s go into `VoiceAllocator` as played notes, unchanged. Normal portamento's "another key held" is the allocator's own, the arpeggiator's sounding notes. A tie stays a legato overlap.
+- **Where:** a new `sequencing::ArpRouter` in `libs/dsp`. The keys, the pedal and the on/off switch go in at their samples, and the allocator's events and Step Velocity's values come out. It owns the `Arpeggiator`, splits its block at a switch, and at a shared sample sends the arpeggiator's events before the dry ones.
+- **Switched on with keys held:** the allocator's pedal goes up first, then each held key's dry note is released. The arpeggiator **joins its running clock**, its first note at the clock's next step.
+- **Switched off:** the arpeggiator's sounding notes are released at the switch (their own ends dropped), and **the held keys sound when next pressed**.
+- **The pedal:** while the arpeggiator is on, **a latch on the input keys** (a key released under the pedal stays held until pedal-up), and the allocator's pedal stays up. With it off, the pedal sustains as today and also latches the arpeggiator's keys, so Step Velocity follows the sustained notes and switching on under the pedal arpeggiates them.
+- **Overruns:** `Arpeggiator` ends any untied note whose end lies past an onset at that onset, before the step's note-ons, whether it comes from the last sequence or from an external clock's estimate.
+- **The event buffer:** the engine calls the router in pieces of at most 64 samples with a 2048-event buffer, and M1.9's shortest Time must keep that bound at the lowest sample rate the plugin runs at.
+- **Hand-offs:** as listed under [What this pushes on](#what-this-pushes-on), including Mode as an automatable choice with a fixed capacity (Phase 2's modes appended after the 10) and every arpeggiator control automatable with no default CC.
+
+**The inventory:** AR16, AR17 and AR26 keep their hypotheses, and the demo settles them in M1.13.
 
 ## Tests
 
