@@ -367,7 +367,7 @@ All 16 are caught. Two needed work first:
 
 ## Recommendations
 
-*Stage 1's recommendations, for the project owner's decision. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default.*
+*Stage 1's recommendations, as written. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default. Chosen by the project owner on 2026-11-28, every one ([The decision](#the-decision)).*
 
 | # | Question | Recommendation | Why | Alternatives | Settled by |
 |---|---|---|---|---|---|
@@ -413,6 +413,21 @@ All 16 are caught. Two needed work first:
 - **M1.10 (presets):** the steps and the velocity mode are saved. Init sets every step to Transpose 0, Velocity 127 and Hold off (AR20's hypothesis).
 - **M1.11 (the panel):** the velocity row shows "-" at 0. A held step shows a tie mark.
 - **The inventory:** AR11, AR12, AR13, AR18 and M23 annotated; AR25 (Hold's velocity once the last key is released) new.
+
+## The decision
+
+Chosen by the project owner on 2026-11-28: every recommendation (Decisions log).
+
+- **Where:** `sequencing::Arpeggiator` gains the 16 steps (transpose, velocity 0–127, Hold), the velocity mode and an on/off, with **one clock and one step counter** for the notes and Step Velocity, and a second output of Step Velocity's values at samples. Off, it plays no notes and the keys drive the clock alone.
+- **The steps:** read at the pattern's own count, restarted by Wrap (Wrap 0: 16), in every mode; rests and holds **wherever the step sequencer is used** (Mode Step or Chord, or a Step velocity mode).
+- **A rest:** "-" is velocity 0; it takes its step and plays nothing, and in a note mode it consumes that step's note.
+- **Velocity:** Key; **Hold the last key pressed**, held or not; Step; Step+Key and Step+Hold **as a product**, a × s / 127 rounded, at least 1.
+- **A tie:** no note-off at its gate; at the next played onset the next note's on, then the tied note's off; **a tied key played again continues as one note**; a tie **ends at a rest's onset**; a held step plays at Gate 0, and its end moves with the tempo.
+- **Step Velocity:** the current step's velocity / 127, **a gate** (until the step's gate ends, then 0; a held step runs on to the next onset; "-" is 0), with **2 ms linear edges** from where it stands, on the arpeggiator's own clock and steps, **running on after the keys go up** until a key after silence restarts it; 0 before the first key. At a sample its gate end comes before its onset, and one value per sample is sent, only when it changes.
+- **In the voices:** `SourceContext::stepVelocity` becomes a pointer to the engine's ramp (a `ControllerRamp` with its length as a parameter, 5 ms by default for the wheel and pressure), read at absolute samples; `constantOver()` and the bound ask the ramp.
+- **Hand-offs:** as listed under [What this pushes on to later tasks](#what-this-pushes-on-to-later-tasks).
+
+**The inventory:** AR11–AR13, AR18, AR25 and M23 keep their hypotheses (AR11's into-a-rest and M23's run-on are ours), and the demo settles them in M1.13.
 
 ## References
 
