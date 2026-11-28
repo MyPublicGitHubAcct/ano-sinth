@@ -396,6 +396,95 @@ Chosen by the project owner on 2026-11-27: every recommendation (Decisions log).
 
 **The inventory:** AR10, AR15 and AR22–AR24 keep their hypotheses, and the demo settles them in M1.13.
 
+## As built
+
+Stage 2 (2026-11-27) built the decision in `libs/dsp`: [math/wide.hpp](../../libs/dsp/include/anoesis/dsp/math/wide.hpp), and in [sequencing/](../../libs/dsp/include/anoesis/dsp/sequencing/) [arp_clock.hpp](../../libs/dsp/include/anoesis/dsp/sequencing/arp_clock.hpp) and [arpeggiator.hpp](../../libs/dsp/include/anoesis/dsp/sequencing/arpeggiator.hpp). It is the stage-1 prototype in its decided settings, to the bit, after one fix to the prototype (below). Nothing in it allocates. It isn't wired in yet: task 5 puts the arpeggiator before the allocator, and M1.8 feeds it.
+
+### The structure
+
+- **`UInt128`** (`math/wide.hpp`): `mulWide`, `addWide`, `subWide`, and `divModWide` / `divCeilWide` for a 128-bit value over a 64-bit one whose quotient fits 64 bits. The division is the compiler's 128-bit integer on Clang and GCC, `_udiv128` on MSVC x64, and otherwise `divModPortable`, a shift-and-subtract loop that the tests check against the others.
+- **`ArpClock`** (`arp_clock.hpp`), no notes:
+  - `prepare(sampleRate)`, `reset()` (stopped, 120 BPM, no tick), `setSettings(settings, at)` (Time, Gate, Swing and the source; a new Time keeps the phase), `setTempo(bpm, at)` (through `HostTempo`), `start(at)` and `stop()`;
+  - the positions, in units of 1/1.2·10⁹ of a step: `onsetUnits(k)`, `lengthUnits(k)` (each step's own), `gateEndUnits(k)`, with Swing kept to 0.01 (`swingDelay()`, in 1/120000 of a step: s × 100 × 3, so s/400) and Gate to 0.01% (`gate()`, in 1/10000);
+  - their samples: `sampleOf(units)`, `onsetSample(k)`, `gateEndSample(k, onset)`, and `fractionOf(units)`, the onset's fraction of a sample (reported, not passed to the voices, as decided);
+  - the 64-bit phase: an anchor (a sample and a position as whole steps and a 2⁻⁶⁴ fraction) and an increment, 2⁶⁴ / samples per step **rounded up**, computed exactly from the tempo's double (its mantissa and exponent: `bpm = m · 2^(e−53)`, so the increment is ⌈m · qd · 2^(64+e−53) / (60 · fs · qn)⌉) or from the time in microseconds. A new increment re-anchors at its sample, so the position is continuous there;
+  - a step never shorter than `minimumStep` (2 samples), which keeps the increment at or below 2⁶³;
+  - an external clock: `tick(at)` keeps the interval since the last tick and, while a sequence runs, makes a step due at the tick (a swung step later by its fraction of the interval), with its gate at Gate × the interval (the tempo's step before there are two ticks); `stepped()` clears it.
+- **`Arpeggiator`** (`arpeggiator.hpp`): `HeldNotes`, `Pattern` and `ArpClock` together. `prepare()`, `reset()`, `setPattern()`, `setClock()` (from the next block's first sample), and `process(n, keys, input, out)`: keys (`ArpKey`), the host's tempo at sample offsets (`ArpTempo`), and the external clock's ticks and resets (`ArpInput`) in, `VoiceEvent`s into the caller's buffer out, with the count written and dropped (`ArpWritten`). At each sample: a tempo change, a reset, gate ends, key events, the empty-set check, a tick, the step. Each sounding note keeps its end as a sample and its position; while its sequence runs, a change of the clock's rate recomputes the sample from the position (`refreshEnds()`), and a new sequence freezes the old one's ends.
+
+Everything is `noexcept`, with fixed sizes, no allocation, no exceptions, RTTI or OS calls, and nothing from C++23.
+
+### What differs from the prototype, and why
+
+- **The tempo, exactly (a fix to the prototype).** Stage 2 found that the prototype took the host's tempo to 0.001 BPM, in two places: the increment was computed from the tempo rounded to thousandths, and a report counted as "the same tempo" when its thousandths matched. At the round tempos stage 1 measured, that changes nothing. But it isn't the decision's "any tempo the host reports": at 128.4567 BPM it runs 1.6 ms behind the host's grid every ten minutes, and under a ramp sent sample by sample it skips the changes smaller than 0.001 BPM (the library's first comparison caught it: an onset one sample apart at host blocks of 1). The library computes the increment exactly from the double. The prototype's 64-bit phase (rounded up) now does the same, and compares increments, so the two agree to the bit. Stage 1's report was run again with the fix, and every table prints the same figures to the digits shown, so nothing above changes.
+- **Ends cached** (as decided), the same output as the prototype's recomputation at every event (tested), at the cost of fixed ends.
+- **The settings can change while a sequence runs** (the prototype was configured once). A change takes effect at the next block's first sample. A new Time keeps the phase within the step, as a tempo change does. A new Gate or Swing applies to steps not yet played, and a sounding note keeps the end its Gate gave it.
+- **The shortest step is 2 samples.** The prototype assumed a step longer than a sample, and below that its increment overflowed.
+- **The loop's guard.** Every event at or before the current sample is handled, the current sample never goes back (a floor that starts at the block's first sample), and every pass either plays a step or moves the floor on a sample. So no state can stop a block from finishing, and no event lands before the block. In correct code this changes nothing (the prototype's renders are reproduced). Two things need it: a setting changed between blocks can put the next step's position in the past (Swing lowered while a swung step waits), and then the step plays at the block's first sample, which the prototype, configured once, never met; and a fault in the loop that leaves an event behind, like stage 1's one mutation that hung the prototype, now lets the block finish (below).
+- **The output is the caller's buffer**, with the events that don't fit dropped and counted, where the prototype had a fixed 1024-event array.
+- **Only the decided rules:** no exact ratio, no other tempo, gate or swing rules, no position correction, no log.
+
+### Tests (stage 2)
+
+[arp_clock_test.cpp](../../tests/dsp/sequencing/arp_clock_test.cpp), 16 cases (`[arp-clock-library]` and `[wide]`), with [arp_clock_library.hpp](../../tests/dsp/sequencing/arp_clock_library.hpp), which drives the library exactly as the prototype's harness drives `ClockArp`:
+
+- **The 128-bit helpers:** 20,000 random divisions by the native and the portable paths and the prototype's, each quotient × divisor + remainder the dividend again; the edge cases at compile time.
+- **The clock's units:** Swing to 0.01 (s/400 in 1/120000), held to 0–200; Gate to 0.01%, held to 0–1; the odd steps swung and each step's own length; 120 BPM until reported and bad reports ignored; the 2-sample minimum (the increment held to 2⁶³ at 1 and 1.5 samples, exact at 6); `reset()`.
+- **Against exact oracles:** three hours at 1/8T, 93 BPM, 44.1 kHz, straight (Gate 50%) and swung (Swing 50, Gate 37.5%), all 50,220 onsets and gate ends; every whole-sample step on its sample at 120 and 150 BPM (the increment rounded up); a tempo step keeping the phase (step 4 at 23400) and moving a note's end (to 11000), at host blocks of 1, 37 and 4096; Gate 100% off before on; Gate 0 silent and still advancing the pattern; the first step at the press for 50 random presses; Time in ms through a tempo change; the external clock (steps at the ticks, a reset at the next tick, Gate × the last interval, swing on the odd ticks); the event order at a shared sample in either host order; the onset's fraction.
+- **Bit for bit the prototype**, the voice events and the audio through the real `VoiceAllocator`: 23 settings (Gate 0–100%, Swing 0–200, 1/8T, 1/16D and ms) × a steady tempo, a step at a sample inside a block, and a ramp × sample-accurate and per-block delivery × host blocks of 1, 37 and 4096 on the busy script (Up/Down at Octave 2); and every Time value from 1/1D to 1/64T at five tempos and three rates.
+- **Settings between blocks:** a new Time keeping the phase (step 2 at 15000), and a new Gate applying to the next note only; Swing lowered while a swung step waits, the step at the next block's first sample and no offset outside the block (the guard).
+- **The loop always ends:** the shortest step (2 samples), Gate 100%, Swing 200 and Chord over 20 keys, 109,900 note-ons, each with its note-off, the same at host blocks of 1, 37 and 4096. A full output buffer drops and counts what doesn't fit.
+- **No allocation** at host blocks of 1, 37 and 4096; no events without keys.
+
+**Red first.** Against inert headers for `ArpClock` and `Arpeggiator`, 13 of the 14 cases written first failed. The one that passed can't fail on an inert loop: no allocation, and no events without keys. The 128-bit header was written first, and its case passed from the start. The guard's case was added after the breaks below.
+
+**Deliberate breaks:** 20 single mutations of the library, each tried alone and reverted, against the 16 cases:
+
+| Mutation | failing cases (of 16) |
+|---|---:|
+| a position's sample by the floor, not the ceiling | 10 |
+| the increment rounded down (synced) | 10 |
+| the increment rounded down (ms) | 2 |
+| the tempo's exponent off by one | 11 |
+| the even steps swung, not the odd | 7 |
+| law (b), s/300 | 6 |
+| Gate truncated to 0.01%, not rounded | 1 |
+| the gate of the straight step, not the own | 7 |
+| no re-anchor at a rate change | 3 |
+| the 2-sample minimum not kept (1 sample) | 1, after a test was strengthened |
+| an external clock's interval never kept | 1 |
+| ends never moved by a tempo change | 2 |
+| the gate ends never handled | 10 of the other 14; see below |
+| the empty-set check before the keys | 7, and the run stopped after 10 cases |
+| Gate 0 playing | 2 |
+| an external reset ignored | 1, after a test was strengthened |
+| no pattern start at a new sequence | 1 |
+| a new Time not keeping the phase | 3 |
+| the clamp to the block's start removed (the guard) | 1, the guard's own case |
+| the onset's fraction from the wrong side | 1 |
+
+All 20 are caught. Three needed work first:
+- **Two survived their first run.** The 2-sample minimum was tested only at a time so short that the clamp fired either way; the test now checks a step of 1.5 samples. And the external reset sat where an ignored reset plays the same note (step 6 of a 3-note cycle is its step 0); it now comes a step earlier.
+- **The guard was first written wrongly.** It held the floor while any note's end was due, so with the gate ends never handled, the loop hung, as the prototype had. It now moves on a sample after every pass that plays no step, and the loop ends. That makes the three-hour case run one pass per sample, longer than the 400 s limit, so that mutation is counted on the other 14 cases.
+- **A first break of the guard removed only the floor's advance**, which correct code never needs. It survived, so the table breaks the clamp instead, and a case was added for it.
+
+The break of the 128-bit header (the portable division) is covered by its own case, which compares it with the native one on 20,000 random divisions.
+
+### CPU (stage 2)
+
+`tools/bench.sh "[arp-clock]"`, four runs, medians ([baselines](../performance/baselines.md#2026-11-27-m16-the-arpeggiators-clock-as-built)). The prototype runs again beside the library in the same build:
+
+| Benchmark | prototype | library |
+|---|---:|---:|
+| one onset's sample | 10.0 | 9.6 |
+| one key, no event (a 512-sample block) | 37 | 23 |
+| a step every 24 samples, one key (a block: 21 steps, 21 ends) | 2,700 | 1,522 |
+| a step every 24 samples, Chord over 16 keys | 14,790 (ends recomputed) / 3,235 (fixed) | 2,945 |
+
+- **An event costs about 36 ns**, against the prototype's 63. The library carries only the decided rules, so each pass of its loop has fewer settings to branch on, and it keeps no log.
+- **Cached ends cost what fixed ends cost**: 16 notes sounding are 2,945 ns a block, against 14,790 when every end was recomputed at every event.
+- A step comes at most every 110 samples, so the arpeggiator stays under 0.5 ns per sample even then.
+
 ## References
 
 - [arpeggiator.md](arpeggiator.md), [arpeggiator-pattern.md](arpeggiator-pattern.md) and [tempo-sync.md](tempo-sync.md), and their references (the manual pp. 20–22; the developer on KVR; the preset template).

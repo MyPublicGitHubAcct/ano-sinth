@@ -6,6 +6,26 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-27: M1.6 the arpeggiator's clock, as built
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-clock]"`, 100 samples per benchmark, four runs; the table gives each row's median (the library's one-key block of steps spread 1,467–2,046, the top an outlier in one run). The library's rows and the prototype's one-key rows are from a second series of four, run after the loop's guard was rewritten; the prototype's Chord rows are from the first series.
+- **What is measured** ([arpeggiator-clock.md](../dsp/arpeggiator-clock.md#cpu-stage-2)): `dsp::sequencing::ArpClock` and `Arpeggiator` as built (the "library" rows) beside the stage-1 prototype, run again in the same build: one onset's sample, and the arpeggiator over a 512-sample block with one key and no event, with a step every 24 samples (Time 0.5 ms with Sync off) on one key, and on Chord over 16 keys. ns per call or per block.
+
+| Benchmark | prototype | library |
+|---|---:|---:|
+| one onset's sample | 10.0 | 9.6 |
+| one key, no event (a 512-sample block) | 37 | 23 |
+| a step every 24 samples, one key (21 steps, 21 ends) | 2,700 | 1,522 |
+| a step every 24 samples, Chord over 16 keys | 14,790 (ends recomputed), 3,235 (fixed) | 2,945 |
+
+### Observations
+
+- **An event costs about 36 ns**, against the prototype's 63: the library carries only the decided rules and keeps no log.
+- **Cached ends cost what fixed ends cost:** the gate ends are samples, recomputed only when the clock's rate changes.
+- **Between events, 0.04 ns per sample.**
+
+---
+
 ## 2026-11-27: M1.6 the arpeggiator's clock, stage 1
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-clock]"`, 100 samples per benchmark, four runs; the table gives each row's median (the 64-bit phase's one-key block of steps spread 2,658–2,711).

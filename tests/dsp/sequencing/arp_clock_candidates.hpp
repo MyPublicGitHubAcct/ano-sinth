@@ -312,7 +312,7 @@ public:
         }
         const Rate next = rateFor(tempo.bpm());
         const Rate& current = hasPending ? pending : rate;
-        if (next.num == current.num && next.den == current.den)
+        if (next.num == current.num && next.den == current.den && next.increment == current.increment)
         {
             return; // the same tempo again
         }
@@ -582,6 +582,23 @@ private:
         }
         const std::uint64_t g = std::gcd(num, den);
         Rate r{.num = num / g, .den = den / g, .increment = 0};
+        if (c.source != TimeSource::milliseconds && c.rounding == IncrementRounding::up &&
+            c.position == Position::phase64)
+        {
+            // Stage 2 found the tempo above taken to 0.001 BPM. The phase's
+            // increment is exact from the tempo's double instead (as the
+            // library's): bpm = m x 2^(e - 53), so 2^64 / L =
+            // m x qd x 2^(64 + e - 53) / (60 x fs x qn), rounded up.
+            const dsp::Ratio q = c.value.quarterNotes();
+            int exponent = 0;
+            const double mantissa = std::frexp(bpmValue, &exponent);
+            const auto m = static_cast<std::uint64_t>(std::ldexp(mantissa, 53));
+            const auto s = static_cast<unsigned>(std::clamp(64 + exponent - 53, 1, 63));
+            const std::uint64_t numerator = m * q.denominator();
+            const U128 scaled{.hi = numerator >> (64U - s), .lo = numerator << s};
+            r.increment = divCeil(scaled, 60U * fs * q.numerator());
+            return r;
+        }
         // 2^64 x den / num (num > den: a step is longer than a sample).
         const auto dm = divMod({.hi = r.den, .lo = 0}, r.num);
         switch (c.rounding)

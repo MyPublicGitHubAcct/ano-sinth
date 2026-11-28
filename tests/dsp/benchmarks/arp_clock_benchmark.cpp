@@ -11,7 +11,9 @@
 // - a 512-sample block with a step every 24 samples (Time 0.5 ms, Sync
 //   off), one key, and 16 keys in Chord (16 notes sounding), the ends
 //   positional (moved by a tempo change) or fixed: the cost per event;
-// - the slot's noteOn() against noteOn(since).
+// - the slot's noteOn() against noteOn(since);
+// - the library as built (dsp::sequencing::ArpClock and Arpeggiator, the
+//   rows marked "library"): one onset's sample, and the same blocks.
 //
 // Tagged [!benchmark][arp-clock]: run with
 // tools/bench.sh "[arp-clock]" in relwithdebinfo.
@@ -20,6 +22,8 @@
 #include "../sequencing/arp_clock_candidates.hpp"
 
 #include <anoesis/dsp/oscillators/oscillator_slot.hpp>
+#include <anoesis/dsp/sequencing/arp_clock.hpp>
+#include <anoesis/dsp/sequencing/arpeggiator.hpp>
 
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -59,6 +63,29 @@ void blockBenchmark(const std::string& name, const ClockSettings& c, int keys,
     {
         arp->process(512, {}, in, *events);
         return events->count;
+    };
+}
+
+void libraryBlock(const std::string& name, const anoesis::dsp::sequencing::ArpClockSettings& c, int keys,
+                  anoesis::dsp::sequencing::ArpMode mode = anoesis::dsp::sequencing::ArpMode::up)
+{
+    namespace ds = anoesis::dsp::sequencing;
+    auto arp = std::make_unique<ds::Arpeggiator>(1);
+    arp->setPattern({.mode = mode});
+    arp->setClock(c);
+    arp->prepare(48000.0);
+    auto out = std::make_unique<std::array<anoesis::dsp::VoiceEvent, 2048>>();
+    std::vector<ds::ArpKey> press;
+    press.reserve(static_cast<std::size_t>(keys));
+    for (int k = 0; k < keys; ++k)
+    {
+        press.push_back({.offset = 0, .on = true, .key = 40 + k, .velocity = 100});
+    }
+    const ds::ArpInput none;
+    arp->process(512, press, none, *out);
+    BENCHMARK(name + " x512")
+    {
+        return arp->process(512, std::span<const ds::ArpKey>{}, none, *out).count;
     };
 }
 
@@ -146,4 +173,20 @@ TEST_CASE("Arp clock: CPU", "[!benchmark][arp-clock]")
         slot.process(out.block(), 60.0f);
         return out.channel(0)[0];
     };
+    namespace ds = anoesis::dsp::sequencing;
+    ds::ArpClock libraryClock;
+    libraryClock.prepare(48000.0);
+    libraryClock.start(0);
+    BENCHMARK("library: an onset's sample")
+    {
+        k = (k + 1) & 1023U;
+        return libraryClock.onsetSample(k);
+    };
+    const ds::ArpClockSettings libraryDefaults;
+    libraryBlock("library: one key, no event", libraryDefaults, 1);
+    ds::ArpClockSettings libraryFast;
+    libraryFast.source = ds::ArpTimeSource::milliseconds;
+    libraryFast.milliseconds = 0.5;
+    libraryBlock("library: a step every 24 samples, one key", libraryFast, 1);
+    libraryBlock("library: a step every 24 samples, Chord over 16 keys", libraryFast, 16, ds::ArpMode::chord);
 }

@@ -89,6 +89,7 @@ add_executable(anoesis_dsp_tests
     resampling/oversampler_test.cpp
     sequencing/arp_clock_candidates_test.cpp
     sequencing/arp_clock_report.cpp
+    sequencing/arp_clock_test.cpp
     sequencing/arp_pattern_candidates_test.cpp
     sequencing/arp_pattern_report.cpp
     sequencing/arp_pattern_test.cpp
