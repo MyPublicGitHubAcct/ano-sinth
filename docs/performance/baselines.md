@@ -6,6 +6,28 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-28: M1.6 the step sequencer, stage 1
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-steps]"`, 100 samples per benchmark, four runs; the table gives each row's median (the 16-voice rows spread 116,127–119,396).
+- **What is measured** ([arpeggiator-steps.md](../dsp/arpeggiator-steps.md#cpu)): the stage-1 step-sequencer prototype (`tests/dsp/sequencing/arp_step_candidates.hpp`) against the library's arpeggiator over a 512-sample block with a step every 24 samples (Time 0.5 ms, Sync off) and one key: neutral steps, Step+Key with rests and ties, and the arpeggiator off (Step Velocity alone); and 16 voices held under the gater (Step Velocity to Mix AB) with no change of Step Velocity in the block and with 4 hard edges. ns per 512-sample block.
+
+| Benchmark | ns |
+|---|---:|
+| the library's arpeggiator | 1,482 |
+| the prototype, neutral steps | 2,870 |
+| the prototype, Step+Key, rests and ties | 2,376 |
+| the prototype, the arpeggiator off (Step Velocity alone) | 1,182 |
+| 16 voices under the gater, no change in the block | 117,787 |
+| 16 voices under the gater, 4 hard edges in the block | 119,049 |
+
+### Observations
+
+- **The prototype runs two clocks** (one for the notes, one for Step Velocity), so it costs about twice the library's per event. The recommendation shares one.
+- **Rests and ties make a block cheaper**: fewer note-ons and gate ends.
+- **A Step Velocity edge splits every voice's block**: 4 edges cost 16 voices about 1% (within the runs' spread).
+
+---
+
 ## 2026-11-27: M1.6 the arpeggiator's clock, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-clock]"`, 100 samples per benchmark, four runs; the table gives each row's median (the library's one-key block of steps spread 1,467–2,046, the top an outlier in one run). The library's rows and the prototype's one-key rows are from a second series of four, run after the loop's guard was rewritten; the prototype's Chord rows are from the first series.
