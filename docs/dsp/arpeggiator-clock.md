@@ -338,7 +338,7 @@ Every mutation is caught. One of them is caught by a hang rather than a failure:
 
 ## Recommendations
 
-*Stage 1's recommendations, for the project owner's decision.*
+*Stage 1's recommendations, as written. Chosen by the project owner on 2026-11-27, every one ([The decision](#the-decision)).*
 
 | # | Question | Recommendation | Why | Alternatives | Settled by |
 |---|---|---|---|---|---|
@@ -378,6 +378,23 @@ Every mutation is caught. One of them is caught by a hang rather than a failure:
 - **M1.9 (the parameters):** Time's list (S1; a sub-range of `syncNoteValues` from about 1/1 to 1/64) and its ms range with Sync off (S4); Gate 0–100% shown to two decimals, kept to 0.01%; Swing 0–200 to two decimals, with the law of recommendation 8 behind it. Whether Time, Gate and Swing are automatable, and how Time moves between steps, are M1.9's.
 - **R1 (the Rack module):** a clock input as `tick()`, a reset input as `reset()`, and a gate length from the last interval. Rack's clocks are 10 V gates, and the voltage mapping is R1's plain-C++ layer.
 - **The inventory:** AR10, AR15, S1, S4 and S7–S10 annotated; AR22 (which steps swing), AR23 (a tempo change mid-step and mid-note) and AR24 (the onset's fraction) are new.
+
+## The decision
+
+Chosen by the project owner on 2026-11-27: every recommendation (Decisions log).
+
+- **Where and how:** `sequencing/arp_clock.hpp` (the clock, no notes) and `sequencing/arpeggiator.hpp` (the loop) in `anoesis::dsp::sequencing`, plain C++; the 128-bit helpers native where the compiler has them, `_umul128`/`_udiv128` on MSVC x64, else portable.
+- **Positions:** a 64-bit phase, its increment rounded up; every onset and gate end a position turned into a sample once, never a sum.
+- **Tempo:** a step keeps the phase within the step (re-anchored at the change's sample); a ramp is followed per block; no position read; 120 BPM until the host reports one; Sync off in absolute ms.
+- **Gate:** 0–100% kept to 0.01%, a fraction of each step's own (swung) length, its end the first sample at or after its exact position; off before on at 100%; silent at 0 with the pattern advancing; a sounding note's end moved by a tempo change, cached as a sample.
+- **Swing:** 0–200, the delay s/400 of a step (200 a 75% pair) as one constant, on the odd steps counted from the sequence's start, not reset by Wrap, at every Time value.
+- **No sub-sample onsets yet:** the clock reports each onset's fraction, and `NoteStart::since` waits for M1.13 or Phase 3.
+- **Event order at a sample:** a tempo change, a reset, gate ends, key events, the empty-set check, a tick, the step.
+- **The first step at the press;** the transport and the song position ignored.
+- **An external clock:** each tick a step; a reset arms the pattern for the next tick; a key between ticks waits for the next tick; Gate × the last interval, the first note using the tempo's length; swing on the odd ticks by the same fraction of that interval.
+- **Hand-offs:** as listed under [What this pushes on to later tasks](#what-this-pushes-on-to-later-tasks).
+
+**The inventory:** AR10, AR15 and AR22–AR24 keep their hypotheses, and the demo settles them in M1.13.
 
 ## References
 
