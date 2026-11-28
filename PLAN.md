@@ -134,7 +134,29 @@ Recommended:
 
 Stage 2 built the step sequencer (2026-11-28), so task 4 is done ([as built](docs/dsp/arpeggiator-steps.md#as-built)): `ArpSteps` and its rules in `sequencing/arp_steps.hpp` (`stepsApply()`, the product, `StepCounter`), the steps in `Arpeggiator` (rests, ties with a tied key continuing, the velocity modes, Step Velocity as a gate written to a second buffer), **one clock** that runs on after the keys go up, `ControllerRamp` with its own length (5 ms still for the wheel and pressure, 2 ms for Step Velocity), and `SourceContext::stepVelocity` as a pointer to the engine's ramp, read by `dsp::Voice` at absolute samples. It isn't wired in yet: task 5 puts the arpeggiator before the allocator. Bit for bit the stage-1 prototype's events and Step Velocity's values in its decided settings (180 settings, 423 renders at host blocks 1/37/4096), with no allocation; the M1.5 harnesses, given a 0 ms ramp where the float was, render as before. The audio through the gater is the prototype's to the bit with hard edges, and with ramps wherever no part goes silent. After a rise from silence the two differ for 64 samples, because the prototype's one-sample calls end a silent part's skip a sample later; stage 1's click figures move by at most 0.4 dB. The prototype's two clocks needed one fix (an external reset taken while the keys were up left the notes' clock armed), which changes none of its renders. `public_headers.cpp` now compiles the task-3 headers it had missed. All 18 deliberate breaks are caught (two after a test was strengthened, one at compile time). CPU: neutral steps cost 2,100 ns a block at a step every 24 samples (task 3's 1,482; the prototype's 3,015); a moving ramp costs the voices about 3.0 ns per voice per sample, a steady one nothing. 615 tests pass on macOS in debug. Under ASan/UBSan 612 of 613 pass, and the other, task 3's "Arpeggiator: the stage-1 prototype in its decided settings, to the bit, at host blocks 1/37/4096", passes but takes 146 s, past CTest's 120 s limit. That is a pre-existing problem: it took 143 s before this task. It needs fixing before the next version run (a longer limit under ASan, or a lighter test).
 
-**Next:** M1.6 task 5 (into the voices, and the hand-offs), stage 1.
+Task 5 (into the voices, and the hand-offs) is in progress (2026-11-28). Stage 1 prototyped a router between the keys and the real `VoiceAllocator`, around the library's arpeggiator (unchanged), with every candidate as a setting ([arpeggiator-voices.md](docs/dsp/arpeggiator-voices.md)). With the arpeggiator off it is the keys straight to the allocator, to the bit; with it on and no pedal or switch, it sends the library's events. Evidence: the 303 tutorial hears the holds as slides once Mono Legato is on, with Portamento to "reinforce the glide", with one key held; nothing on the pedal or the switch. Found:
+- **Played notes:** Polyphony steals at every step at Polyphony 1 and Gate 100%. With one key held, Normal glides into the tied steps only (4 of 4, 0 of 11), which needs Normal's "another key" to be the arpeggiator's own sounding note. Each note's key is the key plus its transpose, and that is the voice's pitch, so keytrack follows (F18). All 128 keys play.
+- **Switched on with keys held:** the dry notes end at the switch. Joining the running clock waits half a step on average and leaves the grid and Step Velocity as they were (100%); restarting plays at once but moves both; waiting is silent while the chord is held.
+- **Switched off:** notes left to end at their gates cut a key pressed again in 8.2% of renders; releasing at the switch never does.
+- **The pedal:** a latch plays on to pedal-up with one voice; sustaining the output stops the sequence and piles the notes into new voices (9 at Polyphony 16, 5 steals at 4).
+- **Overruns:** a key after silence within the last note's gate starts a sequence that overlaps it, so Mono Legato and poly Normal glide from a note nobody held legato, and the same key loses its new note at the old end (AR26, new). An external clock's early tick does the same (under ±10% jitter at Gate 90%, 3 of 64 notes; on one key the new note loses 92% of its length). The internal clock never overruns otherwise (0 of 11,432 notes).
+- **The event buffer:** the bound 2 × notes a step × (⌈n / L_min⌉ + 1) + 256 holds in every case measured; a 4096-sample block at the extreme needs 12,288 entries, 64-sample pieces 2048.
+- **Renders:** every candidate is the same at host blocks 1/37/4096, with no allocation. All 14 deliberate breaks are caught (four after a test was strengthened).
+- **CPU:** the prototype router costs about 2.2 µs a block at a step every 24 samples, mostly a 128-key scan per onset.
+
+Recommended:
+- the notes as played notes, unchanged;
+- a new `sequencing::ArpRouter` in `libs/dsp`;
+- switched on, the dry notes released, then joining the running clock;
+- switched off, the arpeggiator's notes released at the switch, the held keys sounding when next pressed;
+- the pedal as a latch on the input keys while on, and also latching with the arpeggiator off;
+- `Arpeggiator` ending any untied note at an onset it overruns, before the ons;
+- the engine calling the router in 64-sample pieces with a 2048-event buffer;
+- the hand-offs to M1.8, M1.9, M1.10, M1.11 and R1.
+
+628 tests pass on macOS in debug.
+
+**Next:** the project owner's decision on task 5's recommendations ([arpeggiator-voices.md](docs/dsp/arpeggiator-voices.md#recommendations)), then stage 2, which closes M1.6.
 
 **Phase 5 (VCV Rack modules) added to the plan** (2026-11-14). Not started. It starts after Phase 2 (D10, decided 2026-11-14). Its license and distribution are still open (D11).
 
@@ -569,7 +591,9 @@ Written: [filter theory](docs/dsp/filter-theory.md), [filters](docs/dsp/filters.
     - onto R1: the clock and reset inputs.
   - Close the milestone: the docs, PLAN.md, and the Decisions log.
 
-**Docs:** [arpeggiator.md](docs/dsp/arpeggiator.md) (started in task 1): arpeggiator design; MIDI event scheduling inside an audio block; swing. [arpeggiator-pattern.md](docs/dsp/arpeggiator-pattern.md) (task 2): the pattern. [arpeggiator-clock.md](docs/dsp/arpeggiator-clock.md) (task 3): the clock. [arpeggiator-steps.md](docs/dsp/arpeggiator-steps.md) (task 4): the step sequencer, velocity and Step Velocity.
+  *Status (2026-11-28): stage 1 is done* ([arpeggiator-voices.md](docs/dsp/arpeggiator-voices.md); the prototype in [arp_voice_candidates.hpp](tests/dsp/sequencing/arp_voice_candidates.hpp); the report `"[arp-voices-report]"`; the benchmark `"[arp-voices]"`; inventory AR16, AR17 and F18 annotated, the 303 tutorial added, AR26 new). Every candidate was prototyped as a setting of a router around the library's arpeggiator, rendered through the real `VoiceAllocator` and `dsp::Voice`: the notes as played notes (Polyphony, Mono Legato, both portamento modes, keytrack, velocity, all 128 keys); the switch turned on (join, restart, wait) and off (released or to their gates; the keys now or when pressed); the pedal (a latch, sustain, ignored, and the latch with the arpeggiator off); overruns (as is, a same-key guard, ended at the onset) from a new sequence and from external clocks; the event buffer's bound; host blocks, allocation, deliberate breaks and CPU, as summarised under Current status. Seven recommendations and the hand-offs await the project owner's decision ([recommendations](docs/dsp/arpeggiator-voices.md#recommendations)).
+
+**Docs:** [arpeggiator.md](docs/dsp/arpeggiator.md) (started in task 1): arpeggiator design; MIDI event scheduling inside an audio block; swing. [arpeggiator-pattern.md](docs/dsp/arpeggiator-pattern.md) (task 2): the pattern. [arpeggiator-clock.md](docs/dsp/arpeggiator-clock.md) (task 3): the clock. [arpeggiator-steps.md](docs/dsp/arpeggiator-steps.md) (task 4): the step sequencer, velocity and Step Velocity. [arpeggiator-voices.md](docs/dsp/arpeggiator-voices.md) (task 5): into the voices, the switch, the pedal, overruns, and the hand-offs.
 
 ### M1.7 Master effects (§10)
 Each effect is a standalone, reusable `libs/dsp` processor. Add them to the fixed chain with bypass switches.

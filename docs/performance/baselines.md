@@ -6,6 +6,26 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-28: M1.6 into the voices, stage 1
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-voices]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([arpeggiator-voices.md](../dsp/arpeggiator-voices.md#cpu)): the stage-1 router between the keys and the allocator (`tests/dsp/sequencing/arp_voice_candidates.hpp`) around the library's arpeggiator, over a 512-sample block with a step every 24 samples (Time 0.5 ms, Sync off) and three keys held: the arpeggiator alone, the router with the arpeggiator on under each overrun rule, and the router with it off (the keys passed through, the clock run for Step Velocity). ns per 512-sample block.
+
+| Benchmark | ns |
+|---|---:|
+| the library's arpeggiator alone | 2,361 |
+| the router, arpeggiator on, overruns as is | 4,524 |
+| the router, arpeggiator on, the same-key guard | 4,448 |
+| the router, arpeggiator on, overruns ended at the onset | 4,657 |
+| the router, arpeggiator off (keys through, Step Velocity) | 1,488 |
+
+### Observations
+
+- **The router's bookkeeping costs about 100 ns an onset** (2.2 µs a block at 21 steps), mostly the prototype's scan of all 128 keys at every onset; a library version scans only the sounding notes. The rules differ within the runs' spread.
+- **At ordinary rates it is negligible**: at 1/16 and 120 BPM a block holds at most one step, next to 16 voices' 118 µs a block.
+
+---
+
 ## 2026-11-28: M1.6 the step sequencer, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-steps]"`, 100 samples per benchmark, four runs; the table gives each row's median. The 16-voice rows are from a second series of four, with each case on a fresh engine (in the first, the library's steady block ran after its ramped one on the same engine and read 6% high).
