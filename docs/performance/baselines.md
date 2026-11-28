@@ -6,6 +6,36 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-27: M1.6 the arpeggiator's clock, stage 1
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-clock]"`, 100 samples per benchmark, four runs; the table gives each row's median (the 64-bit phase's one-key block of steps spread 2,658–2,711).
+- **What is measured** ([arpeggiator-clock.md](../dsp/arpeggiator-clock.md#cpu)): the stage-1 clock prototype (`tests/dsp/sequencing/arp_clock_candidates.hpp`): one onset's sample under each position, the 128-bit division, the arpeggiator on each clock over a 512-sample block (one key, no event; a step every 24 samples, Time 0.5 ms with Sync off, one key, and Chord over 16 keys with the ends moved by the tempo or fixed), against task 2's stand-in clock; and the slot's note-on with and without `since`. ns per call or per 512-sample block, not per sample.
+
+| Benchmark | ns |
+|---|---:|
+| one onset's sample, 64-bit phase | 10.0 |
+| one onset's sample, exact ratio | 7.4 |
+| a 128-bit division, native | 4.2 |
+| a 128-bit division, portable | 114 |
+| the stand-in clock, one key, no event (a 512-sample block) | 5 |
+| 64-bit phase, one key, no event (a block) | 38 |
+| exact ratio, one key, no event (a block) | 30 |
+| 64-bit phase, a step every 24 samples, one key (a block: 21 steps, 21 ends) | 2,662 |
+| exact ratio, the same | 2,007 |
+| 64-bit phase, a step every 24 samples, Chord over 16 keys, ends that move | 15,076 |
+| 64-bit phase, the same, ends fixed | 3,345 |
+| `OscillatorSlot::noteOn()` and 32 samples | 143 |
+| `OscillatorSlot::noteOn(since)` and 32 samples | 147 |
+
+### Observations
+
+- **An event costs about 60 ns on the phase and 47 on the ratio**; between events the clock costs 0.07 ns per sample. A step comes at most every 110 samples (1/64T at 999 BPM, 44.1 kHz), so either is under 1 ns per sample.
+- **Ends that move with the tempo cost 4.5× fixed ones with 16 notes sounding**, because the prototype recomputes every end at every event. Cached as samples and recomputed only at a tempo change, they would cost what fixed ends cost.
+- **The portable 128-bit division is 27× the native one**: MSVC needs `_udiv128` (x64) in stage 2, with the portable loop as the last fallback.
+- **`noteOn(since)` costs what `noteOn()` costs** (within the runs' spread).
+
+---
+
 ## 2026-11-27: M1.6 the arpeggiator's pattern, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-pattern]"`, 100 samples per benchmark, four runs; the table gives each row's median (the library's Up, 3 keys spread 5.90–6.37).
