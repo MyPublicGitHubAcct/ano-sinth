@@ -28,6 +28,7 @@
 #include <anoesis/dsp/math/pan.hpp>
 #include <anoesis/dsp/math/pitch.hpp>
 #include <anoesis/dsp/math/random.hpp>
+#include <anoesis/dsp/math/wide.hpp>
 #include <anoesis/dsp/modulation/controller_ramp.hpp>
 #include <anoesis/dsp/modulation/registry.hpp>
 #include <anoesis/dsp/modulation/route_compiler.hpp>
@@ -47,8 +48,11 @@
 #include <anoesis/dsp/output/peak_meter.hpp>
 #include <anoesis/dsp/resampling/halfband.hpp>
 #include <anoesis/dsp/resampling/oversampler.hpp>
+#include <anoesis/dsp/sequencing/arp_clock.hpp>
 #include <anoesis/dsp/sequencing/arp_modes.hpp>
 #include <anoesis/dsp/sequencing/arp_pattern.hpp>
+#include <anoesis/dsp/sequencing/arp_steps.hpp>
+#include <anoesis/dsp/sequencing/arpeggiator.hpp>
 #include <anoesis/dsp/sequencing/held_notes.hpp>
 #include <anoesis/dsp/voice/mix_law.hpp>
 #include <anoesis/dsp/voice/part_solo.hpp>

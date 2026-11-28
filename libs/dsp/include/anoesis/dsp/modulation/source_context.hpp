@@ -32,11 +32,12 @@
 ///   samples before the first sample of the block the voice is given. A
 ///   voice that copies one moves its copy on by its own offset into the
 ///   call.
-/// - Step Velocity: a stand-in input (0-1) until M1.6's step sequencer, set
-///   by the engine at its events' samples, constant between them.
+/// - Step Velocity (M1.6 task 4): the engine's ControllerRamp of 2 ms, set
+///   at each of the arpeggiator's values (sequencing::Arpeggiator) and read
+///   at absolute samples, as the controllers are.
 ///
 /// A null context, or a null patch, is the init patch: no routes. A null
-/// controller reads 0; null free LFOs leave a free LFO where it stands.
+/// controller (or Step Velocity) reads 0; null free LFOs leave a free LFO where it stands.
 ///
 /// SourceObserver is for measurement and tests only: a voice given one
 /// reports each chunk's source values and the bounds it took.
@@ -90,7 +91,7 @@ struct SourceContext
     /// The free LFOs' global instances, standing `offset` samples before the
     /// voice's block (VoiceKnobs::offset).
     const std::array<Lfo, lfoCount>* freeLfos = nullptr;
-    float stepVelocity = 0.0f; ///< Step Velocity's stand-in, 0-1 (M1.6)
+    const ControllerRamp* stepVelocity = nullptr; ///< Step Velocity, 0-1; null reads 0
 };
 
 /// The most samples one chunk of a voice holds (its 32-sample grid).

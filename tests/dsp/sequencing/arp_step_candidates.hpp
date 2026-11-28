@@ -44,6 +44,7 @@
 #include <anoesis/dsp/control/smoother.hpp>
 #include <anoesis/dsp/core/audio_block.hpp>
 #include <anoesis/dsp/core/process_spec.hpp>
+#include <anoesis/dsp/modulation/controller_ramp.hpp>
 #include <anoesis/dsp/modulation/registry.hpp>
 #include <anoesis/dsp/modulation/route_compiler.hpp>
 #include <anoesis/dsp/modulation/routing.hpp>
@@ -179,6 +180,7 @@ enum class Stopped : std::uint8_t
     hold, ///< the last value
 };
 
+/// The defaults are the project owner's decision (2026-11-28).
 struct StepSettings
 {
     Steps steps{};
@@ -190,9 +192,9 @@ struct StepSettings
     Tie tie = Tie::legato;
     TieIntoRest intoRest = TieIntoRest::endAtRest;
     VelocityMix mix = VelocityMix::product;
-    HoldVelocity holdVelocity = HoldVelocity::newestHeld;
+    HoldVelocity holdVelocity = HoldVelocity::lastPressed;
     Shape shape = Shape::gate;
-    SourceClock sourceClock = SourceClock::sequence;
+    SourceClock sourceClock = SourceClock::runOn;
     Stopped stopped = Stopped::zero;
 };
 
@@ -793,6 +795,7 @@ private:
             src.step = 0;
             src.counter.start();
             srcArmed = false;
+            armedReset = false; // the one reset, taken (the notes restart at their next sequence anyway)
         }
         src.clock.tick(at);
     }
@@ -1153,13 +1156,14 @@ inline void padPatch(Voice& v, const Pad& p)
 class StepEngine
 {
 public:
-    StepEngine(std::uint64_t seed, bool gaterOn, const Pad& pad, std::uint64_t rampSamples)
+    StepEngine(std::uint64_t seed, bool gaterOn, const Pad& pad, std::uint64_t rampSamples, float mix = 0.0f)
         : gater(gaterOn), allocator(std::make_unique<Allocator>(seed, anoesis::test::d6::minBlepTable64()))
     {
         allocator->forEachVoice([&](Voice& v) { padPatch(v, pad); });
-        mixKnob.setCurrentAndTarget(0.0f);
+        mixKnob.setCurrentAndTarget(mix);
         patch.set(0, {.source = mod::Source::stepVelocity, .destination = mod::Destination::mixAB, .amount = 10.0f});
         context.patch = &patch;
+        context.stepVelocity = &hard;
         ramp.setLength(rampSamples);
     }
 
@@ -1172,7 +1176,7 @@ public:
     {
         allocator->prepare({.sampleRate = static_cast<float>(sampleRate), .maxBlockSize = maxBlock, .numChannels = 2});
         ramp.reset();
-        context.stepVelocity = 0.0f;
+        hard.prepare(sampleRate);
         time = 0;
     }
 
@@ -1218,7 +1222,7 @@ public:
             {
                 next = std::min(next, done + 1);
             }
-            context.stepVelocity = ramp.valueAt(time + done);
+            hard.set(time + done, ramp.valueAt(time + done));
             dsp::VoiceKnobs k;
             k.time = time + done;
             if (gater)
@@ -1239,6 +1243,7 @@ private:
     mod::Patch patch;
     mod::SourceContext context;
     LevelRamp ramp;
+    mod::ControllerRamp hard{0.0}; ///< each piece's value, a hard step (M1.5's delivery)
     std::uint64_t time = 0;
 };
 
@@ -1277,7 +1282,8 @@ struct Spec
     bool audio = true;
     bool gater = false;
     Pad pad;
-    double rampMs = 0.0; ///< Step Velocity's edges (0: hard)
+    double rampMs = 0.0;  ///< Step Velocity's edges (0: hard)
+    float mixKnob = 0.0f; ///< the gater's Mix knobs, internal units (0: the manual's)
 };
 
 /// A voice event, or a Step Velocity value, at its absolute sample.
@@ -1324,7 +1330,7 @@ inline Render render(const Spec& spec, const std::vector<ScriptKey>& script)
     arp->setSteps(spec.steps);
     arp->setClock(spec.clock);
     arp->prepare(spec.sampleRate);
-    auto engine = std::make_unique<StepEngine>(spec.seed, spec.gater, spec.pad, rampSamples(spec));
+    auto engine = std::make_unique<StepEngine>(spec.seed, spec.gater, spec.pad, rampSamples(spec), spec.mixKnob);
     if (spec.audio)
     {
         engine->prepare(spec.sampleRate, spec.hostBlock);

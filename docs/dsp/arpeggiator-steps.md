@@ -429,6 +429,120 @@ Chosen by the project owner on 2026-11-28: every recommendation (Decisions log).
 
 **The inventory:** AR11–AR13, AR18, AR25 and M23 keep their hypotheses (AR11's into-a-rest and M23's run-on are ours), and the demo settles them in M1.13.
 
+## As built
+
+Stage 2 (2026-11-28) built the decision in `libs/dsp`: [sequencing/arp_steps.hpp](../../libs/dsp/include/anoesis/dsp/sequencing/arp_steps.hpp) (new), the steps in [sequencing/arpeggiator.hpp](../../libs/dsp/include/anoesis/dsp/sequencing/arpeggiator.hpp), the ramp's length in [modulation/controller_ramp.hpp](../../libs/dsp/include/anoesis/dsp/modulation/controller_ramp.hpp), and Step Velocity as a ramp in [modulation/source_context.hpp](../../libs/dsp/include/anoesis/dsp/modulation/source_context.hpp) and [voice/voice.hpp](../../libs/dsp/include/anoesis/dsp/voice/voice.hpp). Its events and Step Velocity's values are the stage-1 prototype's in its decided settings, to the bit. Nothing in it allocates. It isn't wired in yet: task 5 puts the arpeggiator before the allocator, and M1.8 feeds it and owns the ramp.
+
+### The structure
+
+- **`arp_steps.hpp`**, plain values and `constexpr` rules:
+  - `VelocityMode` (Key, Hold, Step, Step+Key, Step+Hold, in the menu's order);
+  - `ArpStep` (a velocity 0–127 and a Hold) and `ArpSteps` (the 16 steps, the velocity mode, on/off). The transposes stay the pattern's (`PatternSettings::transpose`, task 2);
+  - `stepsApply()` (Mode Step or Chord, or a Step velocity mode), `stepVelocityOf()` (held to 0–127), and `mixVelocities()` (a × s / 127 rounded half up, at least 1);
+  - `StepCounter`: `Pattern`'s position over 16 steps, restarted by Wrap.
+- **`Arpeggiator`**:
+  - `setSteps()`, read at each step;
+  - a second `process()` that also writes `StepVelocityEvent`s (an offset and a value 0–1) into a second caller's buffer, counted in `ArpWritten::values` and `valuesDropped`. The four-argument `process()` is the same notes with no values;
+  - **one clock and one step counter**. A sequence (`running`) runs while keys are held, from a key after silence. The clock (`clockRunning`) starts with the first sequence and runs on after it ends, until a key after silence restarts both. Notes play only while a sequence runs and the arpeggiator is on;
+  - at each step, the step at the Wrap count is read. The notes: the pattern's, a "-" taking its note wherever the steps apply, then the next note's on and the due tied notes' off (a tied key that plays again keeps its note and takes this step's end), the velocity from the mode. Step Velocity: the step's velocity / 127, its gate end kept as a position like the notes' ends (moved by a tempo change), a Hold running it on to the next onset;
+  - at each sample, the order of recommendation 13. Step Velocity's value is written once per sample (the last) and only when it changes.
+- **`ControllerRamp`** takes its length in ms (`ControllerRamp{ms}`; the default is still 5 ms, so the wheel and pressure are unchanged), and `stepVelocityRampMilliseconds` is 2. A length of 0 is a hard step.
+- **`SourceContext::stepVelocity`** is a `const ControllerRamp*` (null reads 0). `dsp::Voice` reads it at absolute samples where it read the float: the grid's values, the per-sample value, and `constantOver()` (`isSteadyFrom()`), as it reads the wheel's. The bound is still the value at its two ends.
+- **`public_headers.cpp`** now compiles `arp_steps.hpp`, and the task-3 headers it missed (`arp_clock.hpp`, `arpeggiator.hpp`, `math/wide.hpp`).
+
+Everything is `noexcept`, with fixed sizes, no allocation, no exceptions, RTTI or OS calls, and nothing from C++23.
+
+### What differs from the prototype, and why
+
+- **One clock, not two.** The prototype ran a second clock for Step Velocity so that it could follow other rules. Under the decided rule (running on), the two start at the same samples and see the same tempo, so one clock gives the same positions (tested: every event and value to the bit).
+- **A fix to the prototype: one reset.** With an external clock, a reset taken while the keys are up (by Step Velocity's clock) left the notes' clock armed in the prototype, so it would have restarted the pattern a second time at the next sequence's first tick. With one clock there is one flag. The prototype now clears both, which changes none of stage 1's renders (the report prints the same).
+- **The voices read the ramp per sample.** The prototype delivered a ramp as one-sample calls of a constant. The library's voices read the engine's `ControllerRamp` within their chunks, and blocks split only at values. The audio is the prototype's to the bit with hard edges, and with ramps whenever no part goes silent (tested with the Mix knobs a hair above 0). With Mix at 0 the two differ only in the 64 samples after each rise from 0 (tested). A silent part is skipped, and the voice re-tests it at each call's start: the prototype's first one-sample call still reads 0, so its part comes back a sample later. Stage 1's click figures, measured again through the library:
+
+  | Edges | sine 110 Hz: stage 1 | library | sine 440 Hz: stage 1 | library |
+  |---|---:|---:|---:|---:|
+  | hard | −3.0 dB | −3.0 dB | −8.3 dB | −8.3 dB |
+  | 1 ms | −24.0 dB | −24.3 dB | −19.8 dB | −19.8 dB |
+  | 2 ms | −29.9 dB | −29.9 dB | −25.2 dB | −25.2 dB |
+  | 5 ms | −36.7 dB | −37.1 dB | −34.0 dB | −34.1 dB |
+
+  Nothing in the decision changes.
+- **The task-3 arpeggiator's clock now runs on** after the keys go up (`stepClock().isRunning()` stays true). Its notes are unchanged: every task-2 and task-3 test passes as before.
+- **Only the decided rules**: no other step index, rest, tie, mix, Hold, shape or clock.
+
+### Tests (stage 2)
+
+[arp_steps_test.cpp](../../tests/dsp/sequencing/arp_steps_test.cpp), 11 cases (`[arp-steps-library]`), with [arp_steps_library.hpp](../../tests/dsp/sequencing/arp_steps_library.hpp), which drives the library as the prototype's harness drives `StepArp`, and gives the voices the engine's ramp as M1.8 will:
+
+- **The pure rules:** `mixVelocities()` against the prototype's product on all 127 × 127 pairs (and 100 × 96 → 76 at compile time); `stepsApply()` against the prototype's on every mode and velocity mode; `StepCounter` against the prototype's Wrap count over 20,000 steps of random Wraps.
+- **The ramp:** 5 ms is still 240 and 221 samples at 48 and 44.1 kHz; 2 ms is 96 and 88; 0 ms is a hard step.
+- **Bit for bit the prototype**, the voice events and Step Velocity's values: 6 modes × the 5 velocity modes × on and off × Gate 0, 55% and 100%, with Swing 120, a tempo step, Octave 2, Wrap 7, and steps with rests, holds and transposes, at host blocks of 37 and 4096 (and 1 for Up/Down2 and Chord); and a chord in ms with Sync off. 180 settings, 423 renders, no allocation.
+- **The audio through the gater**, as above.
+- **Each rule on its own:**
+  - a tie as on, then off;
+  - a tied key played again as the key held, to the bit;
+  - a tie ending at a rest, playing at Gate 0, and moving with a tempo step;
+  - a rest consuming its note;
+  - Up with Key ignoring "-" and Hold;
+  - Hold as the last key pressed, and Step+Key as the product;
+  - Step Velocity's gate, its Hold, its gate end moved by a tempo step, and its running on after the keys and restarting at a key after silence, one value per sample and only changes;
+  - with the arpeggiator on, its edges on the notes'.
+- **The voice:** over 200 blocks of random values, its Step Velocity at every sample (102,400) is the ramp's, inside the bound it took. With no route reading Step Velocity, a moving ramp renders the same to the bit as none.
+- **No allocation;** a full value buffer drops and counts; the four-argument `process()` writes the same notes; and off, the arpeggiator writes no notes while Step Velocity runs.
+
+**The M1.5 harnesses** (`LibraryEngine`, `DestEngineOf`, the single-voice cases, two benchmarks) now give the voices a 0 ms ramp set at the same samples as the float was. That is the stand-in's hard step, and every M1.5 test passes unchanged, bit for bit with its prototypes.
+
+**Red first.** The voice's change was made first, under the existing M1.5 tests (604 passing). The new cases were then written against an inert `setSteps()` and a `process()` that wrote no values: 8 of the 11 failed. The three that passed can't fail on an inert arpeggiator: the pure rules (written with their header), the ramp's lengths, and the voice reading the ramp.
+
+**Deliberate breaks:** 18 single edits to the library, each built and run alone against the library's suites (the step sequencer's, the clock's and the pattern's, and M1.5's modulation cases: 80 cases):
+
+| Mutation | failing cases (of 80) |
+|---|---:|
+| a tied key played again not merged | 2 |
+| a tie ending at its own gate | 3 |
+| the tied note's off before the next note's on | 2 |
+| a held step silent at Gate 0 | 2 |
+| a rest playing its note | 3 |
+| rests and holds only in the step modes | 4 |
+| Hold's velocity the key's | 2 |
+| the product rounded down | caught at compile time (a `STATIC_REQUIRE`) |
+| the step index ignoring Wrap | 2 |
+| the clock not running on after the keys | 3 |
+| Step Velocity's gate end never handled | 5 |
+| Step Velocity's gate end not moved by a tempo change | 1, after a test was strengthened |
+| a held step's value dropping at its gate | 3 |
+| a "-" step's value not 0 | 2 |
+| two values at one sample | 1 |
+| notes played with the arpeggiator off | 2, after a test was strengthened |
+| the voice holding Step Velocity over a chunk (the stand-in's reading) | 1 |
+| the ramp's length ignored (5 ms always) | 7 |
+
+All 18 are caught. Two survived their first run:
+- **Step Velocity's gate end under a tempo change.** No case changed the tempo during a Step Velocity gate (the notes' ends were tested, the source's weren't). The gate case now steps 120 → 60 BPM a quarter step into a gate and checks the end moves to 5500.
+- **Notes with the arpeggiator off.** The harness sends the keys to the voices itself when the arpeggiator is off, so notes it wrongly wrote were never heard. The buffer case now checks that an arpeggiator that is off writes no voice events while its values still run.
+
+### CPU (stage 2)
+
+`tools/bench.sh "[arp-steps]"`, four runs, medians ([baselines](../performance/baselines.md#2026-11-28-m16-the-step-sequencer-as-built)). The prototype runs again beside the library in the same build. A 512-sample block with a step every 24 samples and one key:
+
+| Benchmark | prototype | library |
+|---|---:|---:|
+| neutral steps | 3,015 | 2,100 |
+| Step+Key, rests and ties | 2,469 | 1,661 |
+| the arpeggiator off (Step Velocity alone) | 1,268 | 1,190 |
+
+16 voices under the gater, a 512-sample block, each case on a fresh engine:
+
+| Benchmark | ns |
+|---|---:|
+| the prototype's delivery, no change in the block | 119,206 |
+| the prototype's delivery, 4 hard edges | 120,695 |
+| the library (the voices read the 2 ms ramp), no change in the block | 118,642 |
+| the library, 4 ramped edges | 136,803 |
+
+- **One clock** makes the library about a third cheaper than the prototype. Against task 3's arpeggiator (1,482 ns for the same block), every step now also writes Step Velocity's value and its gate end, about 15 ns an event. A step comes at most every 110 samples, so that is under 0.3 ns a sample.
+- **A steady ramp costs the voices nothing**: it is one term per chunk, as the float was (118,642 against the prototype's 119,206, within the runs' spread).
+- **A moving ramp costs about 3.0 ns per voice per sample while it moves** (4 ramps of 96 samples in a 512-sample block: 18,161 ns over 16 voices), the controllers' cost in M1.5.
+
 ## References
 
 - [arpeggiator.md](arpeggiator.md), [arpeggiator-pattern.md](arpeggiator-pattern.md), [arpeggiator-clock.md](arpeggiator-clock.md) and [modulation-sources.md](modulation-sources.md), and their references (the manual pp. 20–22; the developer on KVR; the preset template).

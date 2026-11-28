@@ -373,6 +373,7 @@ struct SingleVoice
     dsp::PitchBend pitchBend;
     mod::ControllerRamp modWheel;
     mod::ControllerRamp aftertouch;
+    mod::ControllerRamp stepVelocity{0.0}; ///< a hard step, as the stand-in was
     std::array<dsp::Lfo, 2> freeLfos{dsp::Lfo{}, dsp::Lfo{}};
     mod::Patch patch;
     mod::SourceContext context;
@@ -398,6 +399,7 @@ struct SingleVoice
         pitchBend.setRange(12.0f);
         modWheel.prepare(sampleRate);
         aftertouch.prepare(sampleRate);
+        stepVelocity.prepare(sampleRate);
         for (auto& l : freeLfos)
         {
             l.prepare(spec);
@@ -406,6 +408,7 @@ struct SingleVoice
         context.modWheel = &modWheel;
         context.aftertouch = &aftertouch;
         context.freeLfos = &freeLfos;
+        context.stepVelocity = &stepVelocity;
         cutoff.setCurrentAndTarget(5.0f);
         knobs.cutoff = {&cutoff, &cutoff};
         knobs.controlCutoff = &cutoff;
@@ -595,7 +598,7 @@ void checkDefinitions(std::array<dsp::LfoWaveform, 2> waves)
             break;
         }
         case 4:
-            v.context.stepVelocity = 0.75f;
+            v.stepVelocity.set(v.time, 0.75f);
             stepNow = 0.75f;
             break;
         case 5:

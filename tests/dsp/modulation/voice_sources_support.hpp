@@ -129,6 +129,7 @@ public:
         context.modWheel = &modWheel;
         context.aftertouch = &aftertouch;
         context.freeLfos = &freeLfos;
+        context.stepVelocity = &stepVelocity;
         allocator = std::make_unique<Allocator>(seed, table);
         for (auto* r : {cutoff.data(), &cutoff[1], &controlCutoff})
         {
@@ -166,6 +167,7 @@ public:
         allocator->prepare(spec);
         modWheel.prepare(spec.sampleRate);
         aftertouch.prepare(spec.sampleRate);
+        stepVelocity.prepare(spec.sampleRate);
         for (std::size_t k = 0; k < 2; ++k)
         {
             freeLfos[k].prepare(spec);
@@ -207,7 +209,7 @@ public:
                     patch.set(ev.slot, ev.route);
                     break;
                 case SourceEvent::Kind::stepVelocity:
-                    context.stepVelocity = ev.level;
+                    stepVelocity.set(time + done, ev.level);
                     break;
                 case SourceEvent::Kind::voice:
                     if (count < here.size())
@@ -250,6 +252,8 @@ private:
     mod::Patch patch;
     mod::ControllerRamp modWheel;
     mod::ControllerRamp aftertouch;
+    /// Step Velocity as the stand-in was: a hard step at each event (0 ms).
+    mod::ControllerRamp stepVelocity{0.0};
     std::array<dsp::Lfo, 2> freeLfos{dsp::Lfo{}, dsp::Lfo{}};
     mod::SourceContext context;
     std::unique_ptr<Allocator> allocator;

@@ -162,6 +162,7 @@ public:
         context.modWheel = &modWheel;
         context.aftertouch = &aftertouch;
         context.freeLfos = &freeLfos;
+        context.stepVelocity = &stepVelocity;
         allocator->forEachVoice(
             [&](Voice& v)
             {
@@ -218,6 +219,7 @@ public:
         allocator->prepare(spec);
         modWheel.prepare(spec.sampleRate);
         aftertouch.prepare(spec.sampleRate);
+        stepVelocity.prepare(spec.sampleRate);
         for (auto& r : volumeRamps)
         {
             r.setRampTime(dsp::StereoGain::defaultRampSeconds);
@@ -311,7 +313,7 @@ private:
             patch.set(s.slot, s.route);
             break;
         case SourceEvent::Kind::stepVelocity:
-            context.stepVelocity = s.level;
+            stepVelocity.set(time + ev.offset, s.level);
             break;
         case SourceEvent::Kind::voice:
             if (count < here.size())
@@ -339,6 +341,8 @@ private:
     mod::Patch patch;
     mod::ControllerRamp modWheel;
     mod::ControllerRamp aftertouch;
+    /// Step Velocity as the stand-in was: a hard step at each event (0 ms).
+    mod::ControllerRamp stepVelocity{0.0};
     std::array<dsp::Lfo, 2> freeLfos{dsp::Lfo{}, dsp::Lfo{}};
     mod::SourceContext context;
     std::unique_ptr<Allocator> allocator;

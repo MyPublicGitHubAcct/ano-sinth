@@ -139,6 +139,7 @@ struct Held
 {
     mod::ControllerRamp wheel;
     mod::ControllerRamp pressure;
+    mod::ControllerRamp step{0.0};
     mod::Patch patch;
     std::array<dsp::Lfo, 2> freeLfos{dsp::Lfo{}, dsp::Lfo{}};
     mod::SourceContext context = stageOneContext();
@@ -156,6 +157,8 @@ struct Held
     {
         wheel.prepare(rate);
         pressure.prepare(rate);
+        step.prepare(rate);
+        step.set(0, 0.5f);
         wheel.set(0, 0.5f);
         pressure.set(0, 0.3f);
         if (routes)
@@ -166,7 +169,7 @@ struct Held
         context.modWheel = &wheel;
         context.aftertouch = &pressure;
         context.freeLfos = &freeLfos;
-        context.stepVelocity = 0.5f;
+        context.stepVelocity = &step;
         for (std::size_t i = 0; i < 4; ++i)
         {
             volumeRamps[i].setCurrentAndTarget(10.0f);

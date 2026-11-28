@@ -118,6 +118,7 @@ struct Held
 {
     mod::ControllerRamp wheel;
     mod::ControllerRamp pressure;
+    mod::ControllerRamp step{0.0};
     mod::Patch patch;
     std::array<dsp::Lfo, 2> freeLfos{dsp::Lfo{}, dsp::Lfo{}};
     mod::SourceContext context;
@@ -133,6 +134,8 @@ struct Held
     {
         wheel.prepare(rate);
         pressure.prepare(rate);
+        step.prepare(rate);
+        step.set(0, 0.5f);
         wheel.set(0, 0.5f);
         pressure.set(0, 0.3f);
         if (routes != nullptr)
@@ -150,7 +153,7 @@ struct Held
         context.modWheel = &wheel;
         context.aftertouch = &pressure;
         context.freeLfos = &freeLfos;
-        context.stepVelocity = 0.5f;
+        context.stepVelocity = &step;
         voice = std::make_unique<dsp::Voice<>>(anoesis::test::d6::minBlepTable64(), 7);
         initPatch(*voice);
         voice->prepare(spec);

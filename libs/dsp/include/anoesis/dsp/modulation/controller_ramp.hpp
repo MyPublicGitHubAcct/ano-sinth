@@ -30,19 +30,34 @@
 /// rounded from a float 5 ms (220 samples at 44.1 kHz, against 221 here), so
 /// the bend would move by an ulp and the voices with it.
 ///
+/// Step Velocity (M1.6 task 4, decided 2026-11-28; docs/dsp/
+/// arpeggiator-steps.md) is the same ramp with its own length, 2 ms
+/// (stepVelocityRampMilliseconds), set at each of the arpeggiator's values.
+/// A length of 0 is a hard step at the value's sample.
+///
 /// No allocation; a few words of state. Doc: docs/dsp/modulation-sources.md
 namespace anoesis::dsp::modulation
 {
 
+/// Step Velocity's edges: a 2 ms ramp (M1.6 task 4).
+inline constexpr double stepVelocityRampMilliseconds = 2.0;
+
 class ControllerRamp
 {
 public:
-    /// Each new value is reached over this long.
+    /// The mod wheel's and channel pressure's ramp: each new value is
+    /// reached over this long.
     static constexpr double rampMilliseconds = 5.0;
+
+    constexpr ControllerRamp() noexcept = default;
+
+    /// A ramp of its own length (0 or more ms; prepare() turns it into
+    /// samples).
+    constexpr explicit ControllerRamp(double milliseconds) noexcept : ms(milliseconds > 0.0 ? milliseconds : 0.0) {}
 
     void prepare(double sampleRate) noexcept
     {
-        const double n = std::max(0.0, rampMilliseconds * 1e-3 * sampleRate);
+        const double n = std::max(0.0, ms * 1e-3 * sampleRate);
         length = static_cast<std::uint64_t>(std::llround(n));
         reset();
     }
@@ -106,6 +121,7 @@ public:
     }
 
 private:
+    double ms = rampMilliseconds;
     std::uint64_t length = 240;
     float from = 0.0f;
     float to = 0.0f;

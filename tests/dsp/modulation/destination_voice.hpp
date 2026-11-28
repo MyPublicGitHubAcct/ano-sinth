@@ -939,7 +939,7 @@ private:
         const auto t = knobs.time + done;
         v[index(Source::modWheel)] = context.modWheel != nullptr ? context.modWheel->valueAt(t) : 0.0f;
         v[index(Source::aftertouch)] = context.aftertouch != nullptr ? context.aftertouch->valueAt(t) : 0.0f;
-        v[index(Source::stepVelocity)] = context.stepVelocity;
+        v[index(Source::stepVelocity)] = context.stepVelocity != nullptr ? context.stepVelocity->valueAt(t) : 0.0f;
     }
 
     /// At a grid point (or a note-on from silence, `atNoteOn`): recompile if
@@ -1100,7 +1100,7 @@ private:
         case Source::aftertouch:
             return context.aftertouch != nullptr ? context.aftertouch->valueAt(knobs.time + done + i) : 0.0f;
         case Source::stepVelocity:
-            return context.stepVelocity;
+            return context.stepVelocity != nullptr ? context.stepVelocity->valueAt(knobs.time + done + i) : 0.0f;
         case Source::none:
         case Source::count:
             break;
@@ -1127,7 +1127,7 @@ private:
         case Source::aftertouch:
             return context.aftertouch == nullptr || context.aftertouch->isSteadyFrom(t);
         case Source::stepVelocity:
-            return true;
+            return context.stepVelocity == nullptr || context.stepVelocity->isSteadyFrom(t);
         default:
             return false;
         }

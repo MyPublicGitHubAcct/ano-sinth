@@ -6,6 +6,26 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-28: M1.6 the step sequencer, as built
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-steps]"`, 100 samples per benchmark, four runs; the table gives each row's median. The 16-voice rows are from a second series of four, with each case on a fresh engine (in the first, the library's steady block ran after its ramped one on the same engine and read 6% high).
+- **What is measured** ([arpeggiator-steps.md](../dsp/arpeggiator-steps.md#cpu-stage-2)): `dsp::sequencing::Arpeggiator` with the steps (the "library" rows) beside the stage-1 prototype in the same build, over a 512-sample block with a step every 24 samples (Time 0.5 ms, Sync off) and one key; and 16 voices held under the gater, the prototype delivering Step Velocity as one-sample calls of a constant, the library's voices reading the engine's 2 ms `ControllerRamp`. ns per 512-sample block.
+
+| Benchmark | prototype | library |
+|---|---:|---:|
+| neutral steps | 3,015 | 2,100 |
+| Step+Key, rests and ties | 2,469 | 1,661 |
+| the arpeggiator off (Step Velocity alone) | 1,268 | 1,190 |
+| 16 voices under the gater, no change in the block | 119,206 | 118,642 |
+| 16 voices, 4 edges in the block (hard / ramped 2 ms) | 120,695 | 136,803 |
+
+### Observations
+
+- **One clock** makes the library about a third cheaper than the prototype. Against task 3's arpeggiator (1,482 for neutral steps), each step now also writes Step Velocity's value and its gate end, about 15 ns an event.
+- **A steady ramp costs the voices nothing; a moving one about 3.0 ns per voice per sample**, the controllers' cost.
+
+---
+
 ## 2026-11-28: M1.6 the step sequencer, stage 1
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-steps]"`, 100 samples per benchmark, four runs; the table gives each row's median (the 16-voice rows spread 116,127–119,396).
