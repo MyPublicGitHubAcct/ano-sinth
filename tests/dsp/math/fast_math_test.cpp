@@ -8,13 +8,17 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
+#include <utility>
 
 using anoesis::dsp::fastExp2;
 using anoesis::dsp::fastTanh;
+using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinULP;
 
 namespace
@@ -147,4 +151,43 @@ TEST_CASE("fastTanh: saturates to +-1 for large, infinite, and NaN inputs", "[ds
     CHECK_THAT(fastTanh(inf), WithinULP(1.0f, 0));
     CHECK_THAT(fastTanh(-inf), WithinULP(-1.0f, 0));
     CHECK(std::abs(fastTanh(qnan)) <= 1.0f); // defined and bounded; never propagates NaN
+}
+
+TEST_CASE("fastSinCos: error against sin and cos over the cycle", "[dsp][math][approximation]")
+{
+    // A 64-bit phase, 2^64 a cycle (the chorus's LFO). Both values from one
+    // reduction to an eighth of a cycle; float throughout.
+    std::uint64_t state = 0x9E3779B97F4A7C15ULL;
+    double worst = 0.0;
+    for (int i = 0; i < 1000000; ++i)
+    {
+        state = (state * 6364136223846793005ULL) + 1442695040888963407ULL;
+        const double turns = static_cast<double>(state) * 0x1p-64;
+        const auto sc = anoesis::dsp::fastSinCos(state);
+        worst = std::max(worst, std::fabs(static_cast<double>(sc.sine) - std::sin(2.0 * std::numbers::pi * turns)));
+        worst = std::max(worst, std::fabs(static_cast<double>(sc.cosine) - std::cos(2.0 * std::numbers::pi * turns)));
+    }
+    CHECK(worst < 1.2e-7); // measured 9.6e-8 over 10^7 phases; float-rounded sin is 3.0e-8
+}
+
+TEST_CASE("fastSinCos: exact at the quarter cycles, and on the unit circle", "[dsp][math][approximation]")
+{
+    using anoesis::dsp::fastSinCos;
+    constexpr std::uint64_t quarter = std::uint64_t{1} << 62U;
+    const std::array<std::pair<float, float>, 4> exact{{{0.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, -1.0f}, {-1.0f, 0.0f}}};
+    for (std::uint64_t q = 0; q < 4; ++q)
+    {
+        const auto sc = fastSinCos(q * quarter);
+        // Exact: |a - b| <= 0 (a zero may come out as -0).
+        CHECK_THAT(sc.sine, WithinAbs(exact.at(q).first, 0.0));
+        CHECK_THAT(sc.cosine, WithinAbs(exact.at(q).second, 0.0));
+    }
+    for (std::uint64_t k = 0; k < 4096; ++k)
+    {
+        const auto sc = fastSinCos(k * 0x000FEDCBA9876543ULL);
+        const double r = (static_cast<double>(sc.sine) * sc.sine) + (static_cast<double>(sc.cosine) * sc.cosine);
+        REQUIRE(std::fabs(r - 1.0) < 6e-7);
+        REQUIRE(std::fabs(sc.sine) <= 1.0f);
+        REQUIRE(std::fabs(sc.cosine) <= 1.0f);
+    }
 }

@@ -9,10 +9,13 @@
 // and its exact form, the tap crossfade mid-fade, 1x; and switched off
 // (skip, and a finished crossfade). The Oversampler's 2x round trip alone is
 // the floor. Tagged [!benchmark][chorus]: run with tools/bench.sh "[chorus]"
-// in relwithdebinfo.
+// in relwithdebinfo. Stage 2 adds the library's Chorus (the same knobs, in
+// one stage and in Dual; a Delay ramp every block; off) beside them.
 // Results: docs/dsp/chorus.md, docs/performance/baselines.md
 
 #include "../effects/chorus_candidates.hpp"
+
+#include <anoesis/dsp/effects/chorus.hpp>
 
 #include <anoesis/dsp/resampling/oversampler.hpp>
 
@@ -73,6 +76,19 @@ ch::Chorus prepared(const ch::Settings& s, bool dual)
     return p;
 }
 
+anoesis::dsp::effects::Chorus library(bool dual)
+{
+    anoesis::dsp::effects::Chorus p;
+    p.setDelayImmediately(10.0f);
+    p.setDepthImmediately(0.5f);
+    p.setRateHz(1.0f);
+    p.setFeedbackImmediately(0.5f);
+    p.setDualImmediately(dual);
+    p.setDryWetImmediately(0.5f);
+    p.prepare({.sampleRate = rate, .maxBlockSize = blockSize, .numChannels = 2});
+    return p;
+}
+
 } // namespace
 
 TEST_CASE("Chorus candidates: CPU", "[!benchmark][chorus]")
@@ -121,6 +137,38 @@ TEST_CASE("Chorus candidates: CPU", "[!benchmark][chorus]")
         {
             high = !high;
             p.setDelay(high ? 12.0f : 8.0f);
+            fill(buffer, input);
+            p.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    for (const bool dual : {false, true})
+    {
+        auto p = library(dual);
+        BENCHMARK(std::string{"chorus: the library, "} + (dual ? "Dual" : "one stage") + ", stereo, x512")
+        {
+            fill(buffer, input);
+            p.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto p = library(true);
+        bool high = false;
+        BENCHMARK("chorus: the library, a Delay ramp every block, Dual, stereo, x512")
+        {
+            high = !high;
+            p.setDelay(high ? 12.0f : 8.0f);
+            fill(buffer, input);
+            p.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto p = library(true);
+        p.setEnabledImmediately(false);
+        BENCHMARK("chorus: the library, off, stereo, x512")
+        {
             fill(buffer, input);
             p.process(buffer.block());
             return buffer.channel(1)[blockSize - 1];

@@ -23,7 +23,8 @@
 //   channels opposite (L 0, R 180) and Dual's stage a quarter on, or the
 //   channels in quadrature (L 0, R 90) and Dual's stage half a cycle on.
 // - **The LFO:** one 32.32 phase for all four lines (each line's value is
-//   +-sin or +-cos of it), a sine or a triangle, evaluated every host sample
+//   +-sin or +-cos of it), a sine (the library's fastSinCos, float only;
+//   stage 2) or a triangle, evaluated every host sample
 //   and interpolated linearly between, every 32 host samples on a grid
 //   counted from reset() (the library Lfo's curved rows), or exactly at
 //   every oversampled sample (the reference).
@@ -54,6 +55,7 @@
 #include <anoesis/dsp/core/audio_block.hpp>
 #include <anoesis/dsp/core/denormals.hpp>
 #include <anoesis/dsp/core/process_spec.hpp>
+#include <anoesis/dsp/math/fast_math.hpp>
 #include <anoesis/dsp/resampling/oversampler.hpp>
 
 #include <algorithm>
@@ -467,9 +469,23 @@ public:
             running = true;
         }
 
+        // A fade-out that ends in this block stops the effect at its last
+        // sample with a gain above 0. Nothing advances past it, neither the
+        // LFO (whose phase survives the switch: the phaser's finding) nor
+        // the knobs' ramps (a 100 ms Delay ramp outlasts the fade: stage 2's
+        // finding), so neither depends on the host's blocks.
+        std::size_t active = n;
+        bool fadedOut = false;
         for (std::size_t i = 0; i < n; ++i)
         {
             auto& f = frames[i];
+            f.gate = settings.switching == Switching::crossfade ? fade.next() : 1.0f;
+            if (settings.switching == Switching::crossfade && !isOn && !(f.gate > 0.0f))
+            {
+                active = i;
+                fadedOut = true;
+                break;
+            }
             if (settings.delayChange == DelayChange::ramp)
             {
                 f.delayFrom = delay.next();
@@ -501,20 +517,6 @@ public:
             f.dual = dual.next();
             f.width = width.next();
             f.wet = dryWet.next();
-            f.gate = settings.switching == Switching::crossfade ? fade.next() : 1.0f;
-        }
-        // A fade-out that ends in this block stops the effect at its last
-        // sample with a gain above 0, so the LFO's phase (which survives the
-        // switch) doesn't depend on the host's blocks (the phaser's finding).
-        const bool fadedOut = settings.switching == Switching::crossfade && !isOn && !fade.isSmoothing();
-        std::size_t active = n;
-        if (fadedOut)
-        {
-            active = 0;
-            for (std::size_t i = 0; i < n; ++i)
-            {
-                active = frames[i].gate > 0.0f ? i + 1 : active;
-            }
         }
         if (active > 0)
         {
@@ -591,6 +593,13 @@ private:
 
     [[nodiscard]] Quad quadAt(std::uint64_t p) const noexcept
     {
+        if (settings.lfoShape == LfoShape::sine)
+        {
+            // Float only (stage 2: the library's fastSinCos, for STM32 as
+            // well as speed; within 9.6e-8 of sin and cos).
+            const auto sc = dsp::fastSinCos(p);
+            return {.a = sc.sine, .b = sc.cosine};
+        }
         constexpr std::uint64_t quarter = std::uint64_t{1} << 62U;
         return {
             .a = static_cast<float>(wave(settings.lfoShape, cycles(p))),

@@ -431,10 +431,11 @@ Stage 2 (2026-11-28) built the decision in `libs/dsp`, bit for bit the prototype
 - **No settings:** the library has only the decided path. The prototype's other candidates stay in `tests/` as the evidence, and as the deliberate breaks below.
 - **The make-up multiply is gone** (none is ×1, exact), so the shapers' loops are one multiply shorter.
 - **A Type change takes effect at its sample with no crossfade**, as in the prototype: the decision didn't ask for one. It is a click like any abrupt change of sound. A menu choice made while playing is M1.9's question (Type as an automatable choice).
+- **The ramps stop where a fade-out ends** (fixed 2026-11-29, found by the chorus's stage 2: [chorus.md](chorus.md#what-differs-from-the-prototype-and-why)). Amount and Dry/Wet ran on to the end of the host's block in which the switch-off's fade ended, and then stood still while off. A knob moved during the fade therefore resumed, when the effect was switched on again, from a point that depended on the blocks. Both the library and the prototype now hold them from the fade's last sample above 0. The output there is the input either way, the report is unchanged, and [distortion_test.cpp](../../tests/dsp/effects/distortion_test.cpp) has the case.
 
 ### Tests (stage 2)
 
-[distortion_test.cpp](../../tests/dsp/effects/distortion_test.cpp) (10 cases):
+[distortion_test.cpp](../../tests/dsp/effects/distortion_test.cpp) (11 cases):
 - **The registry:** the five keys in the menu's order, the kinds, and an out-of-range value reading Overdrive's row.
 - **The shapes and laws are the prototype's to the bit**, over 8,001 inputs and 1,001 Amounts.
 - **Bit for bit the prototype's decided settings at host blocks 1, 37 and 4096**, for every type at Amounts 0, 3 and 10. A script of events runs through each: Amount and Dry/Wet moves (one past 10 and one below 0, so the clamps are exercised), and a switch off and on again.
@@ -464,7 +465,7 @@ The round trip alone is 28.7 µs in these runs, so the shapes now add 4.5–13.6
 
 ## Tests
 
-- [tests/dsp/effects/distortion_test.cpp](../../tests/dsp/effects/distortion_test.cpp): the library's `Distortion`, bit for bit the prototype's decided settings, and the deliberate breaks (10 cases; [As built](#tests-stage-2)).
+- [tests/dsp/effects/distortion_test.cpp](../../tests/dsp/effects/distortion_test.cpp): the library's `Distortion`, bit for bit the prototype's decided settings, and the deliberate breaks (11 cases; [As built](#tests-stage-2)).
 - [tests/dsp/effects/distortion_candidates_test.cpp](../../tests/dsp/effects/distortion_candidates_test.cpp): the candidates' shapes, laws, ends, silence, switch, block-size independence, allocation and lifecycle (9 cases).
 - [tests/dsp/effects/distortion_report.cpp](../../tests/dsp/effects/distortion_report.cpp): every table above (`[distortion-report]`, hidden).
 - [tests/dsp/benchmarks/distortion_benchmark.cpp](../../tests/dsp/benchmarks/distortion_benchmark.cpp): both CPU tables (`tools/bench.sh "[distortion]"`).

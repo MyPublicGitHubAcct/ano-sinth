@@ -467,10 +467,11 @@ Stage 2 (2026-11-28) built the decision in `libs/dsp`, bit for bit the prototype
 - **The switch stops at its fade's last sample.** The library's bit-for-bit test found this in both. The prototype stopped at the end of the block in which its fade-out ended, and its internal LFO ran on until then. The LFO's phase survives the switch, so after switching on again the sweep depended on the host's block (the first difference 2 samples after the switch at 3900). Both now stop at the last sample with a gain above 0, and advance the LFO only that far. From there on the output is the input, exactly what the crossfade gave. The prototype was fixed first, and its report was unchanged. The distortion has no state that survives a switch, so it is unaffected.
 - **No settings, and no compensation multiply** (none is ×1, exact): the library has only the decided path. The prototype's other candidates stay in `tests/` as the evidence and as the deliberate breaks.
 - **The LFO's phase runs from `reset()`**, and pauses while the phaser is off (the effect "stops processing"). Switched on again, the sweep continues from where it stopped. The engine can resynchronise it later if PH7 finds it free-running through the off time.
+- **The ramps stop where a fade-out ends too** (fixed 2026-11-29, found by the chorus's stage 2: [chorus.md](chorus.md#what-differs-from-the-prototype-and-why)). The fix above stopped the LFO at the fade's last sample, but the knobs' ramps still ran on to the end of the block and then stood still while off. A knob moved during the fade therefore resumed, when the phaser was switched on again, from a point that depended on the blocks. The library and the prototype now stop them at the same sample. The report is unchanged, and [phaser_test.cpp](../../tests/dsp/effects/phaser_test.cpp) has the case.
 
 ### Tests (stage 2)
 
-[phaser_test.cpp](../../tests/dsp/effects/phaser_test.cpp) (11 cases):
+[phaser_test.cpp](../../tests/dsp/effects/phaser_test.cpp) (12 cases):
 - **The laws are the prototype's to the bit**, over 1,601 values.
 - **`FirstOrderAllpass` meets `PhaserStage`**, and its linear form predicts its output (1,000 random states and coefficients). Its flush clears a subnormal state.
 - **Bit for bit the prototype's decided settings at host blocks 1, 37 and 4096**, at three knob sets (the defaults, the bottom, every knob near its top). A script of 18 events runs through each: every knob moving, several past their ranges, the LFO's gain and rate, and the switch off and on again.
@@ -501,7 +502,7 @@ The gain is the cached ratios: six `fastExp2` a host sample fewer per channel wh
 
 ## Tests
 
-- [tests/dsp/effects/phaser_test.cpp](../../tests/dsp/effects/phaser_test.cpp): the library's `Phaser`, bit for bit the prototype's decided settings, and the deliberate breaks (11 cases; [As built](#tests-stage-2)).
+- [tests/dsp/effects/phaser_test.cpp](../../tests/dsp/effects/phaser_test.cpp): the library's `Phaser`, bit for bit the prototype's decided settings, and the deliberate breaks (12 cases; [As built](#tests-stage-2)).
 - [tests/dsp/effects/phaser_candidates_test.cpp](../../tests/dsp/effects/phaser_candidates_test.cpp): the candidates' laws, the allpass, the ends, the middle notch, the loop, stability, silence, mono and width, the switch, block-size independence, allocation and lifecycle (9 cases).
 - [tests/dsp/effects/phaser_report.cpp](../../tests/dsp/effects/phaser_report.cpp): every table above (`[phaser-report]`, hidden).
 - [tests/dsp/benchmarks/phaser_benchmark.cpp](../../tests/dsp/benchmarks/phaser_benchmark.cpp): both CPU tables (`tools/bench.sh "[phaser]"`).

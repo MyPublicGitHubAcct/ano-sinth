@@ -246,30 +246,29 @@ void BasicPhaser<Stage>::process(const AudioBlock& block) noexcept
         running = true;
     }
 
+    // A fade-out that ends in this block stops the phaser at its last sample
+    // with a gain above 0. Nothing advances past it, neither the LFO (whose
+    // phase survives the switch) nor the knobs' ramps (one moved during the
+    // fade outlasts it), so neither depends on the host's blocks. From there
+    // on the output is the input, as the crossfade's would be.
+    std::size_t active = n;
+    bool fadedOut = false;
     for (std::size_t i = 0; i < n; ++i)
     {
         auto& f = frames[i];
+        f.gate = fade.next();
+        if (!isOn && !(f.gate > 0.0f))
+        {
+            active = i;
+            fadedOut = true;
+            break;
+        }
         f.center = center.next();
         f.spread = spread.next();
         f.offset = offset.next();
         f.width = width.next();
         f.feedback = feedback.next();
         f.wet = dryWet.next();
-        f.gate = fade.next();
-    }
-    // A fade-out that ends in this block stops the phaser at its last sample
-    // with a gain above 0, so the LFO's phase (which survives the switch)
-    // doesn't depend on the host's blocks. From there on the output is the
-    // input, as the crossfade's would be.
-    const bool fadedOut = !isOn && !fade.isSmoothing();
-    std::size_t active = n;
-    if (fadedOut)
-    {
-        active = 0;
-        for (std::size_t i = 0; i < n; ++i)
-        {
-            active = frames[i].gate > 0.0f ? i + 1 : active;
-        }
     }
     if (active > 0)
     {

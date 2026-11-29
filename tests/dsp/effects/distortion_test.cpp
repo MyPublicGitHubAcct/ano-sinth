@@ -272,6 +272,31 @@ TEST_CASE("Distortion: the deliberate breaks are each told apart", "[distortion]
     }
 }
 
+TEST_CASE("Distortion: a knob moved during the switch-off's fade doesn't make the output depend on the blocks",
+          "[distortion]")
+{
+    // Found by the chorus's stage 2 (2026-11-29): the ramps ran on to the end
+    // of the host's block in which the fade ended, and then stood still
+    // while off, so after switching on again the ramp resumed from a point
+    // that depended on the blocks. Fixed in the library and the prototype.
+    const auto input = probe(8192);
+    const std::vector<Event> events{
+        {.at = 1000, .what = Event::What::enabled, .value = 0.0f},
+        {.at = 1200, .what = Event::What::amount, .value = 8.0f},
+        {.at = 1300, .what = Event::What::dryWet, .value = 1.0f},
+        {.at = 3000, .what = Event::What::enabled, .value = 1.0f},
+    };
+    const proto::Settings decided;
+    auto reference = prototype(proto::Type::overdrive, decided, 3.0f, 0.5f);
+    const auto expected = render(reference, input, 4096, events);
+    for (const std::size_t block : {std::size_t{1}, std::size_t{37}, std::size_t{4096}})
+    {
+        auto d = library(fx::DistortionType::overdrive, 3.0f, 0.5f);
+        INFO("block " << block);
+        CHECK(bitIdentical(render(d, input, block, events), expected));
+    }
+}
+
 TEST_CASE("Distortion: off is the input to the bit, and costs no state", "[distortion]")
 {
     const auto input = probe(4096);

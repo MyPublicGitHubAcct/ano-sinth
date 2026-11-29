@@ -8,7 +8,7 @@ This page covers:
 - what is known about Sylenth1's chorus;
 - what stage 1 prototyped and measured, and what it recommends.
 
-**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)).
+**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)). **Stage 2 built it** ([As built](#as-built)): `anoesis::dsp::effects::Chorus`, over a reusable `effects::DelayLine`.
 
 ## Theory
 
@@ -178,8 +178,10 @@ The error re the LFO evaluated exactly at every 2× sample, in dB re the signal.
 
 | Update | 0.5 Hz | 5 Hz | 27.5 Hz |
 |---|---:|---:|---:|
-| **every host sample, interpolated linearly across the 2× samples** | **−122.4** | **−117.9** | **−94.8** |
-| every 32 host samples, interpolated (the library `Lfo`'s grid) | −96.3 | −61.0 | −31.4 |
+| **every host sample, interpolated linearly across the 2× samples** | **−118.8** | **−116.5** | **−94.8** |
+| every 32 host samples, interpolated (the library `Lfo`'s grid) | −96.4 | −61.0 | −31.4 |
+
+*These are stage 2's figures, with the sine from `fastSinCos` (float only). Stage 1's double-precision `std::sin` gave −122.4 / −117.9 / −94.8 and −96.3 / −61.0 / −31.4 ([As built](#what-differs-from-the-prototype-and-why)).*
 
 - **Every host sample is as good as exact** (−95 dB at the top rate and full depth).
 - **The library `Lfo`'s 32-sample grid is audible at the top**: −31 dB at 27.5 Hz, from the 10% pitch steps the theory predicts. Together with the four lines' fixed phases, which the `Lfo` has no control for, this is why the chorus keeps its own phase rather than using `Lfo`.
@@ -315,20 +317,20 @@ The time from the input's end to −120 dB re the tone and to exact zero, in ms,
 | 1 ms | 50% | yes | 93 | 488 | 0 | 490 | 151 |
 | 1 ms | 50% | no | 93 | 488 | 0 | 527 | 1,876 |
 | 1 ms | 100% | **yes** | 541 | 2,108 | 0 | **2,162** | 3,016 |
-| 1 ms | 100% | no | 541 | 2,108 | 0 | **> 20,000** | **386,624** |
+| 1 ms | 100% | no | 541 | 2,108 | 0 | **> 20,000** | **380,153** |
 | 40 ms | 0% | yes | 47 | 74 | 0 | 44 | 0 |
 | 40 ms | 50% | yes | 722 | 4,592 | 0 | 4,670 | 2,983 |
-| 40 ms | 50% | no | 722 | 4,591 | 0 | 5,526 | 41,717 |
+| 40 ms | 50% | no | 722 | 4,591 | 0 | 5,526 | 41,713 |
 | 40 ms | 100% | yes | **5,501** | **> 20,000** | 0 | > 20,000 | 0 |
 | 40 ms | 100% | no | 5,501 | > 20,000 | 0 | > 20,000 | 0 |
 
-- **Unflushed, a feedback line never empties.** k times the smallest subnormal rounds back to the smallest subnormal for any k above 0.5, so the loop holds it for good: 387,000 subnormal outputs in 20 s at 1×, and never zero. Flushing every write below FLT_MIN ends it. At 2× the halfbands' own flush hides this at the output, but not in the lines.
+- **Unflushed, a feedback line never empties.** k times the smallest subnormal rounds back to the smallest subnormal for any k above 0.5, so the loop holds it for good: 380,000 subnormal outputs in 20 s at 1×, and never zero. Flushing every write below FLT_MIN ends it. At 2× the halfbands' own flush hides this at the output, but not in the lines.
 - **The tail is long, and exact zero is far away.** At Delay 40 ms and Feedback 100% the echo loses 0.9 dB a pass: −120 dB after 5.5 s, exact zero after more than 20 s (about 35 s by the arithmetic: 830 passes of 42.5 ms). The engine's at-rest check (M1.8) needs a quiet threshold here, not exact zero: the phaser's question, sharper.
 - At 1× a few outputs are subnormal even with flushed writes: the interpolator's products of tiny values. They are outputs, not state, and the next effect's input.
 
 ### CPU
 
-A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, Delay 10 ms, Depth 50%, Rate 1 Hz, Feedback 50%, Dry/Wet 50%. Measured in relwithdebinfo on the M1 Ultra, the median of three runs ([baselines.md](../performance/baselines.md)). "% of a core" is the block's time over its 10.67 ms.
+A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, Delay 10 ms, Depth 50%, Rate 1 Hz, Feedback 50%, Dry/Wet 50%. Measured in relwithdebinfo on the M1 Ultra, the median of three runs ([baselines.md](../performance/baselines.md)). Stage 1's figures, with the prototype's double-precision `std::sin`; stage 2's are under [As built](#cpu-stage-2). "% of a core" is the block's time over its 10.67 ms.
 
 | Candidate | one stage, µs | Dual, µs | % of a core (Dual) |
 |---|---:|---:|---:|
@@ -433,11 +435,101 @@ Chosen by the project owner on 2026-11-29: every recommendation and the hand-off
 - **The library:** `effects/delay_line.hpp` (a reusable fractional delay line and its interpolators) and `effects/chorus.hpp` in `anoesis::dsp::effects`.
 - **The hand-offs** to tasks 5, 6 and 8, M1.8, M1.9, M1.10, M1.11 and R1, as listed above.
 
+## As built
+
+Stage 2 (2026-11-29) built the decision in `libs/dsp`, bit for bit the prototype's decided settings (`Settings{}` in [chorus_candidates.hpp](../../tests/dsp/effects/chorus_candidates.hpp)).
+
+### The structure
+
+[delay_line.hpp](../../libs/dsp/include/anoesis/dsp/effects/delay_line.hpp) is the reusable part, for the reverb's and the delay's lines too:
+- **The interpolator interface**, the `DelayInterpolator` concept. An interpolator declares how many taps it reads before and after the sample at or before the read position (`tapsBefore`, `tapsAfter`), and gives its value from those taps at a fraction (`interpolate(taps, f)`). `LinearInterpolator` and `HermiteInterpolator` (Catmull-Rom) meet it. A Phase 2 interpolator is a type.
+- **`DelayLine`**:
+  - `prepare(maxDelaySamples)` sizes it once, a power of two past the delay and a 4-sample guard for the taps; it allocates, and nothing else does;
+  - `write()` stores a sample flushed below FLT_MIN and advances;
+  - `read<I>(d)` is the input d samples before the next write (`read(1)` is the last sample written);
+  - `isSilent()` is true once no read can reach a non-zero sample, counted from the writes, so asking costs nothing.
+
+[chorus.hpp](../../libs/dsp/include/anoesis/dsp/effects/chorus.hpp) has two parts:
+- **The laws** as `constexpr` functions and constants: `chorusDelayMs()` (the sweep above Delay), `chorusQuarter()` (each line's quarter cycle), and the placeholders `chorusSweepMs` (CH3) and `chorusMaxFeedback` (CH8), with the template's ranges. A measurement of CH3 or CH8 changes a constant here.
+- **`BasicChorus<Interpolator>`**, a `BlockProcessor`, with `using Chorus = BasicChorus<HermiteInterpolator>`. Its controls:
+  - `setDelay()`, `setDepth()`, `setFeedback()`, `setWidth()`, `setDryWet()`, each clamped, each with an `…Immediately()` form for preset loads;
+  - `setDual()` (faded over 100 ms) and `setDualImmediately()`;
+  - `setRateHz()` (0.01–27.5 Hz, no ramp);
+  - `setEnabled()` (a 10 ms crossfade) and `setEnabledImmediately()`;
+  - `latencySamples()` (3.18 at 2×) and `isAtRest()`.
+
+[chorus.cpp](../../libs/dsp/src/chorus.cpp) holds the implementation, with `BasicChorus<HermiteInterpolator>` explicitly instantiated (an `extern template` in the header). Per host sample, it:
+1. takes the knobs' ramps (Delay, Depth and Dual at 100 ms, the rest at 10 ms) and the switch's gate;
+2. advances the LFO's 32.32 phase and takes its sin and cos from `fastSinCos`;
+3. per oversampled sample, interpolates the LFO, Delay and Depth from the previous host sample, reads each line at its delay (the second stage only while Dual is above 0), and writes the gated input plus k times the line's output back into it;
+4. sums Dual's lines by √2, widens the wet and mixes it.
+
+### What differs from the prototype, and why
+
+- **The LFO's sin and cos are float.** The prototype evaluated them with `std::sin` in double, twice per host sample. The library computes both from one reduction with the new [`fastSinCos`](fast-math.md), float only, so it costs no double arithmetic on a Cortex-M4F (CLAUDE.md), and it is cheaper. It is within 9.6e-8 of sin and cos, against 3.0e-8 for a rounded `std::sin`, and exact at the quarter cycles. The prototype was moved to it first. Its report changed in two places only:
+  - table 3's "every host sample" row, from −122.4 / −117.9 to −118.8 / −116.5 dB at 0.5 and 5 Hz (−94.8 at 27.5 Hz unchanged), and its grid row's −96.3 to −96.4;
+  - two subnormal counts in table 10's unflushed rows (386,624 → 380,153 and 41,717 → 41,713).
+
+  Every other figure is unchanged, and the tables above give the new ones.
+- **The ramps stop where the effect does.** The library's bit-for-bit test found this flaw in the prototype too. In the block where a switch-off's fade ended, the knobs' ramps were advanced to the end of the host's block, past the sample where the effect stops. While it is off nothing advances, so a ramp still moving (a 100 ms Delay ramp, or any knob turned during the fade) resumed, when switched on again, from a point that depended on the blocks. Both now stop advancing at the fade's last sample above 0, as the LFO already did (the phaser's finding).
+  - The phaser and the distortion had the same flaw, with 10 ms ramps: a knob moved during their fade-out. All three are fixed, libraries and prototypes, and each effect's tests now include the case.
+  - Their reports are unchanged: no table moves a knob during a fade.
+- **No settings, no clamp that binds.** The library has only the decided path. Delay is at least 1 ms and the sweep at most 10 ms, so every read lies inside the line; the clamp only guards it. The prototype's other candidates stay in `tests/` as the evidence and as the deliberate breaks.
+- **At rest** uses each `DelayLine`'s count of zero writes (its reach is the delay and the 4-sample guard, not the prototype's sinc taps), so it reports rest a few samples sooner. That doesn't touch the output.
+
+### Tests (stage 2)
+
+[chorus_test.cpp](../../tests/dsp/effects/chorus_test.cpp) (10 cases):
+- **The laws are the prototype's to the bit**, over 35,301 values, and the sweep keeps π·A·f below 1 at the top rate.
+- **Bit for bit the prototype's decided settings at host blocks 1, 37 and 4096**, at three knob sets (the defaults, the bottom, every knob at its top with Dual). A script of 22 events runs through each: every knob moving, several past their ranges, Dual on and off, the rate past both ends, and the switch off and on again with a 100 ms ramp still moving.
+- **21 deliberate breaks, every one told apart:**
+  - linear and sinc interpolation; the sweep about Delay and in proportion; a 5 ms sweep;
+  - L/R in quadrature; a triangle LFO; the LFO's grid; the LFO exact at every 2× sample;
+  - Dual's half sum; negative feedback; k 0.95; peak and power compensation;
+  - Width on the output; a tap crossfade for Delay; 10 ms line ramps; skipped ramps;
+  - a skip switch; no write fade; 1×.
+- **A knob moved during the switch-off's fade** gives the same bits at every block (the flaw above).
+- **Off** is the input to the bit and at rest. **Silence** from the start is exact silence at rest. After a tone at Delay 40 ms and Feedback 50%, the chorus is at rest within 6 s, and its output exact zero.
+- **The clamps:** every knob past its range renders as its end. The latency is 3.18 samples.
+- **A mono input stays mono** at Width 0, in one stage and in Dual.
+- **No allocation**, through knob moves, Dual, a rate change and the switch both ways.
+- **The lifecycle contract.**
+
+[delay_line_test.cpp](../../tests/dsp/effects/delay_line_test.cpp) (4 cases):
+- the interpolators to their definitions, bit for bit, over 1,000 random taps and fractions; Hermite through its middle taps and exact on a line; both at half a sample are the responses of table 1;
+- a read is the input that many samples ago, at whole and fractional delays, through both;
+- writes are flushed, silence is counted exactly to the line's reach, and `reset()` clears;
+- the line's size, and no allocation after `prepare()`.
+
+[fast_math_test.cpp](../../tests/dsp/math/fast_math_test.cpp) adds two cases for `fastSinCos`: within 1.2e-7 of sin and cos over 10⁶ phases, exact at the quarter cycles, and on the unit circle.
+
+The prototype's own tests gained one case: a ramp across the switch off and on is the same at every block, for every setting.
+
+All pass in debug and relwithdebinfo.
+
+### CPU (stage 2)
+
+The same benchmark (a stereo 512-sample block at 48 kHz, a 110 Hz saw, the knobs of the CPU table above), the median of three runs, with the prototype's rows from the same runs (both with `fastSinCos`):
+
+| Case | the library, µs | the prototype, µs | change |
+|---|---:|---:|---:|
+| one stage | 47.1 | 57.7 | −18% |
+| Dual | 56.6 | 64.2 | −12% |
+| a Delay ramp every block, Dual | 54.8 | — | — |
+| off | 0.06 | 0.07 | — |
+
+- **`fastSinCos` saved about 6 µs a block** (the library was 53.8 and 62.1 µs with the prototype's double `std::sin`), and the prototype's 6.6–7.4 µs.
+- **The rest is the interpolator chosen at compile time** and the per-sample switches gone.
+- **The round trip is 17.0 µs of the 56.6.** That is 0.53% of a core, stereo, in Dual, against the library phaser's 0.68%.
+- **Phase 3's options:** SIMD across the four lines, and sharing the 2× domain with the phaser (task 8).
+
 ## Tests
 
-- [tests/dsp/effects/chorus_candidates_test.cpp](../../tests/dsp/effects/chorus_candidates_test.cpp): the candidates' laws, the lines as delays, the vibrato and Dual's beating, the comb, stability, silence, mono and width, Delay's changes, the switch, block-size independence, allocation and lifecycle (10 cases).
+- [tests/dsp/effects/chorus_test.cpp](../../tests/dsp/effects/chorus_test.cpp): the library's `Chorus`, bit for bit the prototype's decided settings, the deliberate breaks, and the ramps through the switch (10 cases; [As built](#tests-stage-2)).
+- [tests/dsp/effects/delay_line_test.cpp](../../tests/dsp/effects/delay_line_test.cpp): `DelayLine` and its interpolators (4 cases).
+- [tests/dsp/effects/chorus_candidates_test.cpp](../../tests/dsp/effects/chorus_candidates_test.cpp): the candidates' laws, the lines as delays, the vibrato and Dual's beating, the comb, stability, silence, mono and width, Delay's changes, the switch, block-size independence (and a ramp across the switch), allocation and lifecycle (11 cases).
 - [tests/dsp/effects/chorus_report.cpp](../../tests/dsp/effects/chorus_report.cpp): every table above (`[chorus-report]`, hidden).
-- [tests/dsp/benchmarks/chorus_benchmark.cpp](../../tests/dsp/benchmarks/chorus_benchmark.cpp): the CPU table (`tools/bench.sh "[chorus]"`).
+- [tests/dsp/benchmarks/chorus_benchmark.cpp](../../tests/dsp/benchmarks/chorus_benchmark.cpp): both CPU tables (`tools/bench.sh "[chorus]"`).
 
 ## References
 

@@ -535,6 +535,53 @@ TEST_CASE("Chorus candidates: the output doesn't depend on the host's blocks", "
     }
 }
 
+TEST_CASE("Chorus candidates: a ramp across the switch off and on doesn't depend on the blocks", "[chorus]")
+{
+    // Stage 2's finding: the knobs' ramps must stop where a fade-out stops
+    // the effect, not at the end of the host's block.
+    const auto input = stereoSine(330.0, 0.8, 9000);
+    for (const auto& settings : settingsSpread())
+    {
+        const auto run = [&](std::size_t block)
+        {
+            auto p = prepared(settings, {.feedback = 0.4f});
+            Buffer out = input;
+            auto const all = out.block();
+            std::size_t at = 0;
+            for (const std::size_t stop : {std::size_t{1000}, std::size_t{1200}, std::size_t{3000}, std::size_t{9000}})
+            {
+                while (at < stop)
+                {
+                    const auto end = std::min(stop, at + block);
+                    p.process(all.subBlock(at, end - at));
+                    at = end;
+                }
+                if (stop == 1000)
+                {
+                    p.setEnabled(false);
+                }
+                else if (stop == 1200)
+                {
+                    p.setDelay(30.0f);
+                    p.setDepth(1.0f);
+                    p.setFeedback(0.9f);
+                }
+                else if (stop == 3000)
+                {
+                    p.setEnabled(true);
+                }
+            }
+            return out;
+        };
+        const auto expected = run(4096);
+        for (const std::size_t block : {std::size_t{1}, std::size_t{37}})
+        {
+            INFO("block " << block);
+            CHECK(bitIdentical(run(block), expected));
+        }
+    }
+}
+
 TEST_CASE("Chorus candidates: process doesn't allocate", "[chorus]")
 {
     for (const auto& settings : settingsSpread())

@@ -6,6 +6,25 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-29: M1.7 the chorus/flanger, as built
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[chorus]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([chorus.md](../dsp/chorus.md#cpu-stage-2)): the library's `effects::Chorus` beside the stage-1 prototype's decided setting in the same runs (both with the LFO's sin and cos from `fastSinCos`), a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, Delay 10 ms, Depth 50%, Rate 1 Hz, Feedback 50%, Dry/Wet 50%. ns per block, both channels.
+
+| Benchmark | the library, ns | the prototype, ns |
+|---|---:|---:|
+| one stage | 47,100 | 57,700 |
+| Dual | 56,600 | 64,200 |
+| a Delay ramp every block, Dual | 54,800 | — |
+| off | 60 | 70 |
+
+### Observations
+
+- **12–18% cheaper than the prototype**: the interpolator chosen at compile time and the per-sample switches gone. `fastSinCos` in place of two double `std::sin` per host sample saved about 6 µs a block in the library (53.8 and 62.1 µs before it).
+- **0.53% of a core, stereo, in Dual at 2×**, the round trip 17.0 µs of it. Switched off it costs nothing measurable.
+
+---
+
 ## 2026-11-29: M1.7 the chorus/flanger, stage 1
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[chorus]"`, 100 samples per benchmark, three runs; the table gives each row's median.

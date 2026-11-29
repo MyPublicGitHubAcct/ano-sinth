@@ -35,6 +35,8 @@ add_executable(anoesis_dsp_tests
     core/processor_test.cpp
     effects/chorus_candidates_test.cpp
     effects/chorus_report.cpp
+    effects/chorus_test.cpp
+    effects/delay_line_test.cpp
     effects/distortion_candidates_test.cpp
     effects/distortion_report.cpp
     effects/distortion_test.cpp

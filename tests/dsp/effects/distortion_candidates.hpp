@@ -401,11 +401,16 @@ public:
             running = true;
         }
 
+        // Once a fade-out has ended the output is the input, and the knobs'
+        // ramps stop there (the chorus's stage 2 found them running on to
+        // the end of the host's block).
+        bool stopped = false;
         for (std::size_t i = 0; i < n; ++i)
         {
-            amounts[i] = amount.next();
-            wets[i] = dryWet.next();
             gates[i] = settings.switching == Switching::crossfade ? fade.next() : 1.0f;
+            stopped = stopped || (settings.switching == Switching::crossfade && !isOn && !(gates[i] > 0.0f));
+            amounts[i] = stopped ? amount.currentValue() : amount.next();
+            wets[i] = stopped ? dryWet.currentValue() : dryWet.next();
         }
         for (std::size_t c = 0; c < numChannels; ++c)
         {

@@ -140,11 +140,17 @@ void Distortion::process(const AudioBlock& block) noexcept
         running = true;
     }
 
+    // Once a fade-out has ended the output is the input, and the knobs'
+    // ramps stop there: one moved during the fade would otherwise run on to
+    // the end of the host's block, and the sound when switched on again
+    // would depend on the blocks.
+    bool stopped = false;
     for (std::size_t i = 0; i < n; ++i)
     {
-        amounts[i] = amount.next();
-        wets[i] = dryWet.next();
         gates[i] = fade.next();
+        stopped = stopped || (!isOn && !(gates[i] > 0.0f));
+        amounts[i] = stopped ? amount.currentValue() : amount.next();
+        wets[i] = stopped ? dryWet.currentValue() : dryWet.next();
     }
     for (std::size_t c = 0; c < numChannels; ++c)
     {

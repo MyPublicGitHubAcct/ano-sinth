@@ -1,6 +1,6 @@
-# Fast approximations: exp2 and tanh
+# Fast approximations: exp2, tanh, and sin and cos
 
-A synth evaluates a few transcendental functions millions of times per second. Every pitch modulation needs 2^x to turn semitones into a frequency ratio. Every saturating filter stage needs tanh, four times per sample per voice in a 24 dB ladder. The C library versions are accurate to an ulp, but they are function calls that handle every edge case of IEEE arithmetic. This page shows how to build cheaper versions whose accuracy is *designed*, then *measured*.
+A synth evaluates a few transcendental functions millions of times per second. Every pitch modulation needs 2^x to turn semitones into a frequency ratio. Every saturating filter stage needs tanh, four times per sample per voice in a 24 dB ladder. The chorus's LFO needs a sine and a cosine every host sample. The C library versions are accurate to an ulp, but they are function calls that handle every edge case of IEEE arithmetic. This page shows how to build cheaper versions whose accuracy is *designed*, then *measured*.
 
 ## Theory
 
@@ -45,6 +45,15 @@ The fix is to compute m = e^{2|x|} − 1 *directly*, which an exp2 split makes p
 
 So the polynomial approximates **2^f − 1**, not 2^f, and is designed for relative error in that form. A relative bound on q also bounds 2^f, at half the error.
 
+### sin and cos from a fixed-point phase
+
+An LFO's phase here is a 64-bit fixed-point count of cycles (2^64 a cycle; [lfos.md](lfos.md)). That makes the range reduction exact in integers, with no multiple of π to subtract in floating point:
+- the top two bits are the **quadrant**, and sin and cos of the others are the first quadrant's, swapped and negated;
+- the next bit says whether the angle is past the quadrant's **middle**; if it is, sin and cos of the rest are cos and sin of the distance to its end;
+- so only sin y and cos y for y ∈ [0, π/4] need approximating, and over that short range their Taylor series converge fast: the first terms left out, y¹¹/11! and y¹²/12!, are below 2·10⁻⁹ at π/4, far under a float's resolution.
+
+Both values come from the same reduction. At the quarter cycles the folded angle is 0, so they are exactly 0 and ±1.
+
 ## How it is applied here
 
 [libs/dsp/include/anoesis/dsp/math/fast_math.hpp](../../libs/dsp/include/anoesis/dsp/math/fast_math.hpp):
@@ -52,6 +61,7 @@ So the polynomial approximates **2^f − 1**, not 2^f, and is designed for relat
 - **The polynomial.** q(f) = f·g(f) with g(f) = 1 + (f − 1)·h(f) and h cubic, so q(0) = 0 and q(1) = 1 hold by construction and q has degree 5. [tools/design/exp2_polynomial.py](../../tools/design/exp2_polynomial.py) runs the Remez exchange in pure Python (no numpy) and prints the coefficients. Its design error is **5.6e-7 relative** on q, so ≤ 2.8e-7 on 2^f. Re-run it to reproduce or change the degree.
 - **`fastExp2(x)`** clamps x to [−126, 127], so the result is always a normal float: no denormals, no inf. It takes the floor with a truncating conversion and a correction, because `std::floor` is a library call on x86-64 without SSE4.1. It builds 2^i from bits and returns 2^i + 2^i·q(f).
 - **`fastTanh(x)`** works on |x| and restores the sign with `copysign`, so it is exactly odd. It uses the cancellation-free m / (m + 2). It saturates to exactly ±1 at |x| ≥ 8.6. That limit has a reason: above about 8.66, m exceeds 2²⁵. The sum m + 2 then rounds to even, alternately up and down, which would make the output wobble between 1 and 0.99999994, a monotonicity failure that the tests caught during design. Below 8.6, m + 2 is exact.
+- **`fastSinCos(phase)`** (added for the chorus, M1.7 task 3, [chorus.md](chorus.md#as-built)) returns a `SinCos` for a 64-bit phase. It reduces exactly in integers as above. It takes the folded angle's top 30 bits as a float, then runs Horner in y² on degree-9 sin and degree-10 cos Taylor polynomials. Float only: the chorus prototype's double `std::sin` would be software double arithmetic on a Cortex-M4F.
 - **NaN never causes undefined behaviour.** Clamps are written as `std::max(lo, x)`, which returns `lo` for NaN. A NaN is therefore never converted to an integer, which C++ leaves undefined. NaN gives 2^-126 or ±1: finite, bounded, and visible in a test.
 
 ### Measured accuracy
@@ -64,11 +74,14 @@ These come from [tests/dsp/math/fast_math_test.cpp](../../tests/dsp/math/fast_ma
 | `fastExp2` | integers −126 … 127 | **exact** | 0 ulp |
 | `fastTanh` | [−12, 12], step 1/8192 | **1.63e-7 absolute** (−136 dB) | 2e-7 |
 | `fastTanh` | the above plus 10⁻³⁰ … 0.09 geometrically | **7.6e-7 relative** | 1e-6 |
+| `fastSinCos` | 10⁶ pseudo-random phases (10⁷ when measured) | **9.6e-8 absolute** (a rounded `std::sin` is 3.0e-8) | 1.2e-7 |
+| `fastSinCos` | the quarter cycles | **exact** | 0 |
 
 The bounds are derived from the design error plus float rounding, with the derivation written in the tests, not fitted to the measurement. The tests also check:
 
 - `fastExp2`: monotonic on a dense grid, continuous just below each integer, and correct clamping for ±200, ±inf, and NaN;
-- `fastTanh`: bitwise odd symmetry, |y| ≤ 1, monotonic over [−12, 12], and exact ±1 saturation, including for ±inf and NaN.
+- `fastTanh`: bitwise odd symmetry, |y| ≤ 1, monotonic over [−12, 12], and exact ±1 saturation, including for ±inf and NaN;
+- `fastSinCos`: both values within 6e-7 of the unit circle and never past ±1.
 
 The speed side of the trade, from the [CPU baselines](../performance/baselines.md): `fastExp2` is 0.34 ns/sample against 1.79 for `std::exp2` (5.2×), and `fastTanh` is 0.45 against 2.48 for `std::tanh` (5.6×), on Apple M1 (arm64).
 
@@ -78,6 +91,7 @@ The speed side of the trade, from the [CPU baselines](../performance/baselines.m
 - **Lookup tables** (2^f from a 256-entry table with interpolation) are common on DSP chips. They cost memory and cache traffic, and they don't vectorise as cleanly as a polynomial does with SIMD. They are not used here.
 - **Bit tricks.** Schraudolph's exp writes a scaled x straight into the exponent bits: one multiply and one add, but about 4% error. It is fine for envelopes and too coarse for pitch.
 - **Padé or rational tanh** (for example x(27 + x²)/(27 + 9x²)) is cheaper but only good to about 2% and not bounded by 1 for large x. A rational *minimax* tanh could match this accuracy for a similar cost. It is a Phase 3 candidate if a profile shows tanh is hot.
+- **sin and cos: Taylor against minimax, float against double.** Over [0, π/4] the Taylor series is already below float resolution at these degrees, so a minimax fit would only save a term. A double-precision polynomial would match a rounded `std::sin` almost always, and so would have left the chorus's stage-1 report unchanged to the bit. It was rejected for the STM32 target: the float version moved one table's figures by 1–4 dB at −117 to −122 dB ([chorus.md](chorus.md#what-differs-from-the-prototype-and-why)). A rotating phasor (one complex multiply a sample) is cheaper still, but it drifts and needs renormalising, and it must restart at every rate change.
 - **Saturating at ±1 exactly versus following tanh to the last ulp.** The 7e-8 difference is −143 dB. Exact saturation buys monotonicity and a clean, bounded output.
 
 ## References

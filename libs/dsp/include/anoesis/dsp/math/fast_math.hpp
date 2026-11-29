@@ -9,12 +9,14 @@
 #include <cstdint>
 #include <numbers>
 
-/// Fast approximations of exp2 and tanh for per-sample use (pitch and level
-/// modulation, saturating filter stages). Branch-free apart from selects, no
-/// tables, float only. Measured accuracy (tests/dsp/math/fast_math_test.cpp):
+/// Fast approximations of exp2, tanh, and sin and cos for per-sample use
+/// (pitch and level modulation, saturating filter stages, the chorus's LFO).
+/// Branch-free apart from selects, no tables, float only. Measured accuracy
+/// (tests/dsp/math/fast_math_test.cpp):
 ///
-///   fastExp2  relative error < 5e-7 over [-126, 127]; exact at integers
-///   fastTanh  absolute error < 2e-7, relative error < 1e-6 everywhere
+///   fastExp2    relative error < 5e-7 over [-126, 127]; exact at integers
+///   fastTanh    absolute error < 2e-7, relative error < 1e-6 everywhere
+///   fastSinCos  absolute error < 1.2e-7 (9.6e-8 measured); exact at the quarter cycles
 ///
 /// Design and derivation: docs/dsp/fast-math.md
 namespace anoesis::dsp
@@ -86,6 +88,67 @@ namespace detail
     const auto m = (scale - 1.0f) + (scale * detail::exp2MinusOneUnit(y - static_cast<float>(i)));
     const auto t = magnitude < saturationPoint ? m / (m + 2.0f) : 1.0f;
     return std::copysign(t, x);
+}
+
+/// sin and cos of a phase in fixed point, 2^64 a cycle (the LFOs' 32.32
+/// phase): one reduction for both. The quadrant comes from the top two bits
+/// and the eighth within it from the next, exactly, in integers; then sin
+/// and cos of y in [0, pi/4] by their Taylor series (the first omitted
+/// terms, y^11/11! and y^12/12!, are below 2e-9 there). Exact at the quarter
+/// cycles. Float only, so it suits a Cortex-M4F as well (docs/dsp/chorus.md).
+struct SinCos
+{
+    float sine = 0.0f;
+    float cosine = 1.0f;
+};
+
+[[nodiscard]] inline SinCos fastSinCos(std::uint64_t phase) noexcept
+{
+    constexpr std::uint64_t quarterMask = (std::uint64_t{1} << 62U) - 1U;
+    constexpr std::uint64_t eighth = std::uint64_t{1} << 61U;
+    // y = (the distance into the quadrant, folded at its middle) x pi/2, from
+    // the top 30 of its 62 bits.
+    constexpr float toRadians = std::numbers::pi_v<float> * 0.5f * 0x1p-30f;
+    const auto quadrant = static_cast<unsigned>(phase >> 62U);
+    const std::uint64_t into = phase & quarterMask;
+    const bool upper = into > eighth;
+    const std::uint64_t folded = upper ? (quarterMask + 1U) - into : into;
+    const float y = static_cast<float>(folded >> 32U) * toRadians;
+    const float y2 = y * y;
+    // sin y = y (1 - y^2/3! + y^4/5! - y^6/7! + y^8/9!), Horner in y^2.
+    constexpr float s3 = -1.0f / 6.0f;
+    constexpr float s5 = 1.0f / 120.0f;
+    constexpr float s7 = -1.0f / 5040.0f;
+    constexpr float s9 = 1.0f / 362880.0f;
+    float s = s7 + (y2 * s9);
+    s = s5 + (y2 * s);
+    s = s3 + (y2 * s);
+    s = y + (y * y2 * s);
+    // cos y = 1 - y^2/2! + y^4/4! - y^6/6! + y^8/8! - y^10/10!.
+    constexpr float c2 = -0.5f;
+    constexpr float c4 = 1.0f / 24.0f;
+    constexpr float c6 = -1.0f / 720.0f;
+    constexpr float c8 = 1.0f / 40320.0f;
+    constexpr float c10 = -1.0f / 3628800.0f;
+    float c = c8 + (y2 * c10);
+    c = c6 + (y2 * c);
+    c = c4 + (y2 * c);
+    c = c2 + (y2 * c);
+    c = 1.0f + (y2 * c);
+    // Within the quadrant: sin and cos of the angle, swapped past its middle.
+    const float a = upper ? c : s;
+    const float b = upper ? s : c;
+    switch (quadrant)
+    {
+    case 0:
+        return {.sine = a, .cosine = b};
+    case 1:
+        return {.sine = b, .cosine = -a};
+    case 2:
+        return {.sine = -a, .cosine = -b};
+    default:
+        return {.sine = -b, .cosine = a};
+    }
 }
 
 } // namespace anoesis::dsp
