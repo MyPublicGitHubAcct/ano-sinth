@@ -11,6 +11,7 @@ add_library(anoesis_dsp STATIC
     src/distortion.cpp
     src/eq.cpp
     src/phaser.cpp
+    src/reverb.cpp
     src/library.cpp
     src/min_blep_table.cpp
     src/oversampler.cpp

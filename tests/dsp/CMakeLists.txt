@@ -50,6 +50,7 @@ add_executable(anoesis_dsp_tests
     effects/phaser_test.cpp
     effects/reverb_candidates_test.cpp
     effects/reverb_report.cpp
+    effects/reverb_test.cpp
     control/adsr_test.cpp
     control/envelope_report.cpp
     control/lfo_report.cpp

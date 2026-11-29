@@ -11,7 +11,7 @@ This page covers:
 - what is known about Sylenth1's reverb;
 - what stage 1 prototyped and measured, and what it recommends.
 
-**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)).
+**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)). **Stage 2 built it** ([As built](#as-built)): `anoesis::dsp::effects::Reverb`, its tank behind the `ReverbTank` interface.
 
 ## Theory
 
@@ -479,6 +479,47 @@ Chosen by the project owner on 2026-11-29: every recommendation and the hand-off
 - **Denormals:** every write and state flushed below 2^−30; at rest when every line is silent and every state 0.
 - **No oversampling, no latency, no modulation.** `DelayLine` gains a whole-sample `tap()` and a flush threshold.
 - **The hand-offs** to tasks 6 and 8, M1.8, M1.9, M1.10, M1.11 and R1 as listed under [What this pushes on](#what-this-pushes-on).
+
+## As built
+
+Stage 2 (2026-11-29) built the decision in `libs/dsp`, test first.
+
+- **[delay_line.hpp](../../libs/dsp/include/anoesis/dsp/effects/delay_line.hpp)** gains two things, both for the delay (task 6) too:
+  - `tap(n)`: the sample written n writes ago, to the bit and in one read. A whole delay through an interpolator is only near the sample: Hermite at fraction 1 sums its four terms (tested: some reads differ).
+  - `setFlushThreshold()`: writes below it in magnitude store 0. FLT_MIN by default, so the chorus's lines are unchanged (its tests pass as before); the reverb's lines take 2^−30; 0 stores everything.
+- **[reverb.hpp](../../libs/dsp/include/anoesis/dsp/effects/reverb.hpp)** has:
+  - the laws as plain functions, the same expressions as the prototype's: `reverbDecaySecondsFor()`, `reverbPassGain()`, `reverbDampRatioFor()`, `reverbShelfPole()`, `reverbShelf()` (`constexpr`), `reverbLoopFilterFor()` and `hadamard8()`, and the decided constants (`reverbMinDecaySeconds`, `reverbMaxDecaySeconds`, `reverbMaxDampRatio`, `reverbCrossoverHz`, `reverbMaxPredelayMs`, `reverbFlushThreshold`, `reverbRampSeconds`, `reverbGridSamples`);
+  - `ReverbLoop` (a loop's length, its `ReverbLoopFilter` and state) and `ReverbFrame`;
+  - **the `ReverbTank` concept**: a tank's `referenceRate` and `gainAtUnity`, `prepare(scale, rate, flushThreshold)`, `loops()` (whose filters the reverb sets), `step(left, right)`, `reset()` and `isSilent()`. A Phase 2 tank is a type meeting it;
+  - **`Fdn8`**, the decided tank, its per-sample `step()` inline: the eight lines and eight diffusers are `DelayLine`s, read through `tap()` (the diffusers) and `read<HermiteInterpolator>()` (the modulated lines);
+  - **`BasicReverb<Tank>`**, with `Reverb = BasicReverb<Fdn8>`: the knobs as fractions (Size and Damp 0–1 for the knob's 0–10; M1.9 maps them), PreDelay in ms, the switch, `latencySamples()` (0) and `isAtRest()` (switched off and faded out, or every line silent and every state 0).
+- **[reverb.cpp](../../libs/dsp/src/reverb.cpp)** holds `Fdn8`'s prepare, reset and silence and the reverb's implementation, explicitly instantiated for `Fdn8`. Three things the prototype recomputed are cached, each to the bit: the shelf's pole (a tan, per loop at every grid point in the prototype) at `prepare()`, √(1 − ḡ₀²) at `prepare()`, and the equal-power sines, recomputed only when Dry/Wet moves.
+
+**Tests** ([reverb_test.cpp](../../tests/dsp/effects/reverb_test.cpp), 12 cases; [delay_line_test.cpp](../../tests/dsp/effects/delay_line_test.cpp), 2 new):
+- the prototype's `Settings{}` is the decision, field by field, and the library's constants are its values;
+- the laws are the prototype's to the bit over 101 values of each knob at three rates, and the Hadamard transform too; Damp 0 is the gain alone;
+- `Fdn8` meets `ReverbTank`, its lengths scaled to the rate;
+- **bit for bit the prototype's decided settings** (flushed below 2^−30) at host blocks 1, 37 and 4096, at 44.1, 48 and 96 kHz, three knob sets (the defaults, every knob at its top, every knob at its bottom), through a script of 20 events: every knob moved, out-of-range values, PreDelay changed during its own crossfade, the switch off with knobs moved during its fade and on again;
+- **19 deliberate breaks, each told apart**: parallel combs, the plate, the feedback law, lengths in samples, the one-pole ratio law, the coefficient and cutoff laws, a mono input, the steady power held, the onset held, unmodulated, a PreDelay ramp, the loops every host sample, linear Dry/Wet, a skip switch, an unfaded input, skipped ramps, a flush at FLT_MIN, and none. (A matrix that isn't orthogonal, listed under what the library needs, isn't a setting of the prototype; the Hadamard transform is pinned to the bit instead.)
+- off is the input to the bit, and so is Dry/Wet 0 at Size 10 and PreDelay 200 ms; silence gives silence; after a tone at Size 0 the reverb is at rest within 2.5 s, its output exactly 0 (table 10: 1.76 s);
+- the knobs clamp to their ranges; no latency; a mono input stays mono at Width 0; nothing allocates; the lifecycle contract; a knob moved during the switch-off's fade doesn't make the output depend on the blocks (the chorus's finding, kept);
+- `tap()` is the sample to the bit where Hermite at a whole delay isn't; the flush threshold by default, raised, at 0 and kept by `reset()`.
+
+No divergence from the prototype was found: the first run of the bit-for-bit test passed.
+
+### CPU (stage 2)
+
+The library beside the prototype's decided settings in the same runs, the same block as table 11, the median of three runs ([baselines.md](../performance/baselines.md)).
+
+| Benchmark | the library, µs | the prototype, µs |
+|---|---:|---:|
+| the decided settings | 50.3 | 54.9 |
+| a Size ramp every block | 50.2 | 54.6 |
+| off | 0.08 | — |
+
+- **8% cheaper than the prototype**, 0.47% of a core: the settings' per-sample branches gone, the pole and the level's reference cached, the mix's sines only when Dry/Wet moves.
+- **A moving Size costs nothing measurable** on the 32-sample grid (50.2 against 50.3 µs).
+- The modulation is still about 30% of the block (stage 1's 15.5 µs): Phase 3's.
 
 ## References
 

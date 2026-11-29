@@ -6,6 +6,23 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-29: M1.7 the reverb, as built
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[reverb]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([reverb.md](../dsp/reverb.md#cpu-stage-2)): the library's `effects::Reverb` beside the stage-1 prototype's decided setting (flushed below 2^−30) in the same runs, a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, Size 5, Damp 3, PreDelay 20 ms, Dry/Wet 30%; the ramp row moves Size every block. ns per block, both channels.
+
+| Benchmark | the library, ns | the prototype, ns |
+|---|---:|---:|
+| the decided settings | 50,300 | 54,900 |
+| a Size ramp every block | 50,200 | 54,600 |
+| off | 80 | — |
+
+### Observations
+
+- **8% cheaper than the prototype**, 0.47% of a core, stereo. A moving Size costs nothing measurable on the 32-sample grid. Switched off it costs nothing measurable.
+
+---
+
 ## 2026-11-29: M1.7 the reverb, stage 1
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[reverb]"`, 100 samples per benchmark, three runs; the table gives each row's median.

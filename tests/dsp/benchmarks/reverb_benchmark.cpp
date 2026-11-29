@@ -8,11 +8,15 @@
 // the 32-sample grid); each topology modulated or not; the other damp laws;
 // then a Size ramp in progress every block with the loops on the grid or at
 // every host sample; and switched off (skip, and a finished crossfade).
+// Stage 2 adds the library's Reverb (the decided settings; a Size ramp; off)
+// beside the prototype's decided settings (Settings{}, flushed below 2^-30).
 // Tagged [!benchmark][reverb]: run with tools/bench.sh "[reverb]" in
 // relwithdebinfo.
 // Results: docs/dsp/reverb.md, docs/performance/baselines.md
 
 #include "../effects/reverb_candidates.hpp"
+
+#include <anoesis/dsp/effects/reverb.hpp>
 
 #include <anoesis/test/buffer.hpp>
 
@@ -72,6 +76,17 @@ const char* topologyName(rv::Topology t)
 rv::Reverb prepared(const rv::Settings& s)
 {
     rv::Reverb r{s};
+    r.setSizeImmediately(0.5f);
+    r.setDampImmediately(0.3f);
+    r.setPredelayImmediately(20.0f);
+    r.setDryWetImmediately(0.3f);
+    r.prepare({.sampleRate = rate, .maxBlockSize = blockSize, .numChannels = 2});
+    return r;
+}
+
+anoesis::dsp::effects::Reverb library()
+{
+    anoesis::dsp::effects::Reverb r;
     r.setSizeImmediately(0.5f);
     r.setDampImmediately(0.3f);
     r.setPredelayImmediately(20.0f);
@@ -149,6 +164,67 @@ TEST_CASE("Reverb candidates: CPU", "[!benchmark][reverb]")
         fill(buffer, input);
         r.process(buffer.block());
         BENCHMARK("reverb: off (crossfade finished), stereo, x512")
+        {
+            fill(buffer, input);
+            r.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+}
+
+TEST_CASE("Reverb: CPU, the library beside the prototype's decided settings", "[!benchmark][reverb]")
+{
+    const auto input = sawInput();
+    Buffer buffer{2, blockSize};
+    const rv::Settings decided{.flushBelow = anoesis::dsp::effects::reverbFlushThreshold};
+    {
+        auto r = prepared(decided);
+        BENCHMARK("reverb: the prototype, decided, stereo, x512")
+        {
+            fill(buffer, input);
+            r.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto r = library();
+        BENCHMARK("reverb: the library, stereo, x512")
+        {
+            fill(buffer, input);
+            r.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto r = prepared(decided);
+        bool high = false;
+        BENCHMARK("reverb: the prototype, decided, a Size ramp every block, stereo, x512")
+        {
+            high = !high;
+            r.setSize(high ? 0.6f : 0.4f);
+            fill(buffer, input);
+            r.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto r = library();
+        bool high = false;
+        BENCHMARK("reverb: the library, a Size ramp every block, stereo, x512")
+        {
+            high = !high;
+            r.setSize(high ? 0.6f : 0.4f);
+            fill(buffer, input);
+            r.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto r = library();
+        r.setEnabled(false);
+        fill(buffer, input);
+        r.process(buffer.block());
+        BENCHMARK("reverb: the library, off, stereo, x512")
         {
             fill(buffer, input);
             r.process(buffer.block());

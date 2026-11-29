@@ -4,7 +4,9 @@
 // Tests of the library's fractional delay line (M1.7 task 3, stage 2;
 // docs/dsp/chorus.md#as-built): the interpolators to their definitions and
 // the interface, the line's delays, its flush, its silence and its size,
-// and no allocation after prepare().
+// and no allocation after prepare(). From M1.7 task 5 (the reverb, stage 2;
+// docs/dsp/reverb.md#as-built): tap(), a whole-sample read to the bit, and
+// a flush threshold that can be set below or above FLT_MIN.
 
 #include "../support/allocation_counter.hpp"
 
@@ -17,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numbers>
 #include <vector>
 
@@ -155,4 +158,83 @@ TEST_CASE("Delay line: sized once, nothing allocated after prepare()", "[delay-l
         count = counter.count();
     }
     CHECK(count == 0);
+}
+
+TEST_CASE("Delay line: tap() is the sample that many writes ago, to the bit", "[delay-line]")
+{
+    // A whole-sample read through an interpolator is only near the sample:
+    // Hermite at fraction 1 sums its four terms (the reverb's finding).
+    fx::DelayLine line;
+    line.prepare(1000);
+    anoesis::dsp::Random random{21};
+    std::vector<float> written;
+    std::size_t inexact = 0;
+    for (int i = 0; i < 3000; ++i)
+    {
+        const float x = random.nextBipolar();
+        line.write(x);
+        written.push_back(x);
+        if (i < 1000)
+        {
+            continue;
+        }
+        for (const std::size_t n : {std::size_t{1}, std::size_t{2}, std::size_t{557}, std::size_t{1000}})
+        {
+            REQUIRE_THAT(line.tap(n), WithinULP(written[written.size() - n], 0));
+            if (n >= 2)
+            {
+                const float h = line.read<fx::HermiteInterpolator>(static_cast<float>(n));
+                inexact += h < written[written.size() - n] || h > written[written.size() - n] ? 1 : 0;
+            }
+        }
+    }
+    CHECK(inexact > 0);
+}
+
+TEST_CASE("Delay line: the flush threshold", "[delay-line]")
+{
+    SECTION("By default FLT_MIN, as before: a subnormal is 0, the smallest normal kept")
+    {
+        fx::DelayLine line;
+        line.prepare(16);
+        CHECK_THAT(line.flushThreshold(), WithinULP(std::numeric_limits<float>::min(), 0));
+        line.write(std::numeric_limits<float>::min());
+        line.write(1e-39f);
+        CHECK_THAT(line.tap(2), WithinULP(std::numeric_limits<float>::min(), 0));
+        CHECK_THAT(line.tap(1), WithinULP(0.0f, 0));
+    }
+    SECTION("Raised to 2^-30 (the reverb's): anything smaller in magnitude is 0, and counts as silence")
+    {
+        fx::DelayLine line;
+        line.prepare(16);
+        line.setFlushThreshold(0x1p-30f);
+        line.write(0x1p-31f);
+        line.write(-0x1p-31f);
+        line.write(0x1p-30f);
+        CHECK_THAT(line.tap(3), WithinULP(0.0f, 0));
+        CHECK_THAT(line.tap(2), WithinULP(0.0f, 0));
+        CHECK_THAT(line.tap(1), WithinULP(0x1p-30f, 0));
+        for (std::size_t i = 0; i < 16 + fx::DelayLine::guardSamples + 1; ++i)
+        {
+            line.write(1e-12f);
+        }
+        CHECK(line.isSilent());
+    }
+    SECTION("0: nothing is flushed, subnormals included")
+    {
+        fx::DelayLine line;
+        line.prepare(16);
+        line.setFlushThreshold(0.0f);
+        line.write(1e-39f);
+        CHECK_THAT(line.tap(1), WithinULP(1e-39f, 0));
+        CHECK_FALSE(line.isSilent());
+    }
+    SECTION("reset() keeps the threshold")
+    {
+        fx::DelayLine line;
+        line.setFlushThreshold(0x1p-30f);
+        line.prepare(16);
+        line.reset();
+        CHECK_THAT(line.flushThreshold(), WithinULP(0x1p-30f, 0));
+    }
 }

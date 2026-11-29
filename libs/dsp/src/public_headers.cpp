@@ -22,6 +22,7 @@
 #include <anoesis/dsp/effects/distortion.hpp>
 #include <anoesis/dsp/effects/eq.hpp>
 #include <anoesis/dsp/effects/phaser.hpp>
+#include <anoesis/dsp/effects/reverb.hpp>
 #include <anoesis/dsp/effects/waveshapers.hpp>
 #include <anoesis/dsp/filters/filter_control.hpp>
 #include <anoesis/dsp/filters/keytrack.hpp>

@@ -3,18 +3,18 @@
 
 #pragma once
 
-#include <anoesis/dsp/core/denormals.hpp>
-
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 /// A fractional delay line and its interpolators (M1.7 task 3, decided
-/// 2026-11-29; docs/dsp/chorus.md): the chorus's lines, and the reverb's and
-/// the delay's to come.
+/// 2026-11-29; docs/dsp/chorus.md): the chorus's lines and the reverb's
+/// (task 5, docs/dsp/reverb.md), and the delay's to come.
 namespace anoesis::dsp::effects
 {
 
@@ -67,11 +67,15 @@ static_assert(DelayInterpolator<HermiteInterpolator>);
 /// - prepare() sizes it for delays up to maxDelaySamples (and an
 ///   interpolator's taps past that): a power of two, so a read wraps by a
 ///   mask. It allocates; nothing else does.
-/// - write() stores a sample, flushed below FLT_MIN (a feedback loop would
-///   otherwise hold the smallest subnormal for good: chorus.md, table 10),
-///   and advances.
+/// - write() stores a sample, 0 if its magnitude is below the flush
+///   threshold, and advances. The threshold is FLT_MIN unless set (a
+///   feedback loop would otherwise hold the smallest subnormal for good:
+///   chorus.md, table 10); the reverb raises it to 2^-30, so a long tail
+///   reaches 0 sooner (reverb.md, table 10); 0 flushes nothing.
 /// - read<I>(d) is the input d samples before the next write: read(1) is
 ///   the last sample written. d must lie in [I::tapsAfter, maxDelaySamples].
+/// - tap(n) is the same at a whole n in [1, maxDelaySamples], to the bit and
+///   in one read (an interpolator at a whole delay is only near the sample).
 /// - isSilent() is true when every sample a read can reach is zero: counted
 ///   from the writes, so it costs nothing to ask.
 ///
@@ -96,6 +100,18 @@ public:
         std::ranges::fill(buffer, 0.0f);
         writeAt = 0;
         quiet = reach();
+    }
+
+    /// Writes whose magnitude is below `threshold` store 0; 0 stores all.
+    /// Kept by prepare() and reset().
+    void setFlushThreshold(float threshold) noexcept
+    {
+        flushBelow = threshold;
+    }
+
+    [[nodiscard]] float flushThreshold() const noexcept
+    {
+        return flushBelow;
     }
 
     [[nodiscard]] std::size_t maxDelaySamples() const noexcept
@@ -125,9 +141,15 @@ public:
         return I::interpolate(taps, 1.0f - d);
     }
 
+    /// The sample written n writes ago: tap(1) is the last.
+    [[nodiscard]] float tap(std::size_t n) const noexcept
+    {
+        return buffer[(writeAt - n) & mask];
+    }
+
     void write(float x) noexcept
     {
-        const float v = flushDenormal(x);
+        const float v = std::fabs(x) < flushBelow ? 0.0f : x;
         buffer[writeAt & mask] = v;
         ++writeAt;
         quiet = v > 0.0f || v < 0.0f ? 0 : std::min(quiet + 1, reach());
@@ -150,6 +172,7 @@ private:
     std::size_t maxDelay = 0;
     std::size_t writeAt = 0;
     std::size_t quiet = 0;
+    float flushBelow = std::numeric_limits<float>::min();
 };
 
 } // namespace anoesis::dsp::effects
