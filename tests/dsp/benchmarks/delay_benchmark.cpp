@@ -10,11 +10,15 @@
 // every block (a crossfade or a glide always in progress); the cuts and Smear
 // moving every block with their coefficients every host sample or on the
 // 32-sample grid; and switched off (skip, and a finished crossfade).
+// Stage 2 adds the library's Delay (the decided settings; the cuts and
+// Smear moving; off) beside the prototype's decided settings (Settings{}).
 // Tagged [!benchmark][delay]: run with tools/bench.sh "[delay]" in
 // relwithdebinfo.
 // Results: docs/dsp/delay.md, docs/performance/baselines.md
 
 #include "../effects/delay_candidates.hpp"
+
+#include <anoesis/dsp/effects/delay.hpp>
 
 #include <anoesis/test/buffer.hpp>
 
@@ -63,6 +67,19 @@ dl::Delay prepared(const dl::Settings& s, bool pingPong = false)
     d.setTimesImmediately(0.25f, 0.375f);
     d.setFeedbackImmediately(0.5f);
     d.setPingPongImmediately(pingPong);
+    d.setLowCutImmediately(0.2f);
+    d.setHighCutImmediately(0.3f);
+    d.setSmearImmediately(0.3f);
+    d.setDryWetImmediately(0.3f);
+    d.prepare({.sampleRate = rate, .maxBlockSize = blockSize, .numChannels = 2});
+    return d;
+}
+
+anoesis::dsp::effects::Delay library()
+{
+    anoesis::dsp::effects::Delay d;
+    d.setTimesImmediately(0.25f, 0.375f);
+    d.setFeedbackImmediately(0.5f);
     d.setLowCutImmediately(0.2f);
     d.setHighCutImmediately(0.3f);
     d.setSmearImmediately(0.3f);
@@ -163,6 +180,69 @@ TEST_CASE("Delay candidates: CPU", "[!benchmark][delay]")
         fill(buffer, input);
         d.process(buffer.block());
         BENCHMARK("delay: off (crossfade finished), stereo, x512")
+        {
+            fill(buffer, input);
+            d.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+}
+
+TEST_CASE("Delay: CPU, the library beside the prototype's decided settings", "[!benchmark][delay]")
+{
+    const auto input = sawInput();
+    Buffer buffer{2, blockSize};
+    const dl::Settings decided;
+    {
+        auto d = prepared(decided);
+        BENCHMARK("delay: the prototype, decided, stereo, x512")
+        {
+            fill(buffer, input);
+            d.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto d = library();
+        BENCHMARK("delay: the library, stereo, x512")
+        {
+            fill(buffer, input);
+            d.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto d = prepared(decided);
+        bool high = false;
+        BENCHMARK("delay: the prototype, decided, the cuts and Smear moving every block, stereo, x512")
+        {
+            high = !high;
+            d.setLowCut(high ? 0.25f : 0.2f);
+            d.setHighCut(high ? 0.35f : 0.3f);
+            d.setSmear(high ? 0.35f : 0.3f);
+            fill(buffer, input);
+            d.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto d = library();
+        bool high = false;
+        BENCHMARK("delay: the library, the cuts and Smear moving every block, stereo, x512")
+        {
+            high = !high;
+            d.setLowCut(high ? 0.25f : 0.2f);
+            d.setHighCut(high ? 0.35f : 0.3f);
+            d.setSmear(high ? 0.35f : 0.3f);
+            fill(buffer, input);
+            d.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto d = library();
+        d.setEnabledImmediately(false);
+        BENCHMARK("delay: the library, off, stereo, x512")
         {
             fill(buffer, input);
             d.process(buffer.block());

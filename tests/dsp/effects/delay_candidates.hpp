@@ -215,8 +215,10 @@ inline constexpr std::array<std::array<float, diffusersPerLine>, 2> diffuserSeco
 
 /// A first-order lowpass with unity gain at DC: y = b0 x + b1 x[-1] - a1
 /// y[-1] with a1 = b0 + b1 - 1, run as y[-1] + b0 (x - y[-1]) + b1 (x[-1] -
-/// y[-1]), so its DC gain is 1 to the bit however near 1 the pole (a 3 Hz
-/// pole is 0.99958, which a1 in float holds only to 1.5e-4 of 1 + a1).
+/// y[-1]), so its coefficients' DC gain is exactly 1 however near 1 the pole
+/// (a 3 Hz pole is 0.99958, which a1 in float holds only to 1.5e-4 of 1 +
+/// a1). Run in float, its output settles within ulp / (b0 + b1) of a
+/// constant input (stage 2's test).
 struct FirstOrder
 {
     float b0 = 1.0f;

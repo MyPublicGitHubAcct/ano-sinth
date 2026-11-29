@@ -6,6 +6,24 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-29: M1.7 the delay, as built
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[delay]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([delay.md](../dsp/delay.md#cpu-stage-2)): the library's `effects::Delay` beside the stage-1 prototype's decided setting in the same runs, a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, Delay L 250 ms and R 375 ms, Feedback 50%, Low Cut 2, High Cut 3, Smear 3, Dry/Wet 30%; the moving row moves the cuts and Smear every block. ns per block, both channels.
+
+| Benchmark | the library, ns | the prototype, ns |
+|---|---:|---:|
+| the decided settings | 13,800 | 21,500 |
+| the cuts and Smear moving every block | 29,600 | 35,100 |
+| off | 60 | — |
+
+### Observations
+
+- **36% cheaper than the prototype** (0.13% of a core), the settings' branches gone and only the decided cut's coefficients computed.
+- **A moving cut or Smear costs 15.8 µs a block** in the library (two matched designs per sample), Phase 3's to interpolate.
+
+---
+
 ## 2026-11-29: M1.7 the delay, stage 1
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[delay]"`, 100 samples per benchmark, three runs; the table gives each row's median.

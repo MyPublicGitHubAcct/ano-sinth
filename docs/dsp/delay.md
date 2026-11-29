@@ -11,7 +11,7 @@ This page covers:
 - what is known about Sylenth1's delay;
 - what stage 1 prototyped and measured, and what it recommends.
 
-**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)).
+**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)). **Stage 2 built it** ([As built](#as-built)): `anoesis::dsp::effects::Delay`, its smear behind the `DelaySmear` interface.
 
 ## Theory
 
@@ -42,7 +42,7 @@ Analog and tape delays darken their repeats: each pass through the circuit, tape
 
 **Near Nyquist** a bilinear (TPT) filter is not the analog filter. The bilinear map squeezes the analog axis from 0 to ∞ into 0 to fs/2, so a cutoff of 21.12 kHz at 44.1 kHz sits 0.96 of the way to Nyquist and its slope starts late. At 10 kHz it takes 0.01 dB a pass at 44.1 kHz, 0.09 dB at 48 kHz and 0.68 dB at 96 kHz, against the analog one-pole's 0.88 (table 5c). In a loop that is the difference between 0.3 and 13.5 dB by the 20th echo: the same patch is darker at 96 kHz. A first-order section **matched** to the analog magnitude at DC, at the cutoff (or fs/4 if lower) and at Nyquist (the EQ's design, eq.md) has the analog response at every rate.
 
-A cutoff a few hertz from DC (Low Cut's 3.23 Hz) puts the pole at 0.99958. In float, the usual form y = b₀x + b₁x₁ − a₁y₁ then holds 1 + a₁ to only 1.5·10⁻⁴ of itself, so its DC gain is off by as much (measured: up to 1.3·10⁻⁴). Written as y = y₁ + b₀(x − y₁) + b₁(x₁ − y₁), the same filter has a DC gain of exactly 1 by construction. The TPT form has the same property.
+A cutoff a few hertz from DC (Low Cut's 3.23 Hz) puts the pole at 0.99958. In float, the usual form y = b₀x + b₁x₁ − a₁y₁ then holds 1 + a₁ to only 1.5·10⁻⁴ of itself, so its coefficients' DC gain is off by as much (measured: up to 1.3·10⁻⁴). Written as y = y₁ + b₀(x − y₁) + b₁(x₁ − y₁), the coefficients' DC gain is exactly 1 by construction, as the TPT form's is. Running in float, though, the output moves by (b₀ + b₁)(x − y₁) a sample and stops once that is below half an ulp, so it settles within ulp/(b₀ + b₁) of a constant input: 1.1·10⁻⁴ at 3.23 Hz (stage 2 measured 8.6·10⁻⁵). Through Low Cut that is a DC leak near −80 dB, inaudible.
 
 ### Smear: diffusion and dispersion
 
@@ -134,7 +134,7 @@ The tests, [delay_candidates_test.cpp](../../tests/dsp/effects/delay_candidates_
 
 Writing them found three things:
 - **The smear's compensation delays a change.** The diffusers follow the line, so a time change is heard their length (118 samples at 48 kHz) after the read moves. The echo's total time is still exact. The tests measure from the moment the change is heard.
-- **The matched lowpass's DC gain was 1.3·10⁻⁴ off at 3 Hz** in the usual form (the float-near-DC pitfall, eq.md). The unity-DC form fixed it (theory above).
+- **The matched lowpass's coefficients' DC gain was 1.3·10⁻⁴ off at 3 Hz** in the usual form (the float-near-DC pitfall, eq.md). The unity-DC form makes the coefficients exact (theory above); stage 2 found that the running filter still stalls within ulp/(b₀ + b₁) of a constant input.
 - **The 3 Hz Low Cut leaves a tail.** Its state remembers each echo for about 50 ms, so the tests compare later echoes within 10⁻⁶ in energy or 0.1%, not to zero.
 
 [delay_report.cpp](../../tests/dsp/effects/delay_report.cpp) (`[delay-report]`, about 4 s in relwithdebinfo) prints the tables below. Everything is at 48 kHz unless a table says otherwise.
@@ -500,6 +500,49 @@ Chosen by the project owner on 2026-11-29: every recommendation and the hand-off
 - **Denormals:** every write and state flushed below 2^−30; at rest when every line is silent for its whole length and every state is 0.
 - **No oversampling, no latency, no modulation.** The smear behind one interface.
 - **The hand-offs** to tasks 7 and 8, M1.8, M1.9, M1.10, M1.11 and R1 as listed under [What this pushes on](#what-this-pushes-on).
+
+## As built
+
+Stage 2 (2026-11-29) built the decision in `libs/dsp`, test first.
+
+- **[delay.hpp](../../libs/dsp/include/anoesis/dsp/effects/delay.hpp)** has:
+  - the laws as plain functions, the same expressions as the prototype's: `delayLowCutHzFor()`, `delayHighCutHzFor()`, `delayMatchedLowpass()` with its state `DelayLowpass` (the unity-DC form), and `delaySpreadInput()`; the decided constants (`delayMinSeconds`, `delayMaxSeconds`, `delayMaxFeedback`, the cuts' ends and octaves, `delayFlushThreshold`, `delayRampSeconds`, `delaySmearRampSeconds`, `delayTimeFadeSeconds`);
+  - **`delaySyncNoteValues`**: the 16 synced values, shortest first, a contiguous run of `syncNoteValues`, for M1.9's knob (tested against the template's list in order);
+  - **the `DelaySmear` concept**: a smear's `prepare(rate, flushThreshold)`, its `lengthSamples(line)` at amount 0 (which the line is read early by), `setAmount()`, `process(line, x)`, `reset()` and `isSilent()`. A Phase 2 smear is a type meeting it;
+  - **`DelayDiffusion4`**, the decided smear: four Schroeder allpasses per line on `DelayLine::tap()`, gain 0.7 × Smear;
+  - **`BasicDelay<Smear>`**, with `Delay = BasicDelay<DelayDiffusion4>`: the times in seconds (`setTimes(left, right)`, clamped to 3 ms–4 s), the knobs as fractions (M1.9 maps them), `setPingPong()`, the switch, `latencySamples()` (0) and `isAtRest()` (switched off and faded out, or every line silent for its whole length and every state 0).
+- **[delay.cpp](../../libs/dsp/src/delay.cpp)** holds the smear's prepare, reset and silence and the delay's implementation, explicitly instantiated for `DelayDiffusion4`.
+- **What differs from the prototype**, each to the bit: the reads' positions held as whole sample counts (the prototype's floats were whole numbers); only the decided path; the equal-power sines recomputed only when Dry/Wet moves; the matched designs computed only for the decided cut (the prototype's `CutCoefficients` held every design's fields).
+
+**Tests** ([delay_test.cpp](../../tests/dsp/effects/delay_test.cpp), 16 cases):
+- the prototype's `Settings{}` is the decision, field by field, and the library's constants are its values, the diffusers' lengths included;
+- the laws are the prototype's to the bit over 101 values of each knob at three rates; **the matched lowpass settles on a constant input within float's stall** (below);
+- `delaySyncNoteValues` is the template's 16 values in order, strictly longer each;
+- `DelayDiffusion4` meets `DelaySmear`, its lengths 118 and 123 samples at 48 kHz, and at amount 0 it is a pure delay of 118 samples, to the bit;
+- **bit for bit the prototype's decided settings** at host blocks 1, 37 and 4096, at 44.1, 48 and 96 kHz, three knob sets (the defaults, every knob at its top with 4 s times, every knob at its bottom with 3 ms times), through a script of 28 events: every knob moved; a time change during its own crossfade; times past both ends; PingPong on and off with echoes in the lines; the switch off with Smear, Feedback and a 3 ms time moved during its fade, and on again; out-of-range values; Feedback low at the end;
+- **18 deliberate breaks, each told apart**, after the decided setting is required to match on the same input: output panning, the fractional read, a glide, a step, a 10 ms crossfade, the cuts and smear on the wet, the first- and second-order TPT cuts, dispersion, a top of 1, linear Dry/Wet, the coefficients on the grid, Smear's ramp at 10 ms, a skip switch, an unfaded input, stepped knobs, a flush at FLT_MIN, and none;
+- off is the input to the bit, and so is Dry/Wet 0 at Feedback 100%, ping-pong and Smear 10;
+- **every echo at its time**: the 16 synced values at 93 and 128 BPM at three rates, nothing before the echo and the echo there; **the times clamp**: 7 s is 4 s (192,000 samples), 1 ms is 3 ms; **Smear 0 is the line's echo**, the prototype's dispersion at Smear 0 to the bit;
+- silence gives silence; after a tone at Feedback 50% the delay is at rest within 7 s, its output exactly 0 (table 11: 10.5 s at 250 ms, here 100 ms); the knobs clamp; no latency; a mono input stays mono at Width 0 in both modes; nothing allocates; the lifecycle contract; a knob and a time moved during the switch-off's fade don't make the output depend on the blocks.
+
+The first run of the bit-for-bit test and every break passed.
+
+**A stage-1 claim corrected.** Stage 1 said the unity-DC form gives "a DC gain of exactly 1 by construction". That is true of its coefficients (a₁ is b₀ + b₁ − 1, so no rounded 1 + a₁). The stage-2 test ran the filter on a constant 0.75 for 200,000 samples and expected 0.75 to the bit; at 3.23 Hz it settled 8.6·10⁻⁵ short (and 3.3·10⁻⁶ at 82.5 Hz). A first-order filter run in float moves by (b₀ + b₁)(x − y₁) a sample, and once that is below half an ulp it stops: within ulp/(b₀ + b₁) of the input, 1.1·10⁻⁴ at 3.23 Hz. Through Low Cut that is a DC leak near −80 dB, inaudible. The test now requires the stall's bound, and the theory, the prototype's comment and the effects guide say what is true.
+
+**Red first.** The cases were written before the header existed, so the first build failed to compile. That only shows the code was missing. Afterwards they were run against an inert `process()` (a pass-through): 9 of the 16 failed. The other 7 pin what a pass-through also has: the decided defaults, the laws, the synced values, the smear's own interface, off and Dry/Wet 0, no allocation and the lifecycle. The breaks, clamps, mono and at-rest cases carry the guards the reverb's stage 2 added (the decided setting must match first, the top setting must change the input, the wet must be there, the delay must not be at rest after a tone), so none passed against the stub.
+
+### CPU (stage 2)
+
+The library beside the prototype's decided settings in the same runs, the same block as the stage-1 CPU table, the median of three runs ([baselines.md](../performance/baselines.md)).
+
+| Benchmark | the library, µs | the prototype, µs |
+|---|---:|---:|
+| the decided settings | 13.8 | 21.5 |
+| the cuts and Smear moving every block | 29.6 | 35.1 |
+| off | 0.06 | — |
+
+- **36% cheaper than the prototype**, 0.13% of a core: the settings' per-sample branches gone (the read, the place, the slope, the pan), the mix's sines only when Dry/Wet moves, and only the decided cut's coefficients computed.
+- **A moving cut or Smear still costs 15.8 µs a block**: two matched designs (a tan and two square roots each) per sample. Interpolating the coefficients is Phase 3's.
 
 ## References
 

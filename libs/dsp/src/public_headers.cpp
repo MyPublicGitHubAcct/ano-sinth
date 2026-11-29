@@ -18,6 +18,7 @@
 #include <anoesis/dsp/core/process_spec.hpp>
 #include <anoesis/dsp/core/processor.hpp>
 #include <anoesis/dsp/effects/chorus.hpp>
+#include <anoesis/dsp/effects/delay.hpp>
 #include <anoesis/dsp/effects/delay_line.hpp>
 #include <anoesis/dsp/effects/distortion.hpp>
 #include <anoesis/dsp/effects/eq.hpp>

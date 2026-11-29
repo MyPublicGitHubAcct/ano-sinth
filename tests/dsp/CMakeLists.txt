@@ -41,6 +41,7 @@ add_executable(anoesis_dsp_tests
     effects/chorus_test.cpp
     effects/delay_candidates_test.cpp
     effects/delay_report.cpp
+    effects/delay_test.cpp
     effects/delay_line_test.cpp
     effects/distortion_candidates_test.cpp
     effects/eq_candidates_test.cpp
