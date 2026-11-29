@@ -6,6 +6,7 @@ add_executable(anoesis_dsp_tests
     benchmarks/arp_pattern_benchmark.cpp
     benchmarks/arp_step_benchmark.cpp
     benchmarks/arp_voice_benchmark.cpp
+    benchmarks/chorus_benchmark.cpp
     benchmarks/destination_benchmark.cpp
     benchmarks/distortion_benchmark.cpp
     benchmarks/phaser_benchmark.cpp
@@ -32,6 +33,8 @@ add_executable(anoesis_dsp_tests
     core/audio_block_test.cpp
     core/denormals_test.cpp
     core/processor_test.cpp
+    effects/chorus_candidates_test.cpp
+    effects/chorus_report.cpp
     effects/distortion_candidates_test.cpp
     effects/distortion_report.cpp
     effects/distortion_test.cpp

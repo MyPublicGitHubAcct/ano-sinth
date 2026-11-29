@@ -6,6 +6,32 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-29: M1.7 the chorus/flanger, stage 1
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[chorus]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([chorus.md](../dsp/chorus.md#cpu)): the stage-1 candidates (`tests/dsp/effects/chorus_candidates.hpp`) on a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, Delay 10 ms, Depth 50%, Rate 1 Hz, Feedback 50%, Dry/Wet 50%, in one stage and in Dual. ns per block, both channels.
+
+| Benchmark | one stage, ns | Dual, ns |
+|---|---:|---:|
+| the `Oversampler`'s 2× round trip alone | 17,000 | — |
+| the defaults (2×, Hermite, the LFO every host sample) | 62,000 | 69,700 |
+| linear | 58,700 | 64,900 |
+| sinc (32 taps) | 111,200 | 158,800 |
+| the LFO's 32-sample grid | 52,400 | 62,300 |
+| the LFO exact at every 2× sample | 69,900 | 84,000 |
+| 1× | 26,000 | 35,600 |
+| 1×, linear | 24,700 | 32,600 |
+| the tap crossfade, always fading | — | 83,600 |
+| off (skip) | 100 | — |
+| off (crossfade finished) | 100 | — |
+
+### Observations
+
+- **0.65% of a core, stereo, in Dual at 2×**, about the library's phaser (0.68%). The round trip is a quarter of it.
+- **The LFO's sin and cos per host sample are about 10 µs** (the grid saves 9.6 µs in one stage), which stage 2 can make cheaper. Hermite costs 6–7% over linear. Switched off it costs nothing measurable.
+
+---
+
 ## 2026-11-28: M1.7 the phaser, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[phaser]"`, 100 samples per benchmark, three runs; the table gives each row's median.

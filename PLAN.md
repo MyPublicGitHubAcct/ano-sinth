@@ -158,7 +158,7 @@ Recommended:
 
 Stage 2 built it (2026-11-28), so task 5 is done, and with it M1.6 ([as built](docs/dsp/arpeggiator-voices.md#as-built)). [arp_router.hpp](libs/dsp/include/anoesis/dsp/sequencing/arp_router.hpp) (new) holds `sequencing::ArpRouter`: the keys, the pedal and the switch in at samples, the decided rules (join; released, and the keys when pressed; the latch, also while off), and the block in pieces at each switch and wherever its fixed scratch would fill, the arpeggiator's events merged in place with the dry ones. `Arpeggiator` ends any note still sounding at a step that plays and not tied into it, before the ons in key order, with ties possible, and `releaseNotes()` ends its notes at the switch. In the decided settings it is the prototype to the bit, at host blocks 1/37/4096, with no allocation. Two fixes, both pinned: the prototype handled an input listed before a switch at the switch's sample in the wrong piece, and the task-3 and task-4 prototypes take the overrun rule as an option, off for their stage-1 figures. With it on, every one of their comparisons holds to the bit again. 21 of 22 deliberate breaks are caught (three after a test was strengthened), and the 22nd is equivalent. The router costs nothing measurable over the arpeggiator alone (2,267 against 2,319 ns a block at a step every 24 samples). The hand-offs are recorded on M1.8, M1.9, M1.10, M1.11 and R1. 639 tests pass on macOS in debug. **Next:** M1.7 (master effects).
 
-**M1.7 (the master effects): tasks 1 and 2 done** (2026-11-28). M1.7 is planned in eight tasks with shared invariants: one per effect in the chain's order, then the chain. Task 1 (the distortion) has stage 1 done ([distortion.md](docs/dsp/distortion.md); inventory §10, [The distortion: what is known](docs/reference/sylenth1-features.md#the-distortion-what-is-known), DS1–DS13). The manual and a third-party preset template give the five types in order, Amount 0–10, Dry/Wet 0–100 and 4× oversampling. The changelog dates Decimate and Bitcrush to v1.1 and a Bitcrush DC fix to v1.20. Nothing gives a curve or a law. Stage 1 prototyped every candidate on the library's `Oversampler` in `tests/dsp/effects/` and measured them. Found:
+**M1.7 (the master effects): tasks 1 and 2 done, task 3 in progress** (2026-11-29). M1.7 is planned in eight tasks with shared invariants: one per effect in the chain's order, then the chain. Task 1 (the distortion) has stage 1 done ([distortion.md](docs/dsp/distortion.md); inventory §10, [The distortion: what is known](docs/reference/sylenth1-features.md#the-distortion-what-is-known), DS1–DS13). The manual and a third-party preset template give the five types in order, Amount 0–10, Dry/Wet 0–100 and 4× oversampling. The changelog dates Decimate and Bitcrush to v1.1 and a Bitcrush DC fix to v1.20. Nothing gives a curve or a law. Stage 1 prototyped every candidate on the library's `Oversampler` in `tests/dsp/effects/` and measured them. Found:
 - tanh is the cleanest Overdrive at 4×, and only an asymmetric curve makes even harmonics, at the cost of a 1.4 s DC-blocker tail;
 - a drive linear in dB spreads the knob, where a gain-linear one puts 90% of it past 30% THD;
 - mixing Dry/Wet inside the oversampled domain is flat, where an unaligned dry is a comb with a −66 dB notch at 5.5 kHz;
@@ -186,7 +186,21 @@ Task 2 (the phaser) has stage 1 done (2026-11-28) ([phaser.md](docs/dsp/phaser.m
 
 Recommended as listed on task 2, the LFO Rate a note value always synced among them. 667 tests pass on macOS in debug. The project owner chose every recommendation (2026-11-28, Decisions log; [the decision](docs/dsp/phaser.md#the-decision)), the S2 change among them.
 
-Stage 2 built it (2026-11-28), so task 2 is done ([as built](docs/dsp/phaser.md#as-built)). `effects::Phaser` (`BasicPhaser<FirstOrderAllpass>`) and the `PhaserStage` interface live in [phaser.hpp](libs/dsp/include/anoesis/dsp/effects/phaser.hpp). It is bit for bit the prototype's decided settings at host blocks 1/37/4096, Hz and synced, with no allocation, and 18 deliberate breaks are told apart. The bit-for-bit test found a switch-off that stopped at the end of its block, which made the LFO's phase depend on the host's blocks; it is fixed in both. The library is 13% cheaper than the prototype. The hand-offs are on M1.8, M1.9, M1.10, M1.11 and R1. 678 tests pass on macOS in debug. **Next:** task 3, the chorus/flanger.
+Stage 2 built it (2026-11-28), so task 2 is done ([as built](docs/dsp/phaser.md#as-built)). `effects::Phaser` (`BasicPhaser<FirstOrderAllpass>`) and the `PhaserStage` interface live in [phaser.hpp](libs/dsp/include/anoesis/dsp/effects/phaser.hpp). It is bit for bit the prototype's decided settings at host blocks 1/37/4096, Hz and synced, with no allocation, and 18 deliberate breaks are told apart. The bit-for-bit test found a switch-off that stopped at the end of its block, which made the LFO's phase depend on the host's blocks; it is fixed in both. The library is 13% cheaper than the prototype. The hand-offs are on M1.8, M1.9, M1.10, M1.11 and R1. 678 tests pass on macOS in debug.
+
+Task 3 (the chorus/flanger) has stage 1 done (2026-11-29) ([chorus.md](docs/dsp/chorus.md); inventory §10, [The chorus: what is known](docs/reference/sylenth1-features.md#the-chorus-what-is-known), CH1–CH15). The manual gives the seven controls, "two delay lines and two LFOs" per stage, and a vibrato tip that needs one line per channel and a sweep that doesn't shrink with Delay. The template gives Delay 1–40 ms and Rate 0.01–27.5 Hz, and a user confirms the Rate ignores the tempo. Nothing gives a law. Stage 1 prototyped every candidate in `tests/dsp/effects/` and measured them. Found:
+- at 1× a moving delay loses up to 11.7 dB at 20 kHz through linear interpolation, and Hermite at 2× loses 0.5 dB;
+- the library `Lfo`'s 32-sample grid is −31 dB off at the top rate, where every host sample is −95 dB;
+- the sweep above Delay makes the manual's vibrato, where a sweep in proportion makes ±27 cents;
+- Dual summed by √2 keeps the level;
+- the comb's mean level rises 7.2 dB with full feedback;
+- a 10 ms Delay or Depth ramp runs the read backwards, where 100 ms glides;
+- the switch needs the lines' input faded as well as the output;
+- an unflushed feedback line never empties;
+- every setting is bit for bit the same at host blocks 1/37/4096, with no allocation;
+- 0.65% of a core at 2× in Dual.
+
+Recommended as listed on task 3. 688 tests pass on macOS in debug. **Next:** the project owner's decision on task 3.
 
 **Phase 5 (VCV Rack modules) added to the plan** (2026-11-14). Not started. It starts after Phase 2 (D10, decided 2026-11-14). Its license and distribution are still open (D11).
 
@@ -720,13 +734,48 @@ Each effect is a standalone, reusable `libs/dsp` processor. Add them to the fixe
     - **Cost:** 13% cheaper than the prototype (72.3 µs a stereo block at 2×, 0.68% of a core).
     - **The hand-offs** are recorded on M1.8, M1.9, M1.10, M1.11 and R1.
 - [ ] **Task 3: Chorus/Flanger**: delay, rate, depth, feedback, dual mode (4 lines in quadrature), width, dry/wet. 2× oversampling.
+  - *Status (2026-11-29): stage 1 is done* ([chorus.md](docs/dsp/chorus.md); inventory §10, new [The chorus: what is known](docs/reference/sylenth1-features.md#the-chorus-what-is-known), CH1–CH15; S2 annotated). Evidence:
+    - **The manual:** Delay is "the delay offset in milliseconds"; Depth 0 is "only a constant delay"; "each stage consists of two delay lines and two LFOs", four "in quadrature phase" in Dual Mode; flanging at "1 and 5 ms" with feedback; Width 0 mono; CCs 65 (Delay) and 66 (Dry/Wet). Its performance tips (p. 30) make it a vibrato at Dry/Wet 10, "the Delay as small as possible", Dual off.
+    - **The changelog:** added in v1.20 as a "4 stage chorus/flanger effect with 2x oversampling"; no fix since.
+    - **The template:** Delay 1–40 ms, Rate 0.01–27.5 Hz (its converter calls its linear reading wrong), Depth, Feedback, Width and Dry/Wet 0–100, Mode Single/Dual.
+    - **A user (2020):** the chorus's rate is "independent" of the tempo, unlike the phaser's (S2 stands). A tutorial: Delay 16 ms, 0.22 Hz, Depth 50%.
+    - **Nothing** gives Depth's size, Rate's law, the LFO's shape, the lines' phases, Dual's sum, the feedback's maximum or the interpolation. The chorus is no modulation destination.
+
+    Stage 1 prototyped every candidate as a setting of one stereo processor on the library's `Oversampler` and `LinearSmoother` in `tests/dsp/effects/` and measured them. Found:
+    - **The interpolation:** at its worst fraction, linear at 1× loses 11.7 dB at 20 kHz, and 2.0 at 2×. Hermite at 2× loses 0.5 dB, and under a sweep it is 14–37 dB closer to a 32-tap sinc than linear at 2×. That is the reason for 2×.
+    - **The LFO:** every host sample is within −95 dB of exact at 27.5 Hz. The library `Lfo`'s 32-sample grid is −31 dB there, and it has no phase offsets for four lines.
+    - **Depth:** the sweep above Delay makes the manual's vibrato (±3 semitones at 5 Hz); in proportion to Delay it is ±27 cents. 10 ms at Depth 100% keeps the read moving forwards at 27.5 Hz.
+    - **Dual:** one stage is a pure vibrato (0.0 dB of beating), Dual beats by 38.6 dB. (a + b)/√2 keeps one stage's level to 0.1–0.7 dB, where a half loses 3 dB.
+    - **Feedback:** the comb peaks +20 dB at k 0.9, and its mean rises 7.2 dB (unlike the phaser's). Its DC peak needs no highpass.
+    - **Ramps:** a 10 ms ramp of Delay or Depth runs the read backwards (−16 to −27 dB). 100 ms keeps it forwards, at −39.6 dB or below. A tap crossfade is better on big jumps and worse on a CC sweep's small steps. Dual's fade wants 100 ms too.
+    - **The switch:** a crossfade alone leaves a −18.8 dB step when the empty lines' delayed copy starts. Fading the lines' input with it takes that to −49.5 dB.
+    - **Denormals:** unflushed, a feedback line holds the smallest subnormal for good. At Delay 40 ms and Feedback 100% the tail is 5.5 s to −120 dB and about 35 s to zero.
+    - **Renders:** every setting is the same to the bit at host blocks 1/37/4096, with no allocation.
+    - **CPU:** 62.0 µs a stereo block in one stage, 69.7 in Dual (0.65% of a core); off costs nothing.
+
+    Recommended:
+    - one line per channel per stage, four in Dual;
+    - cubic Hermite at 2×;
+    - the sweep above Delay, 10 ms at Depth 100% (a placeholder);
+    - one sine phase for the four lines, every host sample, not the library `Lfo`;
+    - Rate 0.01–27.5 Hz, never synced;
+    - L and R opposite, Dual's stage a quarter on;
+    - Dual (a + b)/√2, fading over 100 ms;
+    - positive feedback, k 0.9, uncompensated;
+    - Width on the wet; Dry/Wet linear, inside;
+    - 100 ms ramps for Delay and Depth, 10 ms for the rest;
+    - a 10 ms crossfade switch that fades the lines' input too;
+    - the writes flushed;
+    - a reusable `effects/delay_line.hpp` (for the reverb and the delay too) with its interpolators behind one interface, and `effects/chorus.hpp`.
+
+    *Awaiting the project owner's decision.*
 - [ ] **Task 4: EQ**: bass and treble shelves with frequency controls and **automatic volume normalization**.
 - [ ] **Task 5: Reverb**: size, damp, predelay, width, dry/wet.
 - [ ] **Task 6: Delay**: L/R times (sync), feedback, ping-pong with spread, width, low and high cut, **smear**, dry/wet.
 - [ ] **Task 7: Compressor**: ratio 1:1 to 100:1, threshold 0 to −30 dB, attack, release. Stereo-linked.
 - [ ] **Task 8: Chain**: Distortion → Phaser → Chorus → EQ → Reverb → Delay → Compressor. Disabled effects cost nothing. *From task 1 (stage 1, 2026-11-28, [distortion.md](docs/dsp/distortion.md#what-this-pushes-on)): each effect's oversampler adds its own latency (4.30 samples for the distortion, 3.18 each for the phaser and the chorus: 10.7 samples, 0.22 ms, if each has its own). Decide whether neighbours share one oversampled domain, and whether the plugin reports the latency (with M1.12).*
 
-**Docs:** one write-up per effect: [distortion.md](docs/dsp/distortion.md) (task 1: waveshaping, foldback, decimation and bitcrushing, mixing around a resampler, switching); [phaser.md](docs/dsp/phaser.md) (task 2: allpass notches, feedback and its loop, prewarping a swept chain, stereo width); modulated delay lines; shelving EQ; reverb topologies; delay smear via diffusion; compressor detectors and gain computers.
+**Docs:** one write-up per effect: [distortion.md](docs/dsp/distortion.md) (task 1: waveshaping, foldback, decimation and bitcrushing, mixing around a resampler, switching); [phaser.md](docs/dsp/phaser.md) (task 2: allpass notches, feedback and its loop, prewarping a swept chain, stereo width); [chorus.md](docs/dsp/chorus.md) (task 3: modulated delay lines, the comb and feedback, fractional-delay interpolation, quadrature lines); shelving EQ; reverb topologies; delay smear via diffusion; compressor detectors and gain computers.
 
 ### M1.8 Engine integration
 - [ ] A `Synth` engine in `libs/dsp` that combines the voices, modulation, arpeggiator, and effects. Takes MIDI events and parameters in; produces audio out. *Requirement from M1.4 task 4 (decided 2026-11-22, [mixer.md](docs/dsp/mixer.md#as-built)): the Mix A/B knobs are global 10 ms `LinearSmoother`s in internal units, passed to the voices through `VoiceKnobs::mix`; after the effects come `MainVolume` (its events splitting the block), then `StereoPeakMeter`, then `OutputGuard` last, whose count tests require to stay 0; nothing clips the output.* *Requirement from M1.4 task 5 (decided and built 2026-11-22, [part-solo-and-skipping.md](docs/dsp/part-solo-and-skipping.md#as-built)): the engine holds one `PartSolo` and passes its `gains()` as `VoiceKnobs::solo`; Solo and Part select arrive as events from the interface (not parameters), split the block at their samples (`setSolo()`, `selectPart()`), and `PartSolo::skip()` follows each rendered piece with the Mix ramps; a restored session sets them with `setImmediately()`. Tests: [solo_library_engine.hpp](tests/dsp/voice/solo_library_engine.hpp) is that assembly.* *From M1.6 task 5 (decided and built 2026-11-28, [arpeggiator-voices.md](docs/dsp/arpeggiator-voices.md#what-this-pushes-on)): **MIDI goes to `sequencing::ArpRouter`**: the keys and CC 64 always, and the arpeggiator's on/off as a `RouterInput::arpSwitch` event at its sample (from the parameter, sample-accurate). Pitch bend, Polyphony and Mono Legato go to the allocator directly, merged by sample. The tempo is reported with each block; there is no transport (S7). Step Velocity's values go to the engine's `ControllerRamp` (task 4). **The router is called in pieces of at most `ArpRouter::pieceSamples` (64) with `pieceEvents` (2048) of room**, and the tests require 0 dropped. **All Notes Off (CC 123)** clears the router's keys and latch and releases the arpeggiator's notes, as switching off does, then the allocator's (a new router input).* *From M1.7 task 1 (decided and built 2026-11-28, [distortion.md](docs/dsp/distortion.md#what-this-pushes-on)): the engine owns one `effects::Distortion` first in the chain, and sets its Amount from the knob plus the global modulation (`Target::distortionAmount`) on the 32-sample grid, clamped to 0–10 (M1.5); its switch is `setEnabled()` at the parameter's sample (a 10 ms crossfade); the engine's "the effects are at rest" check reads `isAtRest()`; v3's oversampling options multiply its 4× (F10).* *From M1.7 task 2 (decided and built 2026-11-28, [phaser.md](docs/dsp/phaser.md#what-this-pushes-on)): the engine owns one `effects::Phaser` second in the chain. It sets CenterFreq from the knob plus the global modulation (`Target::phaserFrequency`) on the 32-sample grid, ramped, clamped to 0–10 (M1.5). Once a block it sets the LFO's rate with `setLfoPhaseIncrement(notePhaseIncrement(value, bpm, fs))`, always synced (S2 changed). Its switch is `setEnabled()` at the parameter's sample. With feedback, `isAtRest()` is reached 1.2–3.2 s after the input stops (table 10), so whether the chain's at-rest check uses a quiet threshold instead of exact zero is M1.8's question.*
