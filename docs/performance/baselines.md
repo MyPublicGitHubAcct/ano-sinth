@@ -6,6 +6,26 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-29: M1.7 the EQ, as built
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[eq]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([eq.md](../dsp/eq.md#cpu-stage-2)): the library's `effects::Equalizer` beside the stage-1 prototype's decided setting in the same runs, a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, Bass +9 dB at 110 Hz, Treble +6 dB at 5 kHz; the ramp rows move Bass every block. ns per block, both channels.
+
+| Benchmark | the library, ns | the prototype, ns |
+|---|---:|---:|
+| 1-pole | 7,900 | 8,700 |
+| 2-pole | 8,100 | 10,900 |
+| a Bass ramp every block, 1-pole | 23,300 | 28,100 |
+| a Bass ramp every block, 2-pole | 19,200 | 25,900 |
+| off | 80 | 60 |
+
+### Observations
+
+- **9–26% cheaper than the prototype**: the shelves chosen at compile time, the settings' per-sample branches gone.
+- **0.07–0.08% of a core at rest, stereo**, the cheapest effect. A moving knob is 0.18–0.22%, most of it the coefficients' tan, exp and sqrt per host sample. Switched off it costs nothing measurable.
+
+---
+
 ## 2026-11-29: M1.7 the EQ, stage 1
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[eq]"`, 100 samples per benchmark, three runs; the table gives each row's median.

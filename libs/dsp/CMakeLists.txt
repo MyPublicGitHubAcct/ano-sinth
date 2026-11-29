@@ -9,6 +9,7 @@ add_library(anoesis_dsp STATIC
     src/denormals.cpp
     src/chorus.cpp
     src/distortion.cpp
+    src/eq.cpp
     src/phaser.cpp
     src/library.cpp
     src/min_blep_table.cpp

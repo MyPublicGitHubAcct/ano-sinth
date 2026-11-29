@@ -139,7 +139,7 @@ struct Settings
     /// The normalization's update: every host sample a knob moved (1), or at
     /// every N-th host sample counted from reset() where one moved since the
     /// last, interpolated linearly over the next N (a grid point late).
-    std::size_t normalizationInterval = 1;
+    std::size_t normalizationInterval = 32;
     bool flushStates = true;
 };
 

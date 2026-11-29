@@ -7,11 +7,15 @@
 // the matched map, the corner, the peak law); each other map, each 2-pole
 // shape; then a Bass ramp in progress every block under each normalization
 // (the normalization is recomputed at every host sample where a knob moves);
-// and switched off (skip, and a finished crossfade). Tagged
-// [!benchmark][eq]: run with tools/bench.sh "[eq]" in relwithdebinfo.
+// and switched off (skip, and a finished crossfade). Stage 2 adds the
+// library's Equalizer (the same knobs, in each mode; a Bass ramp; off)
+// beside them. Tagged [!benchmark][eq]: run with tools/bench.sh "[eq]" in
+// relwithdebinfo.
 // Results: docs/dsp/eq.md, docs/performance/baselines.md
 
 #include "../effects/eq_candidates.hpp"
+
+#include <anoesis/dsp/effects/eq.hpp>
 
 #include <anoesis/test/buffer.hpp>
 
@@ -67,6 +71,18 @@ eq::Equalizer prepared(const eq::Settings& s, bool twoPole)
     return e;
 }
 
+anoesis::dsp::effects::Equalizer library(bool twoPole)
+{
+    anoesis::dsp::effects::Equalizer e;
+    e.setBassImmediately(9.0f);
+    e.setBassFrequencyImmediately(110.0f);
+    e.setTrebleImmediately(6.0f);
+    e.setTrebleFrequencyImmediately(5000.0f);
+    e.setTwoPoleImmediately(twoPole);
+    e.prepare({.sampleRate = rate, .maxBlockSize = blockSize, .numChannels = 2});
+    return e;
+}
+
 } // namespace
 
 TEST_CASE("EQ candidates: CPU", "[!benchmark][eq]")
@@ -108,7 +124,7 @@ TEST_CASE("EQ candidates: CPU", "[!benchmark][eq]")
     {
         for (const bool two : {false, true})
         {
-            auto e = prepared({.normalization = law}, two);
+            auto e = prepared({.normalization = law, .normalizationInterval = 1}, two);
             bool high = false;
             BENCHMARK(std::string{"eq: a Bass ramp every block, "} + (two ? "2-pole" : "1-pole") + ", the " + name +
                       " law, stereo, x512")
@@ -138,6 +154,40 @@ TEST_CASE("EQ candidates: CPU", "[!benchmark][eq]")
                 return buffer.channel(1)[blockSize - 1];
             };
         }
+    }
+    for (const bool two : {false, true})
+    {
+        auto e = library(two);
+        BENCHMARK(std::string{"eq: the library, "} + (two ? "2-pole" : "1-pole") + ", stereo, x512")
+        {
+            fill(buffer, input);
+            e.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    for (const bool two : {false, true})
+    {
+        auto e = library(two);
+        bool high = false;
+        BENCHMARK(std::string{"eq: the library, a Bass ramp every block, "} + (two ? "2-pole" : "1-pole") +
+                  ", stereo, x512")
+        {
+            high = !high;
+            e.setBass(high ? 12.0f : 6.0f);
+            fill(buffer, input);
+            e.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto e = library(false);
+        e.setEnabledImmediately(false);
+        BENCHMARK("eq: the library, off, stereo, x512")
+        {
+            fill(buffer, input);
+            e.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
     }
     for (const auto sw : {eq::Switching::skip, eq::Switching::crossfade})
     {

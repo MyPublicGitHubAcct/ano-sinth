@@ -197,8 +197,8 @@ std::vector<eq::Settings> settingsSpread()
     all.push_back({.normalization = eq::Normalization::each, .switching = eq::Switching::skip});
     all.push_back({.normalization = eq::Normalization::larger, .modeChange = eq::ModeChange::hard});
     all.push_back({.normalization = eq::Normalization::loudness, .rampSeconds = 0.0f, .flushStates = false});
-    all.push_back({.normalizationInterval = 32});
-    all.push_back({.normalization = eq::Normalization::loudness, .normalizationInterval = 32});
+    all.push_back({.normalizationInterval = 1});
+    all.push_back({.normalization = eq::Normalization::loudness, .normalizationInterval = 1});
     return all;
 }
 
@@ -621,7 +621,7 @@ TEST_CASE("EQ candidates: the normalization's grid settles on the per-sample val
     const auto input = stereoNoise(8192, 0.5f, 5);
     for (const auto law : {eq::Normalization::peak, eq::Normalization::loudness})
     {
-        auto perSample = prepared({.normalization = law}, {.bass = 3.0f, .treble = 4.0f});
+        auto perSample = prepared({.normalization = law, .normalizationInterval = 1}, {.bass = 3.0f, .treble = 4.0f});
         auto grid = prepared({.normalization = law, .normalizationInterval = 32}, {.bass = 3.0f, .treble = 4.0f});
         const auto a = render(perSample, input, 512, 0, 1000);
         const auto b = render(grid, input, 512, 0, 1000);

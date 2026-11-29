@@ -9,7 +9,7 @@ This page covers:
 - what is known about Sylenth1's EQ;
 - what stage 1 prototyped and measured, and what it recommends.
 
-**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)).
+**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)). **Stage 2 built it** ([As built](#as-built)): `anoesis::dsp::effects::Equalizer`, its shelves behind the `EqShelf` interface.
 
 ## Theory
 
@@ -466,11 +466,83 @@ Chosen by the project owner on 2026-11-29: every recommendation and the hand-off
 - **The library:** `effects/eq.hpp` in `anoesis::dsp::effects`, the shelves behind one interface.
 - **The hand-offs** to task 8, M1.8, M1.9, M1.10, M1.11 and R1, as listed above.
 
+## As built
+
+Stage 2 (2026-11-29) built the decision in `libs/dsp`, bit for bit the prototype's decided settings (`Settings{}` in [eq_candidates.hpp](../../tests/dsp/effects/eq_candidates.hpp)).
+
+### The structure
+
+[eq.hpp](../../libs/dsp/include/anoesis/dsp/effects/eq.hpp) has three parts:
+- **The laws** as functions and constants: `eqBoostDbFor()` (0–15 dB), `eqBassHzFor()` and `eqTrebleHzFor()` (13.75 and 440 Hz × 64^v), `eqGainFor()` (exactly 1 at 0 dB), the ranges, and `eqPeakGrid()`, the normalization's 64 frequencies held as `EqGridPoint`s (tan(ω/2), 1 − cos ω, sin ω), computed in double at `prepare()`.
+- **The shelf interface**, the `EqShelf` concept. A shelf type gives:
+  - `design(side, gain, hz, rate)`: its coefficients for a band, the knob's frequency its corner;
+  - `process(state, coefficients, x)`: one sample;
+  - `power(coefficients, point)`: its |H|² at a grid point, in real arithmetic;
+  - `flush(state)` and `isSilent(state)`.
+
+  `MatchedShelf` (a first-order direct form matched at DC, Nyquist and the midpoint) and `SvfShelf` (a TPT state-variable shelf, Butterworth poles) meet it, and `eqPeakNormalization<Shelf>()` turns two bands into the normalization gain. A Phase 2 mode (a matched second-order shelf, a cut) is a type.
+- **`BasicEqualizer<OnePole, TwoPole>`**, a `BlockProcessor`, with `using Equalizer = BasicEqualizer<MatchedShelf, SvfShelf>`. Its controls:
+  - `setBass()`, `setBassFrequency()`, `setTreble()`, `setTrebleFrequency()`, each clamped to its range, each with an `…Immediately()` form for preset loads;
+  - `setTwoPole()` (a 10 ms crossfade) and `setTwoPoleImmediately()`;
+  - `setEnabled()` (a 10 ms crossfade) and `setEnabledImmediately()`;
+  - `latencySamples()` (0) and `isAtRest()`.
+
+[eq.cpp](../../libs/dsp/src/eq.cpp) holds the designs and the implementation, with `BasicEqualizer<MatchedShelf, SvfShelf>` explicitly instantiated (an `extern template` in the header). Per host sample, it:
+1. takes the knobs' 10 ms ramps (Bass and Treble in dB, the frequencies in octaves), the mode's crossfade and the switch's gate;
+2. for each mode that is running, redesigns its two bands if a knob moved, and steps its normalization on the 32-sample grid (aimed at each grid point where a knob moved since the last, reached linearly by the next; a mode coming in takes its normalization at once);
+3. runs each running mode's bass then treble band on each channel, scales by its normalization, and crossfades the two modes while both run;
+4. crossfades with the input while the switch fades.
+
+Once a block it flushes every state below FLT_MIN.
+
+### What differs from the prototype, and why
+
+- **Only the decided path.** The library has no settings: the matched map, the SVF shelf, the corner, the peak law on its grid, the crossfades, the flush. The prototype's other candidates stay in `tests/` as the evidence and as the deliberate breaks. Its default normalization interval was moved to the decided 32 first, with its report unchanged (no table depended on the default).
+- **The shelves are types.** The prototype switched on its settings per sample; the library chooses at compile time, which is most of why it is cheaper (below).
+- **At rest when off.** Switched off and faded out, `isAtRest()` is true at once (silence in gives silence out), where the prototype looked at its stale states. That doesn't touch the output.
+
+Every expression of the prototype's decided path is kept as written, operation for operation, so the output is the same to the bit, in debug and in relwithdebinfo, at 44.1, 48 and 96 kHz.
+
+### Tests (stage 2)
+
+[eq_test.cpp](../../tests/dsp/effects/eq_test.cpp) (11 cases):
+- **The laws are the prototype's to the bit**, over 101 host values each, and both shelves meet `EqShelf`.
+- **The designs and the grid are the prototype's to the bit**: every coefficient of both shelves for both sides at 4 gains, 6 frequencies and 4 rates, every grid point, and every |H|² at every grid point.
+- **Bit for bit the prototype's decided settings at host blocks 1, 37 and 4096**, at three rates and three knob sets (the defaults, flat, every knob at its top in 2-pole mode). A script of 23 events runs through each: every knob moving, several past their ranges, the mode changed four times (twice with a knob moving inside its fade), and the switch off and on again with a knob moved while off.
+- **16 deliberate breaks, every one told apart:**
+  - the 2-pole band added and the cascade; the midpoint and the outer end;
+  - bilinear, unwarped and exponential 1-pole maps;
+  - no normalization, "each", "larger", loudness, the normalization every host sample;
+  - skipped ramps, a hard mode change, a skip switch, no flush (seen in a second of silence after the input, where an unflushed state turns subnormal).
+- **A knob moved during the switch-off's fade** gives the same bits at every block (the chorus's finding).
+- **Off** is the input to the bit and at rest. **0 dB is the input to the bit** in either mode, at the frequency knobs' extremes.
+- **Silence** from the start is exact silence at rest. After a tone at the lowest BassFreq the EQ is at rest within 2 s, in either mode, and its output exact zero.
+- **The clamps:** every knob past its range renders as its end, in either mode. The latency is 0.
+- **A mono input stays mono** through the script.
+- **No allocation**, through knob moves, the mode change and the switch both ways.
+- **The lifecycle contract**, in either mode.
+
+### CPU (stage 2)
+
+The library beside the prototype's decided setting in the same runs, the median of three ([baselines.md](../performance/baselines.md)); the input and knobs as [CPU](#cpu) above.
+
+| Benchmark | the library, µs | the prototype, µs | % of a core (library) |
+|---|---:|---:|---:|
+| 1-pole | 7.9 | 8.7 | 0.07 |
+| 2-pole | 8.1 | 10.9 | 0.08 |
+| a Bass ramp every block, 1-pole | 23.3 | 28.1 | 0.22 |
+| a Bass ramp every block, 2-pole | 19.2 | 25.9 | 0.18 |
+| off | 0.1 | 0.1 | 0.00 |
+
+- **9–26% cheaper than the prototype**, its per-sample branches on the settings gone; most visibly in 2-pole mode.
+- **0.07–0.08% of a core at rest**, the cheapest effect; a moving knob 0.18–0.22%, its coefficients' tan, exp and sqrt per host sample (Phase 3's).
+
 ## Tests
 
 - [tests/dsp/effects/eq_candidates_test.cpp](../../tests/dsp/effects/eq_candidates_test.cpp): the laws, the matched section, 0 dB to the bit, the closed form, the shapes and meanings, the normalizations and their grid, stability, silence and mono, the switch and the mode change, block-size independence, allocation and lifecycle (14 cases).
 - [tests/dsp/effects/eq_report.cpp](../../tests/dsp/effects/eq_report.cpp): every table above (`[eq-report]`, hidden).
-- [tests/dsp/benchmarks/eq_benchmark.cpp](../../tests/dsp/benchmarks/eq_benchmark.cpp): the CPU table (`tools/bench.sh "[eq]"`).
+- [tests/dsp/effects/eq_test.cpp](../../tests/dsp/effects/eq_test.cpp): the library, bit for bit the prototype's decided settings, the deliberate breaks, off, silence, 0 dB, the clamps, mono, allocation and lifecycle (11 cases).
+- [tests/dsp/benchmarks/eq_benchmark.cpp](../../tests/dsp/benchmarks/eq_benchmark.cpp): the CPU tables (`tools/bench.sh "[eq]"`).
 
 ## References
 

@@ -41,6 +41,7 @@ add_executable(anoesis_dsp_tests
     effects/distortion_candidates_test.cpp
     effects/eq_candidates_test.cpp
     effects/eq_report.cpp
+    effects/eq_test.cpp
     effects/distortion_report.cpp
     effects/distortion_test.cpp
     effects/phaser_candidates_test.cpp
