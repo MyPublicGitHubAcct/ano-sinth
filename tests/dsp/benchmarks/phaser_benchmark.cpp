@@ -11,9 +11,13 @@
 // 1x; a CenterFreq ramp in progress; and switched off (skip, and a finished
 // crossfade). The Oversampler's 2x round trip alone is the floor. Tagged
 // [!benchmark][phaser]: run with tools/bench.sh "[phaser]" in relwithdebinfo.
+// Stage 2 adds the library's Phaser (the same knobs; a Spread ramp; off)
+// beside them.
 // Results: docs/dsp/phaser.md, docs/performance/baselines.md
 
 #include "../effects/phaser_candidates.hpp"
+
+#include <anoesis/dsp/effects/phaser.hpp>
 
 #include <anoesis/dsp/resampling/oversampler.hpp>
 
@@ -75,6 +79,20 @@ ph::Phaser prepared(const ph::Settings& s)
     return p;
 }
 
+anoesis::dsp::effects::Phaser library()
+{
+    anoesis::dsp::effects::Phaser p;
+    p.setCenterImmediately(5.0f);
+    p.setSpreadImmediately(3.0f);
+    p.setOffsetImmediately(4.0f);
+    p.setFeedbackImmediately(0.5f);
+    p.setDryWetImmediately(0.5f);
+    p.setLfoGain(6.0f);
+    p.setLfoRateHz(2.0f);
+    p.prepare({.sampleRate = rate, .maxBlockSize = blockSize, .numChannels = 2});
+    return p;
+}
+
 } // namespace
 
 TEST_CASE("Phaser candidates: CPU", "[!benchmark][phaser]")
@@ -123,6 +141,49 @@ TEST_CASE("Phaser candidates: CPU", "[!benchmark][phaser]")
         {
             high = !high;
             p.setCenter(high ? 8.0f : 2.0f);
+            fill(buffer, input);
+            p.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto p = prepared({});
+        bool high = false;
+        BENCHMARK("phaser: a Spread ramp every block, stereo, x512")
+        {
+            high = !high;
+            p.setSpread(high ? 8.0f : 2.0f);
+            fill(buffer, input);
+            p.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto p = library();
+        BENCHMARK("phaser: the library, stereo, x512")
+        {
+            fill(buffer, input);
+            p.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto p = library();
+        bool high = false;
+        BENCHMARK("phaser: the library, a Spread ramp every block, stereo, x512")
+        {
+            high = !high;
+            p.setSpread(high ? 8.0f : 2.0f);
+            fill(buffer, input);
+            p.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto p = library();
+        p.setEnabledImmediately(false);
+        BENCHMARK("phaser: the library, off, stereo, x512")
+        {
             fill(buffer, input);
             p.process(buffer.block());
             return buffer.channel(1)[blockSize - 1];

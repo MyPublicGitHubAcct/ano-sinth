@@ -422,7 +422,6 @@ public:
             running = true;
         }
 
-        lfo.process(std::span{lfoValues}.first(n));
         for (std::size_t i = 0; i < n; ++i)
         {
             auto& f = frames[i];
@@ -434,33 +433,51 @@ public:
             f.wet = dryWet.next();
             f.gate = settings.switching == Switching::crossfade ? fade.next() : 1.0f;
         }
-        for (std::size_t c = 0; c < numChannels; ++c)
+        // A fade-out that ends in this block stops the effect at its last
+        // sample with a gain above 0, so the LFO's phase (which survives the
+        // switch) doesn't depend on the host's blocks. From there on the
+        // output is the input, as the crossfade's would be.
+        const bool fadedOut = settings.switching == Switching::crossfade && !isOn && !fade.isSmoothing();
+        std::size_t active = n;
+        if (fadedOut)
         {
-            std::ranges::copy(block.channel(c).first(n),
-                              dry.begin() + static_cast<std::ptrdiff_t>(c * hostSpec.maxBlockSize));
+            active = 0;
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                active = frames[i].gate > 0.0f ? i + 1 : active;
+            }
         }
-
-        const auto view = block.subBlock(0, n);
-        const auto inner = oversampler.upsample(view);
-        processInner(inner, n, numChannels);
-        oversampler.downsample(view);
-
-        if (settings.switching == Switching::crossfade)
+        if (active > 0)
         {
+            lfo.process(std::span{lfoValues}.first(active));
             for (std::size_t c = 0; c < numChannels; ++c)
             {
-                const auto out = view.channel(c);
-                const float* d = dry.data() + (c * hostSpec.maxBlockSize);
-                for (std::size_t i = 0; i < n; ++i)
+                std::ranges::copy(block.channel(c).first(active),
+                                  dry.begin() + static_cast<std::ptrdiff_t>(c * hostSpec.maxBlockSize));
+            }
+
+            const auto view = block.subBlock(0, active);
+            const auto inner = oversampler.upsample(view);
+            processInner(inner, active, numChannels);
+            oversampler.downsample(view);
+
+            if (settings.switching == Switching::crossfade)
+            {
+                for (std::size_t c = 0; c < numChannels; ++c)
                 {
-                    const float g = frames[i].gate;
-                    out[i] = ((1.0f - g) * d[i]) + (g * out[i]);
+                    const auto out = view.channel(c);
+                    const float* d = dry.data() + (c * hostSpec.maxBlockSize);
+                    for (std::size_t i = 0; i < active; ++i)
+                    {
+                        const float g = frames[i].gate;
+                        out[i] = ((1.0f - g) * d[i]) + (g * out[i]);
+                    }
                 }
             }
-            if (!isOn && !fade.isSmoothing())
-            {
-                running = false; // faded out: stops, and starts fresh when switched on
-            }
+        }
+        if (fadedOut)
+        {
+            running = false; // faded out: stops, and starts fresh when switched on
         }
     }
 

@@ -6,6 +6,25 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-28: M1.7 the phaser, as built
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[phaser]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([phaser.md](../dsp/phaser.md#cpu-stage-2)): the library's `effects::Phaser` beside the stage-1 prototype's decided setting in the same runs, a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, CenterFreq 5, Spread 3, LR Offset 4, Feedback 50%, Dry/Wet 50%, the LFO at Gain 6 and 2 Hz. ns per block, both channels.
+
+| Benchmark | the library | the prototype |
+|---|---:|---:|
+| the `Oversampler`'s 2× round trip alone | — | 17,016 |
+| the decided phaser | 72,265 | 82,920 |
+| a Spread ramp every block | 76,769 | 83,598 |
+| off | 77 | 55 |
+
+### Observations
+
+- **The library is 13% cheaper than the prototype** (8% while Spread moves): Spread's ratios computed once for both channels, and only when Spread moves.
+- **0.68% of a core, stereo**; off costs nothing measurable.
+
+---
+
 ## 2026-11-28: M1.7 the phaser, stage 1
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[phaser]"`, 100 samples per benchmark, three runs; the table gives each row's median.

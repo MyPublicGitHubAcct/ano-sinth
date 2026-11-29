@@ -8,7 +8,7 @@ This page covers:
 - what is known about Sylenth1's phaser;
 - what stage 1 prototyped and measured, and what it recommends.
 
-**Stage 1 is done (2026-11-28), and the project owner chose every recommendation the same day** ([The decision](#the-decision)). One of them changes a decided question: S2, the tempo-sync decision that left the phaser's LFO unsynced. Two sources say its rate follows the host's tempo, so it is now a note value, always synced ([recommendation 13](#recommendations)).
+**Stage 1 is done (2026-11-28), and the project owner chose every recommendation the same day** ([The decision](#the-decision)). One of them changes a decided question: S2, the tempo-sync decision that left the phaser's LFO unsynced. Two sources say its rate follows the host's tempo, so it is now a note value, always synced ([recommendation 13](#recommendations)). **Stage 2 built it** ([As built](#as-built)): `anoesis::dsp::effects::Phaser`.
 
 ## Theory
 
@@ -432,11 +432,79 @@ Chosen by the project owner on 2026-11-28: every recommendation and the hand-off
 - **The library:** `effects/phaser.hpp` in `anoesis::dsp::effects`.
 - **The hand-offs** to S1, task 8, M1.8, M1.9, M1.10, M1.11 and R1, as listed above.
 
+## As built
+
+Stage 2 (2026-11-28) built the decision in `libs/dsp`, bit for bit the prototype's decided settings (`Settings{}` in [phaser_candidates.hpp](../../tests/dsp/effects/phaser_candidates.hpp)).
+
+### The structure
+
+[phaser.hpp](../../libs/dsp/include/anoesis/dsp/effects/phaser.hpp) has three parts:
+- **The laws** as `constexpr` functions and constants: `phaserCenterLog2()`, `phaserStageOctaves()` and `phaserChannelOctaves()`, and the placeholders `phaserCenterOctavesPerUnit`, `phaserSpreadOctavesPerUnit`, `phaserOffsetOctavesPerUnit`, `phaserLfoUnitsAtFullGain`, `phaserMaxFeedback` and `phaserLoopHighpassHz`. A measurement of PH2–PH4, PH7, PH8 or PH10 changes a constant here.
+- **The stage interface**, the `PhaserStage` concept. A stage has:
+  - its `Coefficients`, set from the integrator's g;
+  - its linear form, `gain(c)` and `offset(c)`, so that y = gain·u + offset for its present state;
+  - `process(c, u)`, `flush()` and `atRest()`.
+
+  `FirstOrderAllpass` is the decided stage, the TPT one-pole as 2·LP − x.
+- **`BasicPhaser<Stage>`**, a `BlockProcessor`, with `using Phaser = BasicPhaser<FirstOrderAllpass>`. Its controls:
+  - the eight knobs (`setCenter()`, `setSpread()`, `setOffset()`, `setWidth()`, `setFeedback()`, `setDryWet()`, each clamped, each with an `…Immediately()` form for preset loads);
+  - `setLfoGain()`;
+  - the LFO's rate, as `setLfoPhaseIncrement()` (synced: `notePhaseIncrement()` once a block) or `setLfoRateHz()` (no tempo: the Rack module);
+  - `setEnabled()` (a 10 ms crossfade) and `setEnabledImmediately()`;
+  - `latencySamples()` (3.18 at 2×) and `isAtRest()`.
+
+[phaser.cpp](../../libs/dsp/src/phaser.cpp) holds the implementation, with `BasicPhaser<FirstOrderAllpass>` explicitly instantiated (an `extern template` in the header). Per host sample, it:
+1. computes Spread's six ratios, once for both channels and only when Spread has moved;
+2. computes each channel's centre gain, tan(πf_c/fs) with the centre limited to 5 Hz–0.45·fs, and the stages' coefficients from it;
+3. per oversampled sample, composes the chain's linear form, closes it through the highpass's, solves u = (x + k·b)/(1 − k·a) when k > 0, and advances the stages and the highpass;
+4. widens the wet and mixes it.
+
+**A Phase 2 stage** is a type meeting `PhaserStage` and one more instantiation line. The delay-free solve needs nothing else.
+
+### What differs from the prototype, and why
+
+- **Spread's ratios are cached.** The prototype computed six `fastExp2` per channel per host sample. The library computes them once for both channels, and only while Spread moves. The values are the same to the bit, so the prototype didn't need to change, unlike the distortion's clock.
+- **The switch stops at its fade's last sample.** The library's bit-for-bit test found this in both. The prototype stopped at the end of the block in which its fade-out ended, and its internal LFO ran on until then. The LFO's phase survives the switch, so after switching on again the sweep depended on the host's block (the first difference 2 samples after the switch at 3900). Both now stop at the last sample with a gain above 0, and advance the LFO only that far. From there on the output is the input, exactly what the crossfade gave. The prototype was fixed first, and its report was unchanged. The distortion has no state that survives a switch, so it is unaffected.
+- **No settings, and no compensation multiply** (none is ×1, exact): the library has only the decided path. The prototype's other candidates stay in `tests/` as the evidence and as the deliberate breaks.
+- **The LFO's phase runs from `reset()`**, and pauses while the phaser is off (the effect "stops processing"). Switched on again, the sweep continues from where it stopped. The engine can resynchronise it later if PH7 finds it free-running through the off time.
+
+### Tests (stage 2)
+
+[phaser_test.cpp](../../tests/dsp/effects/phaser_test.cpp) (11 cases):
+- **The laws are the prototype's to the bit**, over 1,601 values.
+- **`FirstOrderAllpass` meets `PhaserStage`**, and its linear form predicts its output (1,000 random states and coefficients). Its flush clears a subnormal state.
+- **Bit for bit the prototype's decided settings at host blocks 1, 37 and 4096**, at three knob sets (the defaults, the bottom, every knob near its top). A script of 18 events runs through each: every knob moving, several past their ranges, the LFO's gain and rate, and the switch off and on again.
+- **A synced rate** (a dotted 1/8 at 128 BPM through `notePhaseIncrement()`) is the prototype's to the bit at each block.
+- **18 deliberate breaks, every one told apart:**
+  - second-order stages; a per-stage prewarp; no prewarp; every 2× sample; the 32-sample grid;
+  - a unit-delay loop; peak compensation; power compensation; no loop highpass; a 100 Hz loop highpass; k 0.98;
+  - the depth law; Width on the output; LR Offset all on the right; a triangle LFO; 1×; skipped ramps; a skip switch.
+- **Off** is the input to the bit and at rest. **Silence** from the start is exact silence at rest. After a tone at Feedback 50%, the phaser is at rest within 2 s, and its output exact zero.
+- **The clamps:** every knob past its range renders as its end. The latency is 3.18 samples.
+- **A mono input stays mono** at LR Offset 0, and at any offset at Width 0.
+- **No allocation**, through knob moves, a synced rate and the switch both ways.
+- **The lifecycle contract.**
+
+All pass in debug and relwithdebinfo.
+
+### CPU (stage 2)
+
+The same benchmark (a stereo 512-sample block at 48 kHz, a 110 Hz saw, the knobs of the CPU table above), the median of three runs, with the prototype's rows from the same runs:
+
+| Case | the library, µs | the prototype, µs | change |
+|---|---:|---:|---:|
+| the decided phaser | 72.3 | 82.9 | −13% |
+| a Spread ramp every block | 76.8 | 83.6 | −8% |
+| off | 0.08 | 0.06 | — |
+
+The gain is the cached ratios: six `fastExp2` a host sample fewer per channel while Spread is still, and six fewer per sample for both channels while it moves. The round trip is 17.0 µs of the 72.3, and the rest is the filtering and the coefficients. That is 0.68% of a core, stereo. Phase 3's options are the 32-sample grid (−24% in stage 1) and SIMD across the two channels.
+
 ## Tests
 
+- [tests/dsp/effects/phaser_test.cpp](../../tests/dsp/effects/phaser_test.cpp): the library's `Phaser`, bit for bit the prototype's decided settings, and the deliberate breaks (11 cases; [As built](#tests-stage-2)).
 - [tests/dsp/effects/phaser_candidates_test.cpp](../../tests/dsp/effects/phaser_candidates_test.cpp): the candidates' laws, the allpass, the ends, the middle notch, the loop, stability, silence, mono and width, the switch, block-size independence, allocation and lifecycle (9 cases).
 - [tests/dsp/effects/phaser_report.cpp](../../tests/dsp/effects/phaser_report.cpp): every table above (`[phaser-report]`, hidden).
-- [tests/dsp/benchmarks/phaser_benchmark.cpp](../../tests/dsp/benchmarks/phaser_benchmark.cpp): the CPU table (`tools/bench.sh "[phaser]"`).
+- [tests/dsp/benchmarks/phaser_benchmark.cpp](../../tests/dsp/benchmarks/phaser_benchmark.cpp): both CPU tables (`tools/bench.sh "[phaser]"`).
 
 ## References
 

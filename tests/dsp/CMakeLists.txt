@@ -37,6 +37,7 @@ add_executable(anoesis_dsp_tests
     effects/distortion_test.cpp
     effects/phaser_candidates_test.cpp
     effects/phaser_report.cpp
+    effects/phaser_test.cpp
     control/adsr_test.cpp
     control/envelope_report.cpp
     control/lfo_report.cpp
