@@ -11,7 +11,7 @@ This page covers:
 - what is known about Sylenth1's reverb;
 - what stage 1 prototyped and measured, and what it recommends.
 
-**Stage 1 is done (2026-11-29).** The recommendations await the project owner's decision.
+**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)).
 
 ## Theory
 
@@ -413,7 +413,7 @@ A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, Size 5, Damp 3,
 
 ## Recommendations
 
-*Stage 1's recommendations. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default.*
+*Stage 1's recommendations, as written. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default. Chosen by the project owner on 2026-11-29, every one ([The decision](#the-decision)).*
 
 | # | Question | Recommendation | Why | Alternatives | Settled by |
 |---|---|---|---|---|---|
@@ -461,6 +461,24 @@ A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, Size 5, Damp 3,
 - **M1.11 (the panel):** the checkbox and five knobs, the readouts in units of 0–10, ms and %.
 - **R1 (the Rack module):** a stereo in and out, CV on Size, Damp and Dry/Wet, PreDelay in ms (a CV in 1 V per 20 ms), and a freeze gate (Phase 2's).
 - **Phase 2:** freeze (the loop gain at 1, the input closed), a plate and a modulated hall as other tank types, size that changes the lengths (with a crossfade, not a glide), early reflections, a shimmer (a pitch shifter in the loop), and the filters in the loop as a choice.
+
+## The decision
+
+Chosen by the project owner on 2026-11-29: every recommendation and the hand-offs (Decisions log). The four choices put to the owner went to the recommendations: the FDN over the parallel combs and the plate, the level half-way, Dry/Wet equal power, and the flush below 2^−30.
+
+- **The topology:** an 8-line FDN, a normalised Hadamard matrix, 4 allpasses per channel (0.7, 0.7, 0.6, 0.6), prime lengths of 1307–2963 samples at 44.1 kHz held in seconds, orthogonal output patterns; the tank behind one interface.
+- **Size:** T60 = 0.6 s·(10.7/0.6)^(Size/10) (placeholders), each line's gain from its own length. The lengths never change with Size.
+- **Damp:** in the loop, the treble's decay 16^(Damp/10) times faster above a 2 kHz crossover (placeholders), through a first-order shelf in each line exact at DC and Nyquist; Damp 0 the gain alone.
+- **Modulation:** each line ±12 samples at 44.1 kHz (±0.27 ms) by two sines of 0.9 and 1.3 Hz in quadrature, read through cubic Hermite.
+- **The input:** stereo, the left into the even lines and the right into the odd.
+- **The level:** half-way in dB between the steady power held and the onset held, the wet's power the input's at Size 0.
+- **PreDelay:** 0–200 ms in whole samples, a change a 10 ms crossfade of taps; never synced.
+- **The loops' update:** a 32-sample grid counted from reset.
+- **Dry/Wet** equal power, sin((1 − w)·π/2) and sin(w·π/2); **Width** mid/side on the wet; **Size, Damp, Width and Dry/Wet** 10 ms linear ramps.
+- **The switch:** a 10 ms crossfade that fades the input too; the tail cut; switched on, empty.
+- **Denormals:** every write and state flushed below 2^−30; at rest when every line is silent and every state 0.
+- **No oversampling, no latency, no modulation.** `DelayLine` gains a whole-sample `tap()` and a flush threshold.
+- **The hand-offs** to tasks 6 and 8, M1.8, M1.9, M1.10, M1.11 and R1 as listed under [What this pushes on](#what-this-pushes-on).
 
 ## References
 
