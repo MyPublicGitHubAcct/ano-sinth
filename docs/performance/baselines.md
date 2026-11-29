@@ -6,6 +6,36 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-28: M1.7 the phaser, stage 1
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[phaser]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([phaser.md](../dsp/phaser.md#cpu)): the stage-1 candidates (`tests/dsp/effects/phaser_candidates.hpp`) on a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, CenterFreq 5, Spread 3, LR Offset 4, Feedback 50%, Dry/Wet 50%, the LFO at Gain 6 and 2 Hz. ns per block, both channels.
+
+| Benchmark | ns |
+|---|---:|
+| the `Oversampler`'s 2× round trip alone | 17,000 |
+| the defaults (2×, first-order, prewarped at the centre, every host sample, delay-free, 30 Hz loop highpass) | 83,200 |
+| no loop highpass | 76,500 |
+| unit-delay loop | 81,400 |
+| the 32-sample grid | 62,800 |
+| every 2× sample | 113,600 |
+| prewarped at each stage | 100,700 |
+| prewarped at each stage, the 32-sample grid | 63,000 |
+| no prewarp | 101,500 |
+| no prewarp, every 2× sample | 149,200 |
+| second-order stages | 109,500 |
+| 1× | 41,800 |
+| a CenterFreq ramp every block | 82,000 |
+| off (skip) | 100 |
+| off (crossfade finished) | 100 |
+
+### Observations
+
+- **The coefficients are about a quarter of the cost** (the grid saves 20 µs): per host sample and channel, a tan, six `fastExp2` and six divisions in the prototype's scalar code. The round trip is 20%.
+- **0.78% of a core, stereo, at 2×**: more than the distortion at 4× (0.46%), though linear. Switched off it costs nothing measurable.
+
+---
+
 ## 2026-11-28: M1.7 the distortion, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[distortion]"`, 100 samples per benchmark, three runs; the table gives each row's median.
