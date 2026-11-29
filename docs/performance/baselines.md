@@ -6,6 +6,35 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-29: M1.7 the reverb, stage 1
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[reverb]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([reverb.md](../dsp/reverb.md#11-cpu)): the stage-1 candidates (`tests/dsp/effects/reverb_candidates.hpp`) on a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, Size 5, Damp 3, PreDelay 20 ms, Dry/Wet 30%; the ramp rows move Size every block (a 10 ms ramp through 480 of its 512 samples). ns per block, both channels.
+
+| Benchmark | ns |
+|---|---:|
+| the defaults (the FDN, modulated, stereo input, the decay-time and shelf laws, the loops on the 32-sample grid) | 53,300 |
+| the FDN, unmodulated | 37,800 |
+| the FDN, mono input | 50,700 |
+| parallel combs | 37,800 |
+| the plate, modulated | 39,000 |
+| the plate, unmodulated | 26,800 |
+| the FDN, the one-pole ratio law | 55,400 |
+| the FDN, the coefficient law | 56,100 |
+| the FDN, a 100 ms PreDelay ramp | 53,900 |
+| a Size ramp, the FDN, the loops on the grid / every host sample | 56,500 / 124,300 |
+| a Size ramp, parallel combs, on the grid / every host sample | 38,200 / 167,100 |
+| a Size ramp, the plate, on the grid / every host sample | 40,100 / 63,600 |
+| off (skip) | 60 |
+| off (crossfade finished) | 60 |
+
+### Observations
+
+- **0.50% of a core for the modulated FDN**, 0.25–0.37% for the others. The modulation is 15.5 µs of the FDN's 53.3: eight Hermite reads and two `fastSinCos` per sample.
+- **A moving Size costs more than the reverb** when each loop's gain and shelf are recomputed every host sample (a few pows and a tan per loop): 1.6–4.4 times the block. On the 32-sample grid it adds 0.4–3.2 µs. Switched off it costs nothing measurable.
+
+---
+
 ## 2026-11-29: M1.7 the EQ, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[eq]"`, 100 samples per benchmark, three runs; the table gives each row's median.

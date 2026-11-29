@@ -11,6 +11,7 @@ add_executable(anoesis_dsp_tests
     benchmarks/eq_benchmark.cpp
     benchmarks/distortion_benchmark.cpp
     benchmarks/phaser_benchmark.cpp
+    benchmarks/reverb_benchmark.cpp
     benchmarks/foundations_benchmark.cpp
     benchmarks/drift_benchmark.cpp
     benchmarks/envelope_benchmark.cpp
@@ -47,6 +48,8 @@ add_executable(anoesis_dsp_tests
     effects/phaser_candidates_test.cpp
     effects/phaser_report.cpp
     effects/phaser_test.cpp
+    effects/reverb_candidates_test.cpp
+    effects/reverb_report.cpp
     control/adsr_test.cpp
     control/envelope_report.cpp
     control/lfo_report.cpp
