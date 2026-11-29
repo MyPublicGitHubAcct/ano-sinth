@@ -507,6 +507,8 @@ Stage 2 (2026-11-29) built the decision in `libs/dsp`, test first.
 
 No divergence from the prototype was found: the first run of the bit-for-bit test passed.
 
+**Red first.** The cases were written before the header existed, so the first build failed to compile. That only shows the code was missing, not that the tests can fail, so afterwards they were run against an inert `process()` (a pass-through). 3 of the 12 failed. Three of the passing cases passed only because a pass-through has the property they checked. The breaks test: a pass-through differs from every prototype setting. The clamps test: two pass-throughs are equal. The mono test: a mono input passes through mono. Each was strengthened. The breaks test first requires the library to be the decided prototype on the same input. The clamps test requires the top setting to change the input, and the mono test requires the wet to be there. Then 6 of 12 failed against the stub. The other 6 pin what a pass-through also has: the laws, the tank's interface, the decided defaults, off, Dry/Wet 0, no allocation and the lifecycle.
+
 ### CPU (stage 2)
 
 The library beside the prototype's decided settings in the same runs, the same block as table 11, the median of three runs ([baselines.md](../performance/baselines.md)).

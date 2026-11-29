@@ -236,7 +236,7 @@ Stage 2 built it (2026-11-29), so task 5 is done ([as built](docs/dsp/reverb.md#
 
 **Phase 5 (VCV Rack modules) added to the plan** (2026-11-14). Not started. It starts after Phase 2 (D10, decided 2026-11-14). Its license and distribution are still open (D11).
 
-**How-to guides added to the plan** (2026-11-29). Not started. These are detailed process guides in `docs/how-to/` on how each kind of component is identified, prototyped, tested, and built (Phase 4, How-to guides). The common process and the effects guide come first.
+**How-to guides added to the plan** (2026-11-29). These are detailed process guides in `docs/how-to/` on how each kind of component is identified, prototyped, tested, and built (Phase 4, How-to guides). The index, the common process and the effects guide are written (2026-11-29, from M1.7 tasks 1–5). Writing them led to running the reverb's stage-2 tests against an inert `process()`, which three of them passed only because a pass-through has their property; they were strengthened (reverb.md, As built). The guides for M1.1–M1.6 come next, before M1.13.
 
 ---
 
@@ -1030,10 +1030,10 @@ Added 2026-11-29 by the project owner. The write-ups in `docs/dsp/` record *what
 - **A checklist** to work through, and links to the technique write-ups the guide draws on.
 
 **Tasks:**
-- [ ] `docs/how-to/README.md`: the index, what a guide covers, and how the guides relate to `docs/dsp/`. Add a "How-to guides" section to [docs/README.md](docs/README.md).
-- [ ] **The common process** (`docs/how-to/component-process.md`): the five steps above as they apply to every component, the stage 1 → decision → stage 2 rhythm, and the measurement and test techniques every kind shares. The per-kind guides build on it and don't repeat it.
+- [x] `docs/how-to/README.md`: the index, what a guide covers, and how the guides relate to `docs/dsp/`. Add a "How-to guides" section to [docs/README.md](docs/README.md). *Done 2026-11-29 ([README](docs/how-to/README.md)).*
+- [x] **The common process** (`docs/how-to/component-process.md`): the five steps above as they apply to every component, the stage 1 → decision → stage 2 rhythm, and the measurement and test techniques every kind shares. The per-kind guides build on it and don't repeat it. *Done 2026-11-29 ([component-process.md](docs/how-to/component-process.md)).*
 - [ ] One guide per kind of component, written from the finished milestones (their PLAN.md statuses, docs, tests, and git history hold the evidence). Write the common process and the effects guide first, while M1.7 is under way, and the rest before M1.13's sign-off:
-  - [ ] Effects (M1.7). Tasks 5–8 add to it as they run.
+  - [x] Effects (M1.7). Tasks 5–8 add to it as they run. *Written 2026-11-29 from tasks 1–5 ([effects.md](docs/how-to/effects.md)), the reverb as its worked example; tasks 6–8 add to it.*
   - [ ] Oscillators and waveforms (M1.1), including noise, phase, unison, range, and drift.
   - [ ] Envelopes, LFOs, and tempo sync (M1.2).
   - [ ] Filters (M1.3), including the Filter Control and keytracking.

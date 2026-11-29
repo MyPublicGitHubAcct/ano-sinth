@@ -10,6 +10,13 @@ Each project task and technique gets a write-up here (Part 4 of [PLAN.md](../PLA
 
 Docs change in the same commit as the code they describe.
 
+## How-to guides
+
+The write-ups below record what was built and why. The [how-to guides](how-to/README.md) record how: the process that takes a component from the evidence to a tested class, step by step, with worked examples, the common decisions, what to watch out for and the pitfalls met so far.
+
+- [The common process](how-to/component-process.md): identify, prototype, measure, build, document; the three commits of a task; the techniques and traps every kind shares.
+- [Effects](how-to/effects.md): the master effects (M1.7), with the reverb worked through all five steps.
+
 ## Suggested reading order
 
 ### 1. Working on the project

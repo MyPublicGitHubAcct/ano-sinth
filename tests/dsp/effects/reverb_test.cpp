@@ -346,6 +346,15 @@ TEST_CASE("Reverb: the deliberate breaks are each told apart", "[reverb]")
     add("never flushed", decided, 0.0f);
     REQUIRE(breaks.size() == 19);
     const Knobs k{.size = 0.0f};
+    // A break told apart means something only if the decided settings are
+    // not: on this input the library is the decided prototype, to the bit.
+    // (Without this, a pass-through would tell every break apart.)
+    const proto::Settings decidedFlush{.flushBelow = fx::reverbFlushThreshold};
+    {
+        auto reference = prototype(decidedFlush, k);
+        auto p = library(k);
+        REQUIRE(bitIdentical(render(p, input, 512, script()), render(reference, input, 512, script())));
+    }
     for (const auto& b : breaks)
     {
         auto reference = prototype(b.settings, k);
@@ -403,6 +412,7 @@ TEST_CASE("Reverb: the knobs clamp to their ranges, and there is no latency", "[
     auto over = library({.size = 3.0f, .damp = 9.0f, .predelayMs = 1000.0f, .width = 5.0f, .dryWet = 2.0f});
     auto top = library({.size = 1.0f, .damp = 1.0f, .predelayMs = 200.0f, .width = 1.0f, .dryWet = 1.0f});
     CHECK(bitIdentical(render(over, input, 512, {}), render(top, input, 512, {})));
+    CHECK_FALSE(bitIdentical(render(top, input, 512, {}), input));
     auto under = library({.size = -1.0f, .damp = -3.0f, .predelayMs = -50.0f, .width = -1.0f, .dryWet = -0.5f});
     auto bottom = library({.size = 0.0f, .damp = 0.0f, .predelayMs = 0.0f, .width = 0.0f, .dryWet = 0.0f});
     CHECK(bitIdentical(render(under, input, 512, {}), render(bottom, input, 512, {})));
@@ -418,6 +428,7 @@ TEST_CASE("Reverb: a mono input stays mono at Width 0", "[reverb]")
     auto p = library({.width = 0.0f, .dryWet = 0.7f});
     const auto out = render(p, mono, 512, {});
     CHECK(std::ranges::equal(out.channel(0), out.channel(1)));
+    CHECK_FALSE(bitIdentical(out, mono)); // the wet is there
 }
 
 TEST_CASE("Reverb: process doesn't allocate", "[reverb]")
