@@ -6,6 +6,39 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-28: M1.7 the distortion, stage 1
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[distortion]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([distortion.md](../dsp/distortion.md#cpu)): the stage-1 candidates (`tests/dsp/effects/distortion_candidates.hpp`) on a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, Amount 5, wet. ns per block, both channels; the percentage column of other entries is per channel, so halve these rows' ns to compare.
+
+| Benchmark | ns |
+|---|---:|
+| the `Oversampler`'s 4× round trip alone | 27,913 |
+| Overdrive (tanh), 4× | 49,176 |
+| Foldback (triangle), 4× | 40,248 |
+| Clip, 4× | 38,534 |
+| Decimate, 4× | 47,695 |
+| Bitcrush, 4× | 40,691 |
+| Overdrive cubic, 4× | 40,969 |
+| Overdrive asymmetric, 4× | 52,386 |
+| Foldback sine, 4× | 49,247 |
+| Overdrive, 2× | 29,990 |
+| Overdrive, 1× | 9,047 |
+| Decimate at the host rate | 8,697 |
+| Bitcrush at the host rate | 5,803 |
+| Overdrive, mixed at the host rate (delayed) | 49,922 |
+| Overdrive, equal-power mix | 48,846 |
+| Overdrive, 4×, an Amount ramp every block | 47,167 |
+| off (skip) | 58 |
+| off (crossfade finished) | 74 |
+
+### Observations
+
+- **The 4× round trip is 57–72% of every type's cost.** The shapes add 11–24 µs a stereo block; the prototype is scalar and computes its laws once per host sample.
+- **The whole effect at 4× is under 0.5% of a core** (stereo), and switched off it costs nothing measurable.
+
+---
+
 ## 2026-11-28: M1.6 into the voices, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[arp-voices]"`, 100 samples per benchmark, three runs; the table gives each row's median.

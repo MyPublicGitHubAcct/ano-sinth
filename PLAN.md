@@ -158,6 +158,18 @@ Recommended:
 
 Stage 2 built it (2026-11-28), so task 5 is done, and with it M1.6 ([as built](docs/dsp/arpeggiator-voices.md#as-built)). [arp_router.hpp](libs/dsp/include/anoesis/dsp/sequencing/arp_router.hpp) (new) holds `sequencing::ArpRouter`: the keys, the pedal and the switch in at samples, the decided rules (join; released, and the keys when pressed; the latch, also while off), and the block in pieces at each switch and wherever its fixed scratch would fill, the arpeggiator's events merged in place with the dry ones. `Arpeggiator` ends any note still sounding at a step that plays and not tied into it, before the ons in key order, with ties possible, and `releaseNotes()` ends its notes at the switch. In the decided settings it is the prototype to the bit, at host blocks 1/37/4096, with no allocation. Two fixes, both pinned: the prototype handled an input listed before a switch at the switch's sample in the wrong piece, and the task-3 and task-4 prototypes take the overrun rule as an option, off for their stage-1 figures. With it on, every one of their comparisons holds to the bit again. 21 of 22 deliberate breaks are caught (three after a test was strengthened), and the 22nd is equivalent. The router costs nothing measurable over the arpeggiator alone (2,267 against 2,319 ns a block at a step every 24 samples). The hand-offs are recorded on M1.8, M1.9, M1.10, M1.11 and R1. 639 tests pass on macOS in debug. **Next:** M1.7 (master effects).
 
+**M1.7 (the master effects): task 1 in progress** (2026-11-28). M1.7 is planned in eight tasks with shared invariants: one per effect in the chain's order, then the chain. Task 1 (the distortion) has stage 1 done ([distortion.md](docs/dsp/distortion.md); inventory §10, [The distortion: what is known](docs/reference/sylenth1-features.md#the-distortion-what-is-known), DS1–DS13). The manual and a third-party preset template give the five types in order, Amount 0–10, Dry/Wet 0–100 and 4× oversampling. The changelog dates Decimate and Bitcrush to v1.1 and a Bitcrush DC fix to v1.20. Nothing gives a curve or a law. Stage 1 prototyped every candidate on the library's `Oversampler` in `tests/dsp/effects/` and measured them. Found:
+- tanh is the cleanest Overdrive at 4×, and only an asymmetric curve makes even harmonics, at the cost of a 1.4 s DC-blocker tail;
+- a drive linear in dB spreads the knob, where a gain-linear one puts 90% of it past 30% THD;
+- mixing Dry/Wet inside the oversampled domain is flat, where an unaligned dry is a comb with a −66 dB notch at 5.5 kHz;
+- whole-sample Decimate holds tie the sound to the host rate;
+- truncating Bitcrush adds half a step of DC (most likely v1.20's bug);
+- skipping at the switch clicks even at Amount 0, and a 10 ms crossfade takes that down by 42 dB;
+- every setting is the same to the bit at host blocks 1/37/4096, with no allocation;
+- the effect costs under 0.5% of a core at 4×.
+
+Recommended: Overdrive tanh, Foldback the triangle fold, Clip hard; a drive in dB with no make-up; Decimate in seconds and Bitcrush mid-tread, both at 4×; the mix inside, linear; 10 ms ramps; a 10 ms crossfade switch; a new `anoesis::dsp::effects`. 648 tests pass on macOS in debug. **Next:** the project owner's decision.
+
 **Phase 5 (VCV Rack modules) added to the plan** (2026-11-14). Not started. It starts after Phase 2 (D10, decided 2026-11-14). Its license and distribution are still open (D11).
 
 ---
@@ -599,19 +611,57 @@ Written: [filter theory](docs/dsp/filter-theory.md), [filters](docs/dsp/filters.
 
 ### M1.7 Master effects (§10)
 Each effect is a standalone, reusable `libs/dsp` processor. Add them to the fixed chain with bypass switches.
+
+**How it runs** (planned 2026-11-28), as M1.4–M1.6 did: each task is **stage 1** (gather the evidence into the inventory, prototype the candidates in `tests/` on the real classes, measure them, and write the doc's recommendations), then **the project owner's decision** (Decisions log), then **stage 2** (build what was decided, test first, bit for bit the stage-1 prototype at host blocks 1/37/4096, with no allocation). The effects don't depend on each other, so each task gathers its own effect's evidence; tasks 1–7 run in the chain's order, and task 8 (the chain) waits for them.
+
+**Invariants every task keeps** (from M1.2–M1.6):
+- **With every effect off, the engine renders exactly as without the effects, to the bit**, at no measurable cost ("If an effect is turned off, it will stop processing and free up CPU time", p. 20).
+- The output doesn't depend on the host's block size. A knob change, a modulation grid point or a switch takes effect at its sample.
+- Each effect is a stereo `BlockProcessor` in `libs/dsp` (`anoesis::dsp::effects`): no allocation after `prepare()`, no RTTI or exceptions, no JUCE, usable on its own by R1's Rack modules. Its types or modes sit behind one interface, so Phase 2 can add more (CLAUDE.md).
+- The knobs are 10 ms ramps at host samples, as every other knob's, and the global destinations take their modulation as M1.5 decided (below).
+- The oversampling the manual gives: the distortion 4×, the phaser and the chorus 2×.
 - *Requirement from M1.5 task 2 (decided 2026-11-22, [modulation.md](docs/dsp/modulation.md#the-decision)): the global destinations (PhsrFreq, DistAmnt) take their modulation on the absolute 32-sample grid, ramped, and read each per-voice source's **global copy**: an envelope gated by the first key down and released by the last, the last note-on's velocity, a free LFO's global instance, the last note's keytrack. Never the newest voice (jumps at note-ons) or a sum over voices (grows with the chord).*
 - *Requirement from M1.5 task 3 (decided 2026-11-22, [modulation-sources.md](docs/dsp/modulation-sources.md#the-decision)): a free LFO's global instance is the same object the voices copy (one per LFO, in the engine). The other global copies (an envelope gated by the first key down and the last key up, the last velocity, the last keytrack) are new engine objects, run only while a global destination reads them, as the voices' sources are.* *Built 2026-11-23 (task 3): the global instances are the engine's `std::array<Lfo, 2>` that `modulation::SourceContext::freeLfos` points to.*
 - *Requirement from M1.5 task 5 (decided and built 2026-11-23, [modulation-hand-offs.md](docs/dsp/modulation-hand-offs.md#the-decision)): **the engine compiles the global routes**: a `modulation::RouteCompiler{Scope::global}` over the same `Patch` the voices read (`compile(slots, Scope::global)`; the voices compile only `Scope::voice`, so they ignore these routes entirely). It sums them on the absolute 32-sample grid from the sources' global copies (above), **crossfades any change of them over 10 ms** as the voices do (`routeCrossfadeSegments()`, started only when `sameRoutes()` says the routes changed), and **clamps each effect knob plus its modulation to the knob's range before its law** (the registry's `knob10` until the effects' knobs give their own ranges; Phaser CenterFreq and Distortion Amount are the targets, `Target::phaserFrequency` and `Target::distortionAmount`, part 0). A global destination with no route costs nothing, and runs no global copy.*
-- [ ] Distortion: Overdrive, Foldback, Clip, Decimate, Bitcrush. Amount, dry/wet. 4× oversampling.
-- [ ] Phaser: 6 stages, center frequency, spread, LR offset, width, internal LFO, feedback, dry/wet. 2× oversampling.
-- [ ] Chorus/Flanger: delay, rate, depth, feedback, dual mode (4 lines in quadrature), width, dry/wet. 2× oversampling.
-- [ ] EQ: bass and treble shelves with frequency controls and **automatic volume normalization**.
-- [ ] Reverb: size, damp, predelay, width, dry/wet.
-- [ ] Delay: L/R times (sync), feedback, ping-pong with spread, width, low and high cut, **smear**, dry/wet.
-- [ ] Compressor: ratio 1:1 to 100:1, threshold 0 to −30 dB, attack, release. Stereo-linked.
-- [ ] Chain: Distortion → Phaser → Chorus → EQ → Reverb → Delay → Compressor. Disabled effects cost nothing.
+- [~] **Task 1: Distortion**: Overdrive, Foldback, Clip, Decimate, Bitcrush. Amount, dry/wet. 4× oversampling. Stage 1 gathers the evidence (inventory §10, DS1, DS2, …) and prototypes each type's curve, Amount's law, the make-up, Decimate's clock, Bitcrush's quantiser, where the crushers and the mix run, the switch and the ramps.
+  - *Status (2026-11-28): stage 1 is done* ([distortion.md](docs/dsp/distortion.md); inventory §10, new [The distortion: what is known](docs/reference/sylenth1-features.md#the-distortion-what-is-known), DS1–DS13). Evidence:
+    - **The manual and the template:** the five types in the menu's order (host values k/4), Amount 0–10 ("A low amount will produce a soft distortion… much like a tube amplifier does"), Dry/Wet 0–100 (the manual's 0–10), full stereo and 4× oversampling, CCs 93 and 94.
+    - **The changelog:** Decimate and Bitcrush were added in v1.1; v1.20 "Fixed DC offset in bitcrush distortion"; v3.023 "Overdrive Distortion bug fixed", after reports of Overdrive alone going loud and CPU-heavy on reloaded projects.
+    - **Nothing** gives a curve, a drive range, a hold or bit law, or a make-up.
 
-**Docs:** one write-up per effect (waveshaping and foldback; allpass phasers; modulated delay lines; shelving EQ; reverb topologies; delay smear via diffusion; compressor detectors and gain computers).
+    Stage 1 prototyped every candidate as a setting of one stereo processor on the library's `Oversampler` in `tests/dsp/effects/` and measured them. Found:
+    - **The curves:** tanh is 2% distorted at Amount 0 on a −6 dBFS sine and the cleanest at 4× (−130 dB of aliasing at Amount 5, against the cubic's −82). Clip and the triangle fold are exactly linear below the threshold. Only an asymmetric curve makes even harmonics (H2 −19 dB), and its DC blocker holds a 1.4 s tail.
+    - **Amount's law:** a drive linear in dB spreads 10–30% THD over Amount 2.3–5; a gain-linear law puts 90% of the knob past 30%.
+    - **Make-up:** none adds at most 6 dB on a full-scale saw; 1/g loses 30 dB at Amount 10.
+    - **Aliasing:** 4× takes tanh from −45 to −130 dB. The curves with corners still alias at 4× (Clip −39 to −57 dB, the triangle fold −18 to −45).
+    - **Dry/Wet:** mixed inside the oversampled domain it is flat to 0.00 dB at 50%. At the host rate an unaligned dry is a comb with a −66 dB notch at 5.5 kHz, and a 4-sample delay still leaves −20 dB at 17.6 kHz. Equal power is +3 dB.
+    - **Decimate:** whole-sample holds tie the sound to the host rate (Amount 10: 172 Hz at 44.1 kHz, 375 Hz at 96 kHz). A hold in seconds jitters, 12–14 dB less at 4× than at the host rate.
+    - **Bitcrush:** truncation adds half a step of DC under every signal (most likely v1.20's bug); mid-rise turns silence into DC; mid-tread has neither. Inside 4×, the in-band noise is 6–13 dB lower.
+    - **Clicks:** a 10 ms ramp takes a knob step's click down by 24–38 dB. Skipping at the switch clicks even at Amount 0 (−4.8 dB), and a 10 ms crossfade takes that to −47 dB.
+    - **Renders:** every setting and type is the same to the bit at host blocks 1/37/4096, with no allocation; silence gives silence (mid-rise aside).
+    - **CPU:** 38.5–52.4 µs a stereo 512-sample block at 4× (under 0.5% of a core), 57–72% of it the round trip; off costs nothing measurable.
+
+    Recommended:
+    - the five types behind a registry, persisted by key;
+    - Overdrive tanh; Foldback the triangle fold; Clip hard at ±1;
+    - Amount's drive linear in dB (0 to +36 dB, a placeholder), with no make-up;
+    - Decimate a hold in seconds and Bitcrush a mid-tread quantiser with continuous bits, both inside the 4× domain;
+    - Dry/Wet mixed inside, linear;
+    - 10 ms ramps for Amount and Dry/Wet;
+    - the switch as a 10 ms crossfade;
+    - both channels the same, Decimate's clock shared;
+    - `effects/waveshapers.hpp` and `effects/distortion.hpp` in a new `anoesis::dsp::effects`.
+
+    *Next:* the project owner's decision.
+- [ ] **Task 2: Phaser**: 6 stages, center frequency, spread, LR offset, width, internal LFO, feedback, dry/wet. 2× oversampling.
+- [ ] **Task 3: Chorus/Flanger**: delay, rate, depth, feedback, dual mode (4 lines in quadrature), width, dry/wet. 2× oversampling.
+- [ ] **Task 4: EQ**: bass and treble shelves with frequency controls and **automatic volume normalization**.
+- [ ] **Task 5: Reverb**: size, damp, predelay, width, dry/wet.
+- [ ] **Task 6: Delay**: L/R times (sync), feedback, ping-pong with spread, width, low and high cut, **smear**, dry/wet.
+- [ ] **Task 7: Compressor**: ratio 1:1 to 100:1, threshold 0 to −30 dB, attack, release. Stereo-linked.
+- [ ] **Task 8: Chain**: Distortion → Phaser → Chorus → EQ → Reverb → Delay → Compressor. Disabled effects cost nothing. *From task 1 (stage 1, 2026-11-28, [distortion.md](docs/dsp/distortion.md#what-this-pushes-on)): each effect's oversampler adds its own latency (4.30 samples for the distortion, 3.18 each for the phaser and the chorus: 10.7 samples, 0.22 ms, if each has its own). Decide whether neighbours share one oversampled domain, and whether the plugin reports the latency (with M1.12).*
+
+**Docs:** one write-up per effect: [distortion.md](docs/dsp/distortion.md) (task 1: waveshaping, foldback, decimation and bitcrushing, mixing around a resampler, switching); allpass phasers; modulated delay lines; shelving EQ; reverb topologies; delay smear via diffusion; compressor detectors and gain computers.
 
 ### M1.8 Engine integration
 - [ ] A `Synth` engine in `libs/dsp` that combines the voices, modulation, arpeggiator, and effects. Takes MIDI events and parameters in; produces audio out. *Requirement from M1.4 task 4 (decided 2026-11-22, [mixer.md](docs/dsp/mixer.md#as-built)): the Mix A/B knobs are global 10 ms `LinearSmoother`s in internal units, passed to the voices through `VoiceKnobs::mix`; after the effects come `MainVolume` (its events splitting the block), then `StereoPeakMeter`, then `OutputGuard` last, whose count tests require to stay 0; nothing clips the output.* *Requirement from M1.4 task 5 (decided and built 2026-11-22, [part-solo-and-skipping.md](docs/dsp/part-solo-and-skipping.md#as-built)): the engine holds one `PartSolo` and passes its `gains()` as `VoiceKnobs::solo`; Solo and Part select arrive as events from the interface (not parameters), split the block at their samples (`setSolo()`, `selectPart()`), and `PartSolo::skip()` follows each rendered piece with the Mix ramps; a restored session sets them with `setImmediately()`. Tests: [solo_library_engine.hpp](tests/dsp/voice/solo_library_engine.hpp) is that assembly.* *From M1.6 task 5 (decided and built 2026-11-28, [arpeggiator-voices.md](docs/dsp/arpeggiator-voices.md#what-this-pushes-on)): **MIDI goes to `sequencing::ArpRouter`**: the keys and CC 64 always, and the arpeggiator's on/off as a `RouterInput::arpSwitch` event at its sample (from the parameter, sample-accurate). Pitch bend, Polyphony and Mono Legato go to the allocator directly, merged by sample. The tempo is reported with each block; there is no transport (S7). Step Velocity's values go to the engine's `ControllerRamp` (task 4). **The router is called in pieces of at most `ArpRouter::pieceSamples` (64) with `pieceEvents` (2048) of room**, and the tests require 0 dropped. **All Notes Off (CC 123)** clears the router's keys and latch and releases the arpeggiator's notes, as switching off does, then the allocator's (a new router input).*
