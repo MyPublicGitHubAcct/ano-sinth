@@ -1,6 +1,6 @@
 # The distortion: five types, Amount, Dry/Wet and 4× oversampling
 
-The first master effect (M1.7 task 1). Sylenth1's distortion has a Type menu (Overdrive, Foldback, Clip, Decimate, Bitcrush), an Amount knob and a Dry/Wet knob. It runs "in full stereo" and "uses 4x oversampling to minimize aliasing artifacts" (manual p. 6). This page explains how each type works and why a distortion needs oversampling. It then records what is known about Sylenth1's distortion, what stage 1 prototyped and measured, and what it recommends. **Stage 1 is done (2026-11-28). The project owner's decision is next**, and after it stage 2 builds the decided processor in `libs/dsp`.
+The first master effect (M1.7 task 1). Sylenth1's distortion has a Type menu (Overdrive, Foldback, Clip, Decimate, Bitcrush), an Amount knob and a Dry/Wet knob. It runs "in full stereo" and "uses 4x oversampling to minimize aliasing artifacts" (manual p. 6). This page explains how each type works and why a distortion needs oversampling. It then records what is known about Sylenth1's distortion, what stage 1 prototyped and measured, and what it recommends. **Stage 1 is done (2026-11-28), and the project owner chose every recommendation the same day** ([The decision](#the-decision)). Stage 2 builds the decided processor in `libs/dsp`.
 
 ## Theory
 
@@ -341,7 +341,7 @@ A stereo 512-sample block at 48 kHz, a 110 Hz saw at full scale, Amount 5, wet, 
 
 ## Recommendations
 
-*Stage 1's recommendations. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default. Awaiting the project owner's decision.*
+*Stage 1's recommendations, as written. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default. Chosen by the project owner on 2026-11-28, every one ([The decision](#the-decision)).*
 
 | # | Question | Recommendation | Why | Alternatives | Settled by |
 |---|---|---|---|---|---|
@@ -385,15 +385,32 @@ A stereo 512-sample block at 48 kHz, a 110 Hz saw at full scale, Amount 5, wet, 
   - its "the effects are at rest" check reads the distortion's `isAtRest()`, the `Oversampler`'s;
   - v3's oversampling options multiply the 4× (F10).
 - **M1.9 (the parameters):**
-  - **Type**, the five in the menu's order, persisted by key; as an automatable choice with a fixed capacity, Phase 2's types appended (as the arpeggiator's Mode), or as preset state (M1.5's menus);
+  - **Type**, the five in the menu's order, persisted by key. **Recommended: an automatable choice with a fixed capacity**, Phase 2's types appended after the five so recorded automation never moves, as the arpeggiator's Mode (a performance control: the manual's "dragging the type display up and down"). The alternative is M1.5's rule for its menus: preset state by key, not automatable;
   - **Amount** 0–10, linear, CC 93;
   - **Dry/Wet** 0–100%, CC 94;
   - **on/off**, automatable, switched at its sample;
   - the defaults come from the init patch (M1.10).
-- **M1.10 (presets):** the four parameters are saved, Type by key; the panel's Copy and Paste carry Type, Amount and Dry/Wet (and the on/off? as for the arpeggiator, AR20).
+- **M1.10 (presets):** the four parameters are saved, Type by key; the panel's Copy and Paste carry Type, Amount and Dry/Wet, not the on/off checkbox, as the arpeggiator's do (AR20 asks).
 - **M1.11 (the panel):** the checkbox on the LCD; the Type display (an arrow, or drag up and down: p. 22); the Amount and Dry/Wet knobs.
 - **R1 (the Rack module):** a stereo audio in and out (±5 V scaled to ±1), Type as a switch, Amount and Dry/Wet with CV inputs (0–10 V to 0–10 and 0–100%), all from `libs/dsp`. Rack calls once per sample, so the module processes the 4× domain one host sample at a time: the per-host-sample hold of the knobs (recommendation 11) already fits that.
 - **Phase 2 and 3:** ADAA for Clip and the triangle fold; a minBLEP sample-and-hold for Decimate; the sine fold as a type of its own.
+
+## The decision
+
+Chosen by the project owner on 2026-11-28: every recommendation and the hand-offs (Decisions log).
+
+- **The types:** the five in the menu's order behind a registry, persisted by key.
+- **The shapes:** Overdrive tanh, Foldback the triangle fold, Clip hard at ±1.
+- **Amount:** a drive linear in dB, 0 to +36 dB (a placeholder for DS5), with no make-up. Amount plus its modulation is clamped to 0–10 before the law.
+- **Decimate:** a hold in seconds, (2^(0.8 A) − 1) / 48 kHz (a placeholder for DS8), its clock shared by both channels.
+- **Bitcrush:** a mid-tread quantiser with continuous bits, 16 − 1.5 A (a placeholder for DS9).
+- **Oversampling:** every type at 4×.
+- **Dry/Wet:** mixed inside the oversampled domain, linear, shown 0–100%.
+- **Ramps:** Amount and Dry/Wet as 10 ms linear ramps at host samples.
+- **The switch:** a 10 ms crossfade; faded out, the effect stops and is reset.
+- **Stereo:** both channels the same settings, processed independently.
+- **The library:** a new `anoesis::dsp::effects`, with `effects/waveshapers.hpp` and `effects/distortion.hpp`.
+- **The hand-offs** to task 8, M1.8, M1.9 (Type an automatable choice with a fixed capacity), M1.10, M1.11 and R1, as listed above.
 
 ## Tests
 
