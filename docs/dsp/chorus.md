@@ -8,7 +8,7 @@ This page covers:
 - what is known about Sylenth1's chorus;
 - what stage 1 prototyped and measured, and what it recommends.
 
-**Stage 1 is done (2026-11-29).** The recommendations below await the project owner's decision.
+**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)).
 
 ## Theory
 
@@ -352,7 +352,7 @@ A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, Delay 10 ms, De
 
 ## Recommendations
 
-*Stage 1's recommendations. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default.*
+*Stage 1's recommendations, as written. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default. Chosen by the project owner on 2026-11-29, every one ([The decision](#the-decision)).*
 
 | # | Question | Recommendation | Why | Alternatives | Settled by |
 |---|---|---|---|---|---|
@@ -409,6 +409,29 @@ A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, Delay 10 ms, De
 - **M1.11 (the panel):** the checkbox, six knobs and the Dual switch on the LCD.
 - **R1 (the Rack module):** a stereo in and out. A Delay CV (in ms, or 1 V/oct on the comb's frequency for a flanger that tracks pitch), Depth, Rate and Feedback CV, Dry/Wet, and the LFO out (sin and cos) as CVs.
 - **Phase 2:** negative feedback, cross-feedback between the channels, a through-zero flanger (a dry path delayed to the sweep's centre), more stages, other LFO shapes, and a tempo-synced rate as an option.
+
+## The decision
+
+Chosen by the project owner on 2026-11-29: every recommendation and the hand-offs (Decisions log).
+
+- **The lines:** a stage is one line per channel, fed from that channel and feeding back into itself; Dual adds a second stage, four lines in all.
+- **Interpolation:** cubic Hermite (Catmull-Rom) at the 2× rate, behind one interpolator interface, so Phase 2 can add others.
+- **Depth:** the sweep above Delay, Delay + Depth·A·(1 + m)/2, A = 10 ms (a placeholder for CH3).
+- **The LFO:** the chorus's own 32.32 phase for the four lines, a sine (each line ±sin or ±cos), evaluated every host sample and interpolated across the 2× samples; free-running from reset, paused while off.
+- **Rate:** 0.01–27.5 Hz, in Hz, never synced (S2 stands); no ramp.
+- **The phases:** L and R opposite, Dual's stage a quarter cycle on.
+- **Dual:** (a + b)/√2; its lines always written; its fade 100 ms.
+- **Feedback:** each line into itself, positive, k = 0.9 × Feedback (a placeholder for CH8), no compensation, no loop filter.
+- **Width:** mid/side on the wet, 0–100%.
+- **Dry/Wet:** linear, mixed inside the oversampled domain, 0–100%.
+- **Delay and Depth:** 100 ms linear ramps at host samples, interpolated across the 2× samples.
+- **The other ramps:** Feedback, Width and Dry/Wet 10 ms.
+- **The switch:** a 10 ms crossfade that fades the lines' input too; faded out, the chorus stops at its fade's last sample above 0, and its lines are cleared for the next start; the LFO's phase survives.
+- **Oversampling:** 2×.
+- **Denormals:** every write flushed below FLT_MIN.
+- **At rest:** the halfbands at rest and every line's run of zero writes past its reach.
+- **The library:** `effects/delay_line.hpp` (a reusable fractional delay line and its interpolators) and `effects/chorus.hpp` in `anoesis::dsp::effects`.
+- **The hand-offs** to tasks 5, 6 and 8, M1.8, M1.9, M1.10, M1.11 and R1, as listed above.
 
 ## Tests
 
