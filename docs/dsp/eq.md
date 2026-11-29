@@ -9,7 +9,7 @@ This page covers:
 - what is known about Sylenth1's EQ;
 - what stage 1 prototyped and measured, and what it recommends.
 
-**Stage 1 is done (2026-11-29).** The recommendations below await the project owner's decision.
+**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)).
 
 ## Theory
 
@@ -401,7 +401,7 @@ A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, Bass +9 dB at 1
 
 ## Recommendations
 
-*Stage 1's recommendations. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default.*
+*Stage 1's recommendations, as written. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default. Chosen by the project owner on 2026-11-29, every one ([The decision](#the-decision)).*
 
 | # | Question | Recommendation | Why | Alternatives | Settled by |
 |---|---|---|---|---|---|
@@ -446,6 +446,25 @@ A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, Bass +9 dB at 1
 - **M1.11 (the panel):** the checkbox, four knobs and the mode switch, with the readouts in dB and Hz.
 - **R1 (the Rack module):** a stereo in and out, CV on Bass and Treble (in dB) and on the frequencies (1 V/oct, so a shelf can track pitch), and the mode switch.
 - **Phase 2:** cut as well as boost, a mid band, a tilt EQ, a matched second-order shelf, and the normalization as a choice (peak, loudness or off).
+
+## The decision
+
+Chosen by the project owner on 2026-11-29: every recommendation and the hand-offs (Decisions log). Asked in particular, the owner chose the peak law over the loudness law and 1/max, the corner over the midpoint and the outer end, and the SVF shelf (bilinear) for 2-pole mode over a matched cascade.
+
+- **The bands:** boost only, Bass and Treble 0–15 dB linear in dB; each band the input plus a correction, so 0 dB is the input to the bit; bass then treble.
+- **The frequencies:** BassFreq 13.75 Hz·64^v, TrebleFreq 440 Hz·64^v, ramped in octaves.
+- **1-pole mode:** one first-order shelf, **matched** to the analog magnitude at DC, Nyquist and the midpoint (or fs/4).
+- **2-pole mode:** an SVF shelf, R = 1/√2, zeros √G above the poles; bilinear, warped at the knob, clamped at 0.49 fs.
+- **The frequency:** the corner, the pole at the knob.
+- **The normalization:** the response's peak at 0 dB, on a 64-point grid (DC and 10 Hz to Nyquist) held as tan(ω/2), 1 − cos ω and sin ω, |H|² as |N|²/|D|²; updated on a 32-sample grid counted from reset, reached linearly.
+- **The ramps:** all four knobs 10 ms linear at host samples; the coefficients every host sample.
+- **The mode change:** a 10 ms crossfade with both modes running; a mode faded out is cleared.
+- **The switch:** a 10 ms crossfade; faded out, the EQ stops at the fade's last sample above 0, its ramps with it.
+- **Oversampling:** none; no latency.
+- **Denormals and at rest:** the states flushed once a block; at rest is every state exactly 0.
+- **Stereo and modulation:** both channels the same; no modulation.
+- **The library:** `effects/eq.hpp` in `anoesis::dsp::effects`, the shelves behind one interface.
+- **The hand-offs** to task 8, M1.8, M1.9, M1.10, M1.11 and R1, as listed above.
 
 ## Tests
 
