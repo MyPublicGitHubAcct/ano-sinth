@@ -11,7 +11,7 @@ This page covers:
 - what is known about Sylenth1's delay;
 - what stage 1 prototyped and measured, and what it recommends.
 
-**Stage 1 is done (2026-11-29).** The recommendations below go to the project owner for a decision.
+**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)).
 
 ## Theory
 
@@ -434,7 +434,7 @@ A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, Delay L 250 ms 
 
 ## Recommendations
 
-*Stage 1's recommendations. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default.*
+*Stage 1's recommendations, as written. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default. Chosen by the project owner on 2026-11-29, every one ([The decision](#the-decision)).*
 
 | # | Question | Recommendation | Why | Alternatives | Settled by |
 |---|---|---|---|---|---|
@@ -483,6 +483,23 @@ A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, Delay L 250 ms 
 - **M1.11 (the panel):** the checkbox, the PingPong switch and nine knobs. Delay L and R read note values or ms with Sync, the cuts Hz.
 - **R1 (the Rack module):** a stereo in and out, a clock input for the times (or CV in 1 V per octave of time), CV on Feedback, Smear and Dry/Wet, a ping-pong gate, and a freeze gate (Phase 2's).
 - **Phase 2:** a tape mode (the glide, saturation and wow in the loop), freeze (k = 1, the input closed), dispersion as a smear type, the second-order cuts, a reverse delay, multi-tap patterns.
+
+## The decision
+
+Chosen by the project owner on 2026-11-29: every recommendation and the hand-offs (Decisions log). The five choices put to the owner went to the recommendations: the longest time 4 s, a time change a 50 ms crossfade, the cuts matched to the analog one-pole, Smear as diffusion, and the coefficients every host sample.
+
+- **The structure:** two lines, A (Delay L, out left) and B (Delay R, out right). Normal mode: each channel into its own line, each feeding back into itself. Ping-pong: each line feeds the other; Spread distributes the input, A taking (L + s·R)/√(1 + s²) and B (1 − s)·R/√(1 + s²). The PingPong switch a 10 ms ramp between the routings.
+- **The times:** in seconds per line, clamped to 3 ms–4 s (the top a placeholder), rounded to whole samples, read by `DelayLine::tap()`. Under Sync the engine passes `noteSeconds()` for the 16 values 1/64–1/2.
+- **A time change:** a 50 ms crossfade of taps; a change during a fade waits for its end.
+- **Feedback:** k = 0.9 × Feedback (a placeholder), linear.
+- **The cuts:** in the loop, High Cut then Low Cut, first order, Low Cut 3.2328 Hz·2^(13·v) and High Cut 21.12 kHz·2^(−8·v), each a lowpass matched to the analog one-pole at DC, the cutoff (or fs/4) and Nyquist, run in unity-DC form; Low Cut the input less its lowpass.
+- **Smear:** diffusion in the loop, four Schroeder allpasses per line (0.29, 0.47, 0.71, 0.97 ms; 0.31, 0.43, 0.79, 1.03 ms), gain 0.7 × Smear/10 (a placeholder), the line read early by their length.
+- **The coefficients:** at every host sample where a cut or Smear moved.
+- **Dry/Wet** equal power; **Width** mid/side on the wet; **Feedback, PingPong, Spread, Width, the cuts and Dry/Wet** 10 ms linear ramps, **Smear** 100 ms.
+- **The switch:** a 10 ms crossfade that fades the lines' input too; the echoes cut; switched on, empty.
+- **Denormals:** every write and state flushed below 2^−30; at rest when every line is silent for its whole length and every state is 0.
+- **No oversampling, no latency, no modulation.** The smear behind one interface.
+- **The hand-offs** to tasks 7 and 8, M1.8, M1.9, M1.10, M1.11 and R1 as listed under [What this pushes on](#what-this-pushes-on).
 
 ## References
 
