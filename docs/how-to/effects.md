@@ -8,7 +8,7 @@ The master effects (M1.7) are seven stereo processors in a fixed chain: distorti
 - the decisions every effect raised and what decided them;
 - what to watch out for, and the pitfalls tasks 1–5 found.
 
-Written 2026-11-29 from tasks 1–5 (the distortion, the phaser, the chorus, the EQ, the reverb). Tasks 6–8 add to it as they run.
+Written 2026-11-29 from tasks 1–5 (the distortion, the phaser, the chorus, the EQ, the reverb), with what task 6's stage 1 (the delay, [delay.md](../dsp/delay.md)) taught. Tasks 6–8 add to it as they run.
 
 ## What an effect is here
 
@@ -168,8 +168,8 @@ In the same commit: [reverb.md](../dsp/reverb.md)'s "As built" and stage-2 CPU, 
 | **Dry/Wet's law** | linear; equal power | **Linear when the wet is correlated with the dry** (the distortion, phaser and chorus: equal power +3 dB). **Equal power when it isn't** (the reverb: linear −2.3 dB at 50%). Measure the output's power on noise at 25/50/75%. Write equal power as sin((1 − w)π/2) and sin(wπ/2), so both ends are exact. |
 | **Width** | mid/side on the wet; on the output | **On the wet**: at Width 0 a stereo input's image survives in the dry (the phaser, chorus and reverb). |
 | **The switch** | skip; a 10 ms crossfade; the crossfade with the input faded | **The crossfade**: a skip clicks (−4.8 dB for the distortion even at Amount 0; −8.9 to −16.3 for the reverb). **Fade the input too** when the effect has memory a toggle exposes: the chorus's lines (−18.8 → −49.5 dB) and the plate's taps (−44.1 → −57.7). The tail is cut when switched off, never rung out ("stop processing", p. 20). |
-| **The ramps** | 10 ms linear; longer; steps | **10 ms**, unless the knob moves a read position. Then measure the read's speed. The chorus's Delay and Depth needed 100 ms, and the reverb's PreDelay a crossfade of taps (a ramp of 140 ms over 10 ms reads 13× real time backwards). A delay's echoes are the same question (task 6). |
-| **The coefficients' update** | every oversampled sample; every host sample; a 32-sample grid counted from reset() | **The cheapest that keeps the click at −47 dB or below.** Measure the click and the CPU of each while a knob moves. The phaser: every host sample (within −75 dB of every 2× sample). The EQ's normalization and the reverb's loops: the grid (27.6 against 127.2 µs a block; 56.5 against 124.3). |
+| **The ramps** | 10 ms linear; longer; steps | **10 ms**, unless the knob moves a read position or modulates the signal. Then measure. The chorus's Delay and Depth needed 100 ms, and the reverb's PreDelay a crossfade of taps (a ramp of 140 ms over 10 ms reads 13× real time backwards). The delay's times need a **50 ms** crossfade: an echo comes out raw, so a 10 ms fade's corners click (−38.5 to −41.9 dB), where the reverb's network smoothed its 10 ms fade to −87 dB. The delay's Smear (an allpass gain) needs 100 ms (10 ms: −34.0 dB). |
+| **The coefficients' update** | every oversampled sample; every host sample; a 32-sample grid counted from reset() | **The cheapest that keeps the click at −47 dB or below.** Measure the click and the CPU of each while a knob moves. The phaser: every host sample (within −75 dB of every 2× sample). The EQ's normalization and the reverb's loops: the grid (27.6 against 127.2 µs a block; 56.5 against 124.3). The delay's cuts, filters on the output: every host sample, because the grid's 15 small steps click as much as one (−33.0 and −36.6 dB, against −49.5 and −60.0). |
 | **Denormals** | flushed below FLT_MIN; below a higher threshold; not | **Always flushed**: unflushed, every feedback effect sits in subnormals for good. **FLT_MIN** for short tails; **a higher threshold** for a long one (the reverb's 2^−30, −181 dB: at rest 4–5 times sooner, nothing audible changed). |
 | **Stereo** | both channels the same; L/R offsets; a stereo input or a mono sum | **What the manual's controls imply**, and never a mono sum where it loses a signal (an anti-phase input silenced). The phaser's LR Offset and the chorus's opposite phases are their own controls. |
 | **The interface** | a registry of rows; a concept on a template parameter | **A registry** for a menu (the distortion's types, persisted by key and appended to in Phase 2); **a concept** for a structural part (the stages, the shelves, the interpolators, the tank). The decided type is an alias, explicitly instantiated. |
@@ -185,6 +185,9 @@ In the same commit: [reverb.md](../dsp/reverb.md)'s "As built" and stage-2 CPU, 
 - **An at-rest time measured in tens of seconds.** The engine runs an effect that isn't at rest. Measure the time to exact zero, not only to −120 dB.
 - **A neat theoretical constant.** A unity gain, a normalization or a compensation derived from theory can be off by the parts the theory ignores (the FDN's √8, 1.9 dB). Measure it.
 - **A test that passes against a pass-through.** Breaks, clamps, mono and "told apart" tests are satisfied by a processor that does nothing. Run stage 2's cases against an inert `process()`.
+- **A change that is heard later than it is made.** A knob that changes only what is written into a delay line (the delay's Feedback, PingPong, Spread) comes out with the next echo. Measure its click there, not at the step.
+- **A step that changes nothing.** Before trusting a click number, check that the two steady renders differ. The delay's Width step on a mono wet read −307.8 dB.
+- **An interpolator or filter inside a feedback loop.** Whatever it does, every repeat gets it again: n times by echo n. Measure the 20th echo, not the first.
 
 ## Pitfalls to avoid
 
@@ -210,6 +213,12 @@ In the same commit: [reverb.md](../dsp/reverb.md)'s "As built" and stage-2 CPU, 
 | **A crowded knob** | Freeverb's feedback law put 71% of Size under 2 s and ×2.43 into its last unit. | The share of the knob in each range. | The physical quantity exponential in the knob. |
 | **The tone hides the step** | A 50 ms PreDelay step is 11 periods of 220 Hz, so it measured −140 dB. | An implausibly perfect number. | Steps that aren't whole periods. |
 | **An interpolated read at a whole delay isn't the sample** | Hermite at fraction 1 sums four terms, so a fixed delay through `read<>()` isn't exact. | Bit-for-bit comparison of the reverb's fixed lines. | `DelayLine::tap()`. |
+| **A fractional read in a feedback loop** | The delay's time through Hermite lost 3.6 dB at 15 kHz a pass, 86 dB by the 20th echo, and by an amount that depends on the time's fraction. | The read table: echo n's treble against its 1 kHz level. | Whole samples (`tap()`), at most half a sample (11.3 µs) off. |
+| **A click measured at the wrong moment** | The delay's Feedback, PingPong and Spread steps read −98 to −108 dB: their effect comes out a delay later, outside the measure's window. | Numbers too good for a stepped knob. | Measure where the change is heard (250 ms later): −29.0 to −30.5 dB stepped. |
+| **A coefficient grid on an output filter** | The delay's cuts ramped on the 32-sample grid clicked at −33.0 and −36.6 dB, worse than one step of Low Cut. | The knob-step table's grid column. | Coefficients every host sample while a knob moves (12.2 µs a block, nothing at rest). |
+| **A 10 ms crossfade on a raw echo** | The delay's time changes crossfaded over 10 ms clicked at −38.5 to −41.9 dB, where the reverb's PreDelay measured −87. | The time-change table, against the reverb's. | 50 ms (−56.8 to −61.8 dB). |
+| **A pole near 1 in float** | A first-order lowpass at 3.23 Hz, y = b₀x + b₁x₁ − a₁y₁, had a DC gain 1.3·10⁻⁴ off: float holds 1 + a₁ only to 1.5·10⁻⁴. | The prototype's law test, at DC to 10⁻⁵. | y₁ + b₀(x − y₁) + b₁(x₁ − y₁): unity at DC by construction. |
+| **A bilinear filter's open end depends on the rate** | The delay's open High Cut (21.12 kHz, TPT) darkened 20 repeats by 0.3 dB at 10 kHz at 44.1 kHz and 13.5 at 96. | Its loss at three rates against the analog one-pole. | A first-order section matched to the analog magnitude (the EQ's design): 16–17 dB at every rate. |
 
 ## Checklist for a new effect
 

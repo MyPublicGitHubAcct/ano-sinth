@@ -6,6 +6,35 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-29: M1.7 the delay, stage 1
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[delay]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([delay.md](../dsp/delay.md#cpu)): the stage-1 candidates (`tests/dsp/effects/delay_candidates.hpp`) on a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, Delay L 250 ms and R 375 ms, Feedback 50%, Low Cut 2, High Cut 3, Smear 3, Dry/Wet 30%; the change rows set a new time every block, and the moving rows move the cuts and Smear every block (10 ms ramps). ns per block, both channels.
+
+| Benchmark | ns |
+|---|---:|
+| the defaults (normal mode, whole samples, the matched cuts and diffusion in the loop) | 21,200 |
+| ping-pong (Spread's input) | 17,100 |
+| ping-pong, output panning | 18,400 |
+| the fractional read (Hermite) | 26,600 |
+| the cuts first-order TPT | 19,900 |
+| the cuts second-order TPT | 21,200 |
+| the cuts and smear on the wet | 18,500 |
+| dispersion | 22,000 |
+| a time change every block, a 50 ms crossfade / a 100 ms glide | 22,100 / 21,000 |
+| the cuts and Smear moving, coefficients every host sample / on the 32-sample grid | 33,400 / 22,200 |
+| off (skip) | 60 |
+| off (crossfade finished) | 60 |
+
+### Observations
+
+- **0.20% of a core for the defaults**, the cheapest effect after the EQ.
+- **Moving the cuts and Smear costs 12.2 µs a block** with their coefficients every host sample (two matched designs per sample), 1 µs on the grid, which clicks (delay.md, table 8). Nothing at rest.
+- Ping-pong measured 4 µs cheaper than normal mode with the same arithmetic per sample; not investigated.
+- Switched off it costs nothing measurable.
+
+---
+
 ## 2026-11-29: M1.7 the reverb, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[reverb]"`, 100 samples per benchmark, three runs; the table gives each row's median.

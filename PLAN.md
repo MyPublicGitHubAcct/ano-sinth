@@ -158,7 +158,7 @@ Recommended:
 
 Stage 2 built it (2026-11-28), so task 5 is done, and with it M1.6 ([as built](docs/dsp/arpeggiator-voices.md#as-built)). [arp_router.hpp](libs/dsp/include/anoesis/dsp/sequencing/arp_router.hpp) (new) holds `sequencing::ArpRouter`: the keys, the pedal and the switch in at samples, the decided rules (join; released, and the keys when pressed; the latch, also while off), and the block in pieces at each switch and wherever its fixed scratch would fill, the arpeggiator's events merged in place with the dry ones. `Arpeggiator` ends any note still sounding at a step that plays and not tied into it, before the ons in key order, with ties possible, and `releaseNotes()` ends its notes at the switch. In the decided settings it is the prototype to the bit, at host blocks 1/37/4096, with no allocation. Two fixes, both pinned: the prototype handled an input listed before a switch at the switch's sample in the wrong piece, and the task-3 and task-4 prototypes take the overrun rule as an option, off for their stage-1 figures. With it on, every one of their comparisons holds to the bit again. 21 of 22 deliberate breaks are caught (three after a test was strengthened), and the 22nd is equivalent. The router costs nothing measurable over the arpeggiator alone (2,267 against 2,319 ns a block at a step every 24 samples). The hand-offs are recorded on M1.8, M1.9, M1.10, M1.11 and R1. 639 tests pass on macOS in debug. **Next:** M1.7 (master effects).
 
-**M1.7 (the master effects): tasks 1–5 done** (2026-11-29). M1.7 is planned in eight tasks with shared invariants: one per effect in the chain's order, then the chain. Task 1 (the distortion) has stage 1 done ([distortion.md](docs/dsp/distortion.md); inventory §10, [The distortion: what is known](docs/reference/sylenth1-features.md#the-distortion-what-is-known), DS1–DS13). The manual and a third-party preset template give the five types in order, Amount 0–10, Dry/Wet 0–100 and 4× oversampling. The changelog dates Decimate and Bitcrush to v1.1 and a Bitcrush DC fix to v1.20. Nothing gives a curve or a law. Stage 1 prototyped every candidate on the library's `Oversampler` in `tests/dsp/effects/` and measured them. Found:
+**M1.7 (the master effects): tasks 1–5 done, task 6 at stage 1** (2026-11-29). M1.7 is planned in eight tasks with shared invariants: one per effect in the chain's order, then the chain. Task 1 (the distortion) has stage 1 done ([distortion.md](docs/dsp/distortion.md); inventory §10, [The distortion: what is known](docs/reference/sylenth1-features.md#the-distortion-what-is-known), DS1–DS13). The manual and a third-party preset template give the five types in order, Amount 0–10, Dry/Wet 0–100 and 4× oversampling. The changelog dates Decimate and Bitcrush to v1.1 and a Bitcrush DC fix to v1.20. Nothing gives a curve or a law. Stage 1 prototyped every candidate on the library's `Oversampler` in `tests/dsp/effects/` and measured them. Found:
 - tanh is the cleanest Overdrive at 4×, and only an asymmetric curve makes even harmonics, at the cost of a 1.4 s DC-blocker tail;
 - a drive linear in dB spreads the knob, where a gain-linear one puts 90% of it past 30% THD;
 - mixing Dry/Wet inside the oversampled domain is flat, where an unaligned dry is a comb with a −66 dB notch at 5.5 kHz;
@@ -232,7 +232,18 @@ Task 5 (the reverb) has stage 1 done (2026-11-29) ([reverb.md](docs/dsp/reverb.m
 
 Recommended as listed on task 5. 744 tests pass on macOS in debug. The project owner chose every recommendation (2026-11-29, Decisions log; [the decision](docs/dsp/reverb.md#the-decision)).
 
-Stage 2 built it (2026-11-29), so task 5 is done ([as built](docs/dsp/reverb.md#as-built)). `effects::Reverb` (`BasicReverb<Fdn8>`) lives in [reverb.hpp](libs/dsp/include/anoesis/dsp/effects/reverb.hpp), its tank behind the `ReverbTank` interface, so a Phase 2 plate or shimmer is a type. `DelayLine` gains an exact `tap()` and a flush threshold. It is bit for bit the prototype's decided settings at host blocks 1/37/4096 at three rates, with no allocation, and 19 deliberate breaks are told apart. The library is 8% cheaper than the prototype. The hand-offs are on tasks 6 and 8, M1.8, M1.9, M1.10, M1.11 and R1. 758 tests pass on macOS in debug. **Next:** task 6, the delay.
+Stage 2 built it (2026-11-29), so task 5 is done ([as built](docs/dsp/reverb.md#as-built)). `effects::Reverb` (`BasicReverb<Fdn8>`) lives in [reverb.hpp](libs/dsp/include/anoesis/dsp/effects/reverb.hpp), its tank behind the `ReverbTank` interface, so a Phase 2 plate or shimmer is a type. `DelayLine` gains an exact `tap()` and a flush threshold. It is bit for bit the prototype's decided settings at host blocks 1/37/4096 at three rates, with no allocation, and 19 deliberate breaks are told apart. The library is 8% cheaper than the prototype. The hand-offs are on tasks 6 and 8, M1.8, M1.9, M1.10, M1.11 and R1. 758 tests pass on macOS in debug.
+
+Task 6 (the delay) has stage 1 done (2026-11-29; [delay.md](docs/dsp/delay.md); inventory §10, [The delay: what is known](docs/reference/sylenth1-features.md#the-delay-what-is-known), DL1–DL18). The manual describes the ten controls, among them Spread's "Left-Center-Right" at 0 and the cuts "at each delay". The template gives the 16 synced values from 1/64 to 1/2 and the cuts' laws. Users take Smear for diffusion. Stage 1 prototyped every candidate on the library's `DelayLine` and measured them. Found:
+- only Spread distributing the input between two cross-fed lines gives Left-Center-Right;
+- whole samples keep the treble a fractional read loses on every repeat (86 dB at 15 kHz by echo 20);
+- the bilinear open High Cut darkens long repeats 0.3 dB at 44.1 kHz and 13.5 at 96, a matched one 16–17 at every rate;
+- diffusion in the loop lengthens every repeat, dispersion chirps;
+- an echo needs a 50 ms crossfade for a time change (10 ms: −38.5 to −41.9 dB), the cuts their coefficients every host sample (the grid clicks), Smear a 100 ms ramp;
+- flushed below 2^−30, at rest 52.5 s after Feedback 100%;
+- 0.20% of a core.
+
+Recommended as listed on task 6. 773 tests pass on macOS in debug. **Next:** the project owner's decision on task 6.
 
 **Phase 5 (VCV Rack modules) added to the plan** (2026-11-14). Not started. It starts after Phase 2 (D10, decided 2026-11-14). Its license and distribution are still open (D11).
 
@@ -890,6 +901,39 @@ Each effect is a standalone, reusable `libs/dsp` processor. Add them to the fixe
     - **Cost:** 8% cheaper than the prototype (50.3 µs a stereo block, 0.47% of a core), the shelf's pole and the level's reference cached at prepare() and the mix's sines computed only when Dry/Wet moves.
     - **The hand-offs** are recorded on tasks 6 and 8, M1.8, M1.9, M1.10, M1.11 and R1.
 - [ ] **Task 6: Delay**: L/R times (sync), feedback, ping-pong with spread, width, low and high cut, **smear**, dry/wet. *From task 3 (built 2026-11-29, [chorus.md](docs/dsp/chorus.md#what-this-pushes-on)): `effects::DelayLine` is sized once by its longest delay (a power of two), so the delay's seconds-long lines are its prepare()'s choice. Its time changes face the chorus's question (a glide or a crossfade), likely with the other answer: echoes shouldn't glide.* *From task 5 (built 2026-11-29, [reverb.md](docs/dsp/reverb.md#what-this-pushes-on)): `DelayLine` now has an exact whole-sample `tap()` and a flush threshold (`setFlushThreshold()`, FLT_MIN by default; the reverb's 2^−30). A time change as a 10 ms crossfade of taps, as PreDelay's, measured −86.5 to −90.9 dB with no pitch, where a ramp pitch-shifts everything in the line. Smear is diffusion: the reverb's input allpasses are one way to build it.*
+  - *Status (2026-11-29): stage 1 is done* ([delay.md](docs/dsp/delay.md); inventory §10, new [The delay: what is known](docs/reference/sylenth1-features.md#the-delay-what-is-known), DL1–DL18; S1 annotated). Evidence:
+    - **The manual:** two delay times, "independent" in normal mode and bouncing "from left to right and back" in ping-pong; Feedback "the speed with which the delays will fade away"; Spread "only influence on the delay in pingpong mode… a spread of 0 can create Left-Center-Right delay types, while a spread of 10 will create pure pingpong delays"; Width 0 "mono echoes"; the cuts "filtering the high or low frequencies at each delay"; Smear "its frequency content is smeared out over time… If it is set to 0, the delays will not be smeared out"; CCs 92 and 106–113.
+    - **The changelog:** v1.1's "Smoother dry/wet modulation for delay and reverb"; nothing since.
+    - **The template:** Delay L and R "1/64 -> 1/2", the converter's 16 note values in order; Feedback, Spread, Width and Dry/Wet 0–100; Smear 0–10; Low Cut 3.23 Hz·2^(13v) and High Cut 21.12 kHz·2^(−8v) (the converter's fits, exactly 13 and 8 octaves).
+    - **Users:** Smear "helps tame the bounciness", "I'm guessing that 'Smear' is diffusion"; 1/8D on both sides with Low Cut raised and ping-pong on.
+    - **Nothing** gives the structure, Feedback's top, Spread's law, the cuts' slope, Smear's algorithm, the time range with Sync off, or what a time change does.
+
+    Stage 1 prototyped every candidate as a setting of one stereo processor on the library's `DelayLine` and `LinearSmoother` in `tests/dsp/effects/` and measured them. Found:
+    - **Ping-pong:** only Spread distributing the input between the two cross-fed lines gives "Left-Center-Right" at 0 (250 L, 375 R, 625 C); panning the outputs centres every echo at 0.
+    - **The read:** whole samples keep every echo within 11.3 µs of its note value; a fractional read through Hermite loses 3.6 dB at 15 kHz a pass, 86 dB by the 20th echo.
+    - **Feedback:** k 0.9 at 100% is 66 echoes to −60 dB and +3.8 dB of wet; a top of 1 never decays.
+    - **The cuts:** in the loop each repeat is darker; the bilinear open High Cut takes 0.3 dB at 10 kHz over 20 passes at 44.1 kHz and 13.5 at 96, a first-order section matched to the analog one-pole 16–17 at every rate. At 3 Hz the matched section's DC gain was 1.3·10⁻⁴ off in float until written in unity-DC form.
+    - **Smear:** diffusion in the loop lengthens each repeat (echo 5 30.5 ms long at Smear 10, its peak 15 dB down); dispersion chirps (the bass 18.6 ms late by echo 5). Read early by its length, Smear 0 is the line's echo to the bit.
+    - **A time change:** a step clicks at −3 to −11 dB; a 10 ms crossfade at −38.5 to −41.9 (an echo has nothing to smooth its fade, unlike PreDelay's); 50 ms at −56.8 or below; a glide bends the pitch (−20.2 dB over 100 ms).
+    - **Knobs:** 10 ms ramps take steps to −49.2 dB or below. Feedback, PingPong and Spread are heard a delay later. The cuts' coefficients on the 32-sample grid click (−33.0, −36.6 dB), every host sample doesn't (−49.5, −60.0). Smear needs a 100 ms ramp (−61.6).
+    - **Dry/Wet:** equal power within 1.3 dB on noise, linear −3.6 dB at 50%.
+    - **Silence:** flushed below 2^−30, at rest 52.5 s after Feedback 100% (210 s at FLT_MIN), the tail plus the line's 4 s.
+    - **Renders:** every setting is the same to the bit at host blocks 1/37/4096, with no allocation.
+    - **CPU:** 21.2 µs a stereo block (0.20% of a core); 33.4 while the cuts and Smear move; off costs nothing.
+
+    Recommended (the owner's questions in particular: the longest time, the time change's 50 ms, the cuts' matched design, what Smear is and the coefficients every host sample):
+    - two lines, A (Delay L) out left and B (Delay R) out right; normal mode each its own; ping-pong cross-fed, Spread distributing the input;
+    - the times in seconds, 3 ms–4 s (the top a placeholder), whole samples; under Sync `noteSeconds()` for the 16 values 1/64–1/2;
+    - a time change a 50 ms crossfade of taps;
+    - k = 0.9 × Feedback (a placeholder);
+    - the cuts in the loop, first order, matched, in unity-DC form;
+    - Smear diffusion in the loop (four allpasses per line, gain 0.7·Smear, placeholders), the line read early by their length;
+    - the coefficients at every host sample where a knob moved;
+    - Dry/Wet equal power; Width mid/side on the wet; 10 ms ramps, Smear 100 ms; a 10 ms crossfade switch that fades the input, the echoes cut;
+    - every write and state flushed below 2^−30; no oversampling or latency; not a modulation destination;
+    - `effects/delay.hpp` with the smear behind one interface.
+
+    773 tests pass on macOS in debug.
 - [ ] **Task 7: Compressor**: ratio 1:1 to 100:1, threshold 0 to −30 dB, attack, release. Stereo-linked.
 - [ ] **Task 8: Chain**: Distortion → Phaser → Chorus → EQ → Reverb → Delay → Compressor. Disabled effects cost nothing. *From task 1 (stage 1, 2026-11-28, [distortion.md](docs/dsp/distortion.md#what-this-pushes-on)): each effect's oversampler adds its own latency (4.30 samples for the distortion, 3.18 each for the phaser and the chorus: 10.7 samples, 0.22 ms, if each has its own). Decide whether neighbours share one oversampled domain, and whether the plugin reports the latency (with M1.12).* *From task 4 (built 2026-11-29, [eq.md](docs/dsp/eq.md#what-this-pushes-on)): the EQ runs at the host rate with no latency, between the chorus's 2× domain and the reverb.* *From task 5 (built 2026-11-29, [reverb.md](docs/dsp/reverb.md#what-this-pushes-on)): the reverb runs at the host rate with no latency, between the EQ and the delay; its at-rest time is the chain's longest (about 7 s at Size 5).*
 
