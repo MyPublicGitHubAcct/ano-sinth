@@ -8,7 +8,7 @@ This page covers:
 - what is known about Sylenth1's phaser;
 - what stage 1 prototyped and measured, and what it recommends.
 
-**Stage 1 is done (2026-11-28).** The project owner's decision is next ([Recommendations](#recommendations)). One recommendation reopens a decided question: S2, the tempo-sync decision that left the phaser's LFO unsynced. Two sources now say its rate follows the host's tempo ([recommendation 13](#recommendations)).
+**Stage 1 is done (2026-11-28), and the project owner chose every recommendation the same day** ([The decision](#the-decision)). One of them changes a decided question: S2, the tempo-sync decision that left the phaser's LFO unsynced. Two sources say its rate follows the host's tempo, so it is now a note value, always synced ([recommendation 13](#recommendations)).
 
 ## Theory
 
@@ -350,7 +350,7 @@ A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, CenterFreq 5, S
 
 ## Recommendations
 
-*Stage 1's recommendations, as written. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default.*
+*Stage 1's recommendations, as written. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default. Chosen by the project owner on 2026-11-28, every one ([The decision](#the-decision)).*
 
 | # | Question | Recommendation | Why | Alternatives | Settled by |
 |---|---|---|---|---|---|
@@ -409,6 +409,28 @@ A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, CenterFreq 5, S
 - **M1.11 (the panel):** the checkbox and eight knobs on the LCD.
 - **R1 (the Rack module):** a stereo in and out. CenterFreq with a 1 V/oct CV input (its law is octaves), Feedback and Dry/Wet with CV, an LFO rate in Hz (a module has no host tempo; a clock input is a Rack choice), and the internal LFO out as a CV.
 - **Phase 2:** second-order stages as a mode; a per-channel LFO phase offset; through-zero or negative feedback; the filters in series, which MusicRadar noted Sylenth1 lacks, is unrelated.
+
+## The decision
+
+Chosen by the project owner on 2026-11-28: every recommendation and the hand-offs (Decisions log).
+
+- **The stages:** six first-order TPT allpasses, behind one stage interface (its linear form and its advance), so Phase 2 can add others and the delay-free solve still works.
+- **CenterFreq:** 20 Hz to 20 kHz, exponential (a placeholder for PH2). The knob plus its global modulation is clamped to 0–10 before the law, and the internal LFO is added after.
+- **Spread:** the stages 0.2·s octaves apart, evenly about the centre (a placeholder for PH3).
+- **The prewarp:** at the centre, the centre limited to 0.45·fs.
+- **The coefficients:** every host sample, held over its 2× samples.
+- **Feedback:** a delay-free loop, k = 0.9 × Feedback (a placeholder for PH8), no level compensation, a one-pole 30 Hz highpass in the loop (a placeholder for PH10).
+- **Dry/Wet:** linear, mixed inside the oversampled domain, shown 0–100%.
+- **Width:** mid/side on the wet, 0–100%.
+- **LR Offset:** the centres 0.1·o octaves apart, half each way (a placeholder for PH4).
+- **The internal LFO:** the library's `Lfo`, one for both channels, free-running, a sine; Gain 10 moves the centre ±5 CenterFreq units (placeholders for PH7).
+- **The LFO's rate (S2 changed):** a note value, always synced to the host's tempo, as an exact increment once a block; rate only, never locked to the song position.
+- **Oversampling:** 2×.
+- **Ramps:** every knob a 10 ms linear ramp at host samples.
+- **The switch:** a 10 ms crossfade; faded out, the phaser stops and is reset.
+- **Denormals:** every state flushed below FLT_MIN once a block.
+- **The library:** `effects/phaser.hpp` in `anoesis::dsp::effects`.
+- **The hand-offs** to S1, task 8, M1.8, M1.9, M1.10, M1.11 and R1, as listed above.
 
 ## Tests
 
