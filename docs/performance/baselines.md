@@ -6,6 +6,34 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-29: M1.7 the EQ, stage 1
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[eq]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([eq.md](../dsp/eq.md#cpu)): the stage-1 candidates (`tests/dsp/effects/eq_candidates.hpp`) on a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, Bass +9 dB at 110 Hz, Treble +6 dB at 5 kHz; the ramp rows move Bass every block (a 10 ms ramp through 480 of its 512 samples). ns per block, both channels.
+
+| Benchmark | 1-pole, ns | 2-pole, ns |
+|---|---:|---:|
+| the defaults (matched; the 2-pole SVF shelf bilinear; the peak law) | 8,200 | 10,900 |
+| 1-pole bilinear | 7,400 | — |
+| 1-pole exponential | 8,200 | — |
+| 2-pole SVF band added | — | 10,900 |
+| 2-pole cascade, matched | — | 8,300 |
+| a Bass ramp, no normalization | 24,500 | 22,800 |
+| a Bass ramp, "larger" | 24,900 | 22,800 |
+| a Bass ramp, the peak law every host sample | 127,200 | 117,600 |
+| a Bass ramp, the loudness law every host sample | 127,100 | 118,500 |
+| a Bass ramp, the peak law on the 32-sample grid | 27,600 | 24,800 |
+| a Bass ramp, the loudness law on the 32-sample grid | 26,900 | 25,800 |
+| off (skip) | 60 | — |
+| off (crossfade finished) | 80 | — |
+
+### Observations
+
+- **0.08% of a core at rest in 1-pole mode, 0.10% in 2-pole**: the cheapest effect so far, with no oversampling.
+- **A moving knob costs more than the filtering**: the coefficients per host sample take a block to 23–25 µs, and a grid normalization at every host sample adds about 100 µs more. With `std::complex<float>` division the peak law was 330 µs in 1-pole mode and 2.3 ms in 2-pole before the real-arithmetic rewrite. On the 32-sample grid it adds 3 µs. Switched off it costs nothing measurable.
+
+---
+
 ## 2026-11-29: M1.7 the chorus/flanger, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[chorus]"`, 100 samples per benchmark, three runs; the table gives each row's median.
