@@ -33,6 +33,7 @@ add_executable(anoesis_dsp_tests
     core/processor_test.cpp
     effects/distortion_candidates_test.cpp
     effects/distortion_report.cpp
+    effects/distortion_test.cpp
     control/adsr_test.cpp
     control/envelope_report.cpp
     control/lfo_report.cpp

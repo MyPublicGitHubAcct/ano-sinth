@@ -8,9 +8,12 @@
 // rate; an Amount ramp in progress; and switched off (skip, and a finished
 // crossfade). The Oversampler's round trip alone is the floor. Tagged
 // [!benchmark][distortion]: run with tools/bench.sh "[distortion]" in
-// relwithdebinfo. Results: docs/dsp/distortion.md, docs/performance/baselines.md
+// relwithdebinfo. Stage 2 adds the library's Distortion (each type at 4x, and
+// off) beside them. Results: docs/dsp/distortion.md, docs/performance/baselines.md
 
 #include "../effects/distortion_candidates.hpp"
+
+#include <anoesis/dsp/effects/distortion.hpp>
 
 #include <anoesis/dsp/resampling/oversampler.hpp>
 
@@ -134,6 +137,32 @@ TEST_CASE("Distortion candidates: CPU", "[!benchmark][distortion]")
         d.setEnabledImmediately(false);
         BENCHMARK(std::string{"distortion: off ("} + (sw == dist::Switching::skip ? "skip" : "crossfade done") +
                   "), stereo, x512")
+        {
+            fill(buffer, input);
+            d.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+
+    for (const auto& entry : anoesis::dsp::effects::distortionTypeEntries)
+    {
+        anoesis::dsp::effects::Distortion d;
+        d.setType(entry.id);
+        d.prepare({.sampleRate = rate, .maxBlockSize = blockSize, .numChannels = 2});
+        d.setAmountImmediately(5.0f);
+        d.setDryWetImmediately(1.0f);
+        BENCHMARK(std::string{"distortion: the library's "} + entry.row.key + ", 4x, stereo, x512")
+        {
+            fill(buffer, input);
+            d.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        anoesis::dsp::effects::Distortion d;
+        d.prepare({.sampleRate = rate, .maxBlockSize = blockSize, .numChannels = 2});
+        d.setEnabledImmediately(false);
+        BENCHMARK("distortion: the library's, off, stereo, x512")
         {
             fill(buffer, input);
             d.process(buffer.block());

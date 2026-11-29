@@ -1,6 +1,6 @@
 # The distortion: five types, Amount, Dry/Wet and 4× oversampling
 
-The first master effect (M1.7 task 1). Sylenth1's distortion has a Type menu (Overdrive, Foldback, Clip, Decimate, Bitcrush), an Amount knob and a Dry/Wet knob. It runs "in full stereo" and "uses 4x oversampling to minimize aliasing artifacts" (manual p. 6). This page explains how each type works and why a distortion needs oversampling. It then records what is known about Sylenth1's distortion, what stage 1 prototyped and measured, and what it recommends. **Stage 1 is done (2026-11-28), and the project owner chose every recommendation the same day** ([The decision](#the-decision)). Stage 2 builds the decided processor in `libs/dsp`.
+The first master effect (M1.7 task 1). Sylenth1's distortion has a Type menu (Overdrive, Foldback, Clip, Decimate, Bitcrush), an Amount knob and a Dry/Wet knob. It runs "in full stereo" and "uses 4x oversampling to minimize aliasing artifacts" (manual p. 6). This page explains how each type works and why a distortion needs oversampling. It then records what is known about Sylenth1's distortion, what stage 1 prototyped and measured, and what it recommends. **Stage 1 is done (2026-11-28), the project owner chose every recommendation the same day** ([The decision](#the-decision)), **and stage 2 built it** ([As built](#as-built)): `anoesis::dsp::effects::Distortion`.
 
 ## Theory
 
@@ -412,11 +412,62 @@ Chosen by the project owner on 2026-11-28: every recommendation and the hand-off
 - **The library:** a new `anoesis::dsp::effects`, with `effects/waveshapers.hpp` and `effects/distortion.hpp`.
 - **The hand-offs** to task 8, M1.8, M1.9 (Type an automatable choice with a fixed capacity), M1.10, M1.11 and R1, as listed above.
 
+## As built
+
+Stage 2 (2026-11-28) built the decision in `libs/dsp`, bit for bit the prototype's decided settings (`Settings{}` in [distortion_candidates.hpp](../../tests/dsp/effects/distortion_candidates.hpp)).
+
+### The structure
+
+- [waveshapers.hpp](../../libs/dsp/include/anoesis/dsp/effects/waveshapers.hpp): the decided shapes and laws as pure `float` functions: `overdrive()` (tanh), `foldback()` (the triangle fold), `hardClip()`, `quantise()` (mid-tread); `distortionDrive()` (0 to `maxDriveDb` = 36 dB, linear in dB), `bitcrushLevels()` (2^(15 − 1.5 A), at least 1), `decimateHoldSeconds()`. A measurement of DS5, DS8 or DS9 changes a constant here.
+- [distortion.hpp](../../libs/dsp/include/anoesis/dsp/effects/distortion.hpp): `DistortionType` in the menu's order and its registry (`distortionTypeEntries`, each row with its key and its `DistortionKind`: shaper, sample-and-hold, quantiser), placed by enum value and checked by a `static_assert`, as the arpeggiator's modes are. Then `Distortion`, a `BlockProcessor`:
+  - `setType()`, `setAmount()` (0–10, clamped), `setDryWet()` (0–1, clamped), each with an `…Immediately()` form for preset loads;
+  - `setEnabled()` (a 10 ms crossfade) and `setEnabledImmediately()`;
+  - `latencySamples()` (4.30 at 4×) and `isAtRest()`: off and faded out, or the halfbands' states and Decimate's held samples all exactly zero (M1.8's check).
+- [distortion.cpp](../../libs/dsp/src/distortion.cpp): `process()` reads the three ramps once per host sample, upsamples, runs one loop per type (a template instantiated per `DistortionType`, so each shape inlines), mixes inside, downsamples, and crossfades with the input. A Phase 2 type is an enum value appended after the five, a row, and a case in that dispatch.
+
+### What differs from the prototype, and why
+
+- **Decimate's clock is a 32.32 fixed-point phase in oversampled samples**, not a double, as "What the library needs" asked: a single-precision FPU (STM32) has no fast double. The prototype was moved to the same clock first, and the report's tables were unchanged to the printed digit.
+- **No settings:** the library has only the decided path. The prototype's other candidates stay in `tests/` as the evidence, and as the deliberate breaks below.
+- **The make-up multiply is gone** (none is ×1, exact), so the shapers' loops are one multiply shorter.
+- **A Type change takes effect at its sample with no crossfade**, as in the prototype: the decision didn't ask for one. It is a click like any abrupt change of sound. A menu choice made while playing is M1.9's question (Type as an automatable choice).
+
+### Tests (stage 2)
+
+[distortion_test.cpp](../../tests/dsp/effects/distortion_test.cpp) (10 cases):
+- **The registry:** the five keys in the menu's order, the kinds, and an out-of-range value reading Overdrive's row.
+- **The shapes and laws are the prototype's to the bit**, over 8,001 inputs and 1,001 Amounts.
+- **Bit for bit the prototype's decided settings at host blocks 1, 37 and 4096**, for every type at Amounts 0, 3 and 10. A script of events runs through each: Amount and Dry/Wet moves (one past 10 and one below 0, so the clamps are exercised), and a switch off and on again.
+- **13 deliberate breaks, every one told apart:** the cubic, the sine fold, a gain-linear drive, a make-up, truncation, whole bits, Bitcrush at the host rate, a hold in samples, 2×, the mix at the host rate, equal power, skipped ramps, and a skip switch. Under each, the prototype differs from the library, so the bit-for-bit test would catch it.
+- **Off** is the input to the bit and at rest. **Silence** after a loud passage is exact zero within 40 ms, and the effect then reports itself at rest.
+- **The clamps:** Amount 25 and Dry/Wet 3 render as 10 and 1, and −5 and −1 as 0 and 0. The latency is 4.30 samples.
+- **A mono input stays mono.**
+- **No allocation**, through knob moves, a type change and the switch both ways.
+- **The lifecycle contract.**
+
+All pass in debug and relwithdebinfo.
+
+### CPU (stage 2)
+
+The same benchmark (a stereo 512-sample block at 48 kHz, a 110 Hz saw, Amount 5, wet), the median of three runs, with the prototype's rows from the same runs:
+
+| Type, 4× | the library, µs | the prototype, µs | change |
+|---|---:|---:|---:|
+| Overdrive | 42.3 | 48.4 | −13% |
+| Foldback | 35.8 | 39.9 | −10% |
+| Clip | 34.7 | 36.8 | −6% |
+| Decimate | 35.4 | 41.5 | −15% |
+| Bitcrush | 33.4 | 41.1 | −19% |
+| Off | 0.06 | 0.06 | — |
+
+The round trip alone is 28.7 µs in these runs, so the shapes now add 4.5–13.6 µs a block. The gains come from the per-type loops (no switch per sample) and the integer clock. Every type at 4× is under 0.4% of a core, stereo.
+
 ## Tests
 
+- [tests/dsp/effects/distortion_test.cpp](../../tests/dsp/effects/distortion_test.cpp): the library's `Distortion`, bit for bit the prototype's decided settings, and the deliberate breaks (10 cases; [As built](#tests-stage-2)).
 - [tests/dsp/effects/distortion_candidates_test.cpp](../../tests/dsp/effects/distortion_candidates_test.cpp): the candidates' shapes, laws, ends, silence, switch, block-size independence, allocation and lifecycle (9 cases).
 - [tests/dsp/effects/distortion_report.cpp](../../tests/dsp/effects/distortion_report.cpp): every table above (`[distortion-report]`, hidden).
-- [tests/dsp/benchmarks/distortion_benchmark.cpp](../../tests/dsp/benchmarks/distortion_benchmark.cpp): the CPU table (`tools/bench.sh "[distortion]"`).
+- [tests/dsp/benchmarks/distortion_benchmark.cpp](../../tests/dsp/benchmarks/distortion_benchmark.cpp): both CPU tables (`tools/bench.sh "[distortion]"`).
 
 ## References
 

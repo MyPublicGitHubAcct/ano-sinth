@@ -16,8 +16,9 @@
 //   or 1 to 63.1 linear in gain. **Make-up** after the shape: none, 1/g or
 //   1/sqrt(g).
 // - **Decimate:** a sample-and-hold whose hold is (2^(0.8 A) - 1) / 48 kHz,
-//   counted in seconds (the same at every host rate, fractional holds) or as
-//   round(2^(0.8 A)) whole host samples.
+//   counted in seconds (the same at every host rate, fractional holds; a
+//   32.32 fixed-point phase in oversampled samples) or as round(2^(0.8 A))
+//   whole host samples.
 // - **Bitcrush:** 16 - 1.5 A bits, continuous or rounded to whole bits; a
 //   mid-tread (round), floor (truncate) or mid-rise quantiser.
 // - **Where the crushers run:** inside the oversampler, like the shapers, or
@@ -481,7 +482,7 @@ private:
         }
         std::ranges::fill(ring, 0.0f);
         ringPosition = 0;
-        holdPhase = 0.0;
+        holdPhase = 0;
         holdCount = 0;
     }
 
@@ -491,18 +492,23 @@ private:
     {
         if (settings.holdClock == HoldClock::absoluteHz)
         {
-            const double length = static_cast<double>(holdSeconds(a)) * innerRate;
-            if (length <= 1.0)
+            // A 32.32 fixed-point phase in oversampled samples (the library's
+            // form: no double on a single-precision FPU). The hold's length
+            // is the float product, scaled exactly by 2^32.
+            const float lengthSamples = holdSeconds(a) * innerRate;
+            if (lengthSamples <= 1.0f)
             {
-                holdPhase = 0.0;
+                holdPhase = 0;
                 return true;
             }
-            if (holdPhase >= length)
+            const auto length = static_cast<std::uint64_t>(lengthSamples * 4294967296.0f);
+            if (length > 0 && holdPhase >= length)
             {
-                holdPhase = std::fmod(holdPhase, length);
+                holdPhase %= length;
             }
-            const bool take = holdPhase < 1.0;
-            holdPhase += 1.0;
+            constexpr std::uint64_t one = std::uint64_t{1} << 32U;
+            const bool take = holdPhase < one;
+            holdPhase += one;
             return take;
         }
         const auto hostHold = holdHostSamples(a);
@@ -624,7 +630,7 @@ private:
     std::vector<float> ring;
     std::size_t ringPosition = 0;
     std::vector<ChannelState> channels;
-    double holdPhase = 0.0;
+    std::uint64_t holdPhase = 0;
     std::size_t holdCount = 0;
 };
 

@@ -6,6 +6,28 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-28: M1.7 the distortion, as built
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[distortion]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([distortion.md](../dsp/distortion.md#cpu-stage-2)): the library's `effects::Distortion` beside the stage-1 prototype's decided setting in the same runs, a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, Amount 5, wet. ns per block, both channels.
+
+| Benchmark | the library | the prototype |
+|---|---:|---:|
+| the `Oversampler`'s 4× round trip alone | — | 28,734 |
+| Overdrive, 4× | 42,296 | 48,384 |
+| Foldback, 4× | 35,776 | 39,891 |
+| Clip, 4× | 34,704 | 36,828 |
+| Decimate, 4× | 35,381 | 41,506 |
+| Bitcrush, 4× | 33,442 | 41,136 |
+| off | 58 | 65 |
+
+### Observations
+
+- **The library is 6–19% cheaper than the prototype**: one loop per type (no switch per sample) and Decimate's integer clock. The shapes now add 4.5–13.6 µs to the 28.7 µs round trip.
+- **Off costs nothing measurable.**
+
+---
+
 ## 2026-11-28: M1.7 the distortion, stage 1
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[distortion]"`, 100 samples per benchmark, three runs; the table gives each row's median.
