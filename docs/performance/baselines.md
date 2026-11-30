@@ -6,6 +6,43 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-29: M1.7 the chain, stage 1
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[chain]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([effects-chain.md](../dsp/effects-chain.md#cpu)): the stage-1 candidates (`tests/dsp/effects/chain_candidates.hpp`) on a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at −3.4 dBFS, the knobs of `chain_support.hpp`'s `configureKnobs()`. Every row includes refilling the buffer (the floor). `Chain` is the seven library effects; "the first three" is `Front`, on the effect prototypes. ns per block, both channels.
+
+| Benchmark | ns |
+|---|---:|
+| the floor (refilling the buffer) | 53 |
+| every effect off, typed | 77 |
+| every effect off, slots | 104 |
+| every effect off, typed, constant latency | 2,637 |
+| every effect on, typed | 226,598 |
+| every effect on, slots | 224,098 |
+| every effect on, typed, constant latency | 228,561 |
+| the distortion alone | 42,328 |
+| the phaser alone | 72,569 |
+| the chorus alone | 37,004 |
+| the EQ alone | 8,318 |
+| the reverb alone | 49,281 |
+| the delay alone | 12,821 |
+| the compressor alone | 6,151 |
+| every effect on, silence at rest, processed | 222,262 |
+| every effect on, silence at rest, skipped | 2,529 |
+| the first three, separate (4×, 2×, 2×) | 190,942 |
+| the first three, the phaser and the chorus sharing 2× | 202,235 |
+| the first three, all three sharing 4× | 334,478 |
+| one round trip at 2× | 16,990 |
+| one round trip at 4× | 27,972 |
+
+### Observations
+
+- The chain adds nothing measurable: every effect on is the seven alone summed (228.5 µs) within the runs' spread, and every effect off is 24 ns over the floor (51 in slots).
+- An effect that is on costs as much over silence as over a signal (222.3 against 226.6 µs): 2.06% of a core a skip at rest could save, if it advanced the effects' clocks exactly (Phase 3).
+- A shared domain saves at most one round trip, 17.0 µs at 2×; as prototyped it costs 11.3 µs more, because the members' per-host-sample work then runs at every oversampled sample.
+
+---
+
 ## 2026-11-29: M1.7 the compressor, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "Compressor: CPU*"`, 100 samples per benchmark, three runs; the table gives each row's median.

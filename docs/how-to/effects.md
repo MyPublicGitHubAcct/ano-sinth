@@ -8,7 +8,7 @@ The master effects (M1.7) are seven stereo processors in a fixed chain: distorti
 - the decisions every effect raised and what decided them;
 - what to watch out for, and the pitfalls tasks 1–5 found.
 
-Written 2026-11-29 from tasks 1–5 (the distortion, the phaser, the chorus, the EQ, the reverb), with what task 6 (the delay, [delay.md](../dsp/delay.md)) and task 7 (the compressor, [compressor.md](../dsp/compressor.md)) taught. Task 8 adds to it as it runs.
+Written 2026-11-29 from tasks 1–5 (the distortion, the phaser, the chorus, the EQ, the reverb), with what task 6 (the delay, [delay.md](../dsp/delay.md)), task 7 (the compressor, [compressor.md](../dsp/compressor.md)) and task 8's stage 1 (the chain, [effects-chain.md](../dsp/effects-chain.md)) taught.
 
 ## What an effect is here
 
@@ -194,6 +194,7 @@ In the same commit: [reverb.md](../dsp/reverb.md)'s "As built" and stage-2 CPU, 
 - **A click measure on a change of steady distortion.** A step of a compressor's Release changes how much the steady output distorts, and the click measure counts the difference while it crossfades (−42.1 dB with no click in it). Say so beside the number, or measure something else.
 - **A break the decided implementation can't show in its output.** The compressor's flush below 2^−22 dB changes no output sample (the gain is 1 to the bit there), so a FLT_MIN flush or none renders the same. Requiring "differs" would fail; requiring nothing would leave the flush untested. Require the same output *and* tell the break apart by what does differ: when the effect comes to rest.
 - **A level that holds only for one setting.** A level-dependent effect's times, distortion and overshoot change with the level: measure at three levels (10, 20 and 30 dB over) and two ratios.
+- **A test that never reaches silence.** A per-block flush only shows when a state decays into the subnormals: put a long silence in the block-size test (the chain, task 8).
 - **An interpolator or filter inside a feedback loop.** Whatever it does, every repeat gets it again: n times by echo n. Measure the 20th echo, not the first.
 
 ## Pitfalls to avoid
@@ -229,6 +230,9 @@ In the same commit: [reverb.md](../dsp/reverb.md)'s "As built" and stage-2 CPU, 
 | **A max-linked detector on a stereo test tone** | The compressor's RMS test fed a different sine to each side; max(\|L\|, \|R\|) has a larger mean square than either, so it read 1.6 dB more reduction than the theory. | The prototype's test failed by 1.6 dB. | A mono tone for a level test; a stereo signal only where the link is the question. |
 | **Band-limiting raises noise peaks** | The compressor's 2× round trip on +12 dBFS white noise peaked at 7.7 against the input's 4, with the gain never above 1. | The stability test's peak bound failed only at 2×. | Bound the RMS at 2×, the peak at 1×. |
 | **A flush threshold that changes the output** | The compressor's reduction flushed below 2^−21 dB moved the gain by an ulp: 10^(−G/20) at 2^−21 dB is 1 − 5.5·10⁻⁸, which rounds to the float below 1. | Working out where the gain rounds to 1. | 2^−22 dB, below which the gain is 1 to the bit; tested both sides. |
+| **A flush once per block** | The `Oversampler`'s halfbands and the EQ's shelves flush their states at the end of each host block, so in a decay to silence a state is zeroed at a block-dependent sample: the distortion, the phaser, the chorus and the EQ differed with the host's blocks by up to 4.4·10⁻³⁷. | The chain's stage-1 test at blocks 1/37/4096 across a long silence (task 8, table 6). Each effect's own test never decayed into the subnormals. | Recommended: flush on a grid of absolute samples (every 64, counted from `reset()`). Put a long silence in every block-size test. |
+| **A switch outside the effect** | The chain's constant-latency switch let the effect run to its block's end after the fade, then cut it off at the chain, so the effect's ramps ran on past the fade (0.14 of difference from sample 6005). | The chain's block-size test (task 8). | End the effect's block at the fade's last sample above 0. |
+| **A skip at rest** | Skipping an effect at rest over a silent block stops its LFO, ramps and clocks for a time that depends on the host's blocks: 0.19 of difference for the phaser. | The chain's table 7 (task 8). | Don't skip, or advance every clock over the skipped samples exactly (Phase 3). |
 
 ## Checklist for a new effect
 

@@ -857,7 +857,7 @@ The demo plays a reminder sound about every 60 seconds, so keep renders short. T
 
 ## 10. Master effects (pp. 6, 9, 20–28)
 
-The effects are in series, **in this order:** Distortion → Phaser → Chorus → EQ → **Reverb → Delay** → Compressor. Each has an on/off switch (off frees its CPU) and copy/paste.
+The effects are in series, **in this order:** Distortion → Phaser → Chorus → EQ → **Reverb → Delay** → Compressor. Each has an on/off switch (off frees its CPU) and copy/paste. The chain itself (latency, silence, levels): [The chain: what is known](#the-chain-what-is-known) (CN1–CN6).
 
 | Effect | Parameters | Notes |
 |---|---|---|
@@ -1121,6 +1121,29 @@ Gathered for M1.7 task 7 (2026-11-29). The theory, the prototypes and their meas
 | CP13 | Does the compressor colour the sound? "drive, warmth and analog feel" (p. 6). | **No colour of its own**: under the threshold it is the input; the "warmth" is a fast release's distortion (a 50 Hz sine 31% THD at Release 1 ms, table 4). | A 50 Hz sine at 0 dBFS, 100:1, Attack 0.1 ms: Threshold 0 (nothing over it), then Threshold −20 with Release 1 and 100 ms: THD each (31% and 2.1%, table 4). |
 | CP14 | Ratio's CC. | **None**: the default CC table gives 124, 125 and 127, and nothing at 126 (settled). | — |
 | CP15 | At rest: how long does a release run after the input stops? | **To exact 0, the gain reduction flushed below 2^−22 dB** (the gain is 1 there to the bit): 9.3 s after 30 dB at Release 500 ms (table 10). | Not observable in the demo except as CPU: the compressor alone, its CPU meter after a loud note stops. |
+
+### The chain: what is known
+
+Gathered for M1.7 task 8 (2026-11-29). The prototypes and their measurements are in [effects-chain.md](../dsp/effects-chain.md). The manual gives the order, the switch and the CPU advice (pp. 6, 8–9, 20, 30). The changelogs say nothing about latency. Everything else about the chain is our own implementation's question, and the demo can settle three of them (CN1–CN3).
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| The order | "The master effects section consists of an arpeggiator and seven sound effects stacked in series. The first effect applied is distortion, followed by the phaser, chorus, equalizer, reverb, delay and finally the compressor." "Finally, the master effects are applied and the audio output is sent to the host." | Manual pp. 8–9 | High: fixed, in this order. Nothing on reordering. |
+| Where | "The master effects are applied at the end of the audio path." "The Main Volume knob sets the volume of Sylenth1's audio output after the master effects have been applied." "For every polyphonic note, almost a whole copy of the audio path is made (except for the master effects)." | Manual pp. 9, 20, 30 | High: once, after the mixer, before Main Volume. |
+| The switch | "Effects can be turned on and off by clicking the checkbox next to the effect's name. If an effect is turned off, it will stop processing and free up CPU time." "Switch off any effects that you don't use or need." | Manual pp. 20, 30 | High that off costs nothing. Nothing on what an effect that is on costs over silence (CN3). |
+| Oversampling | "uses 4x oversampling" (the distortion); "with 2x oversampling" (the phaser, the chorus); v1.20 (22 Feb 2007): "Added 4 stage chorus/flanger effect with 2x oversampling"; v3.050 (15 Jan 2019): "Added oversampling options for realtime playback and render mode." | Manual p. 6; [oldnews2.php](https://www.lennardigital.com/home/oldnews2.php); [whatsnew.php](https://lennardigital.com/sylenth1/whatsnew.php) | High for the factors. Nothing on whether neighbours share a domain (CN4). |
+| Latency | No changelog line from v1.0 to v3.077 mentions latency, delay compensation or PDC. The manual doesn't either. | The three changelog pages, read 2026-11-29; the manual | Medium that Sylenth1 reports none: absence of evidence (CN1). |
+| Levels | "it is in general not a problem when the red LEDs are lighting because the output of Sylenth1 is not clipped." | Manual p. 9 | High at the output; nothing on the stages between (CN5). |
+| Copy and paste | "Effect settings can be copied and pasted to different patches using the C and P buttons in the right upper corner of each effect panel." | Manual p. 20 | High: per effect (M1.10). |
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| CN1 | Does Sylenth1 report a latency to the host? | **None** (0), whatever is on. | In a host that shows each plugin's reported delay (REAPER's performance meter, Live's delay compensation readout): Sylenth1 with every effect off, then the distortion on, then the phaser and the chorus, then all three. Any non-zero or changing value refutes it. |
+| CN2 | Does switching an oversampled effect on delay the output? | **Yes, by its round trip** (a few samples), unreported. | A click at the Clear patch (a sine, the filters bypassed), rendered with every effect off and with the distortion on at Clip, Amount 0, Dry/Wet 0 (then the phaser at Dry/Wet 0): the click's position by cross-correlation against the effects-off render. 0 samples means the dry is never delayed. |
+| CN3 | Does an effect that is on cost CPU over silence? | **Yes**: "off frees the CPU" says nothing about on. | The host's CPU meter with no note playing, the reverb and the delay on, against off, after their tails end. Equal means they skip at rest. |
+| CN4 | Do the oversampled effects share an oversampled domain? | **Unknown**; ours keep separate round trips. | CN2's measurement with the distortion alone, the phaser alone, and both: a delay with both equal to the sum means separate round trips; less means shared. |
+| CN5 | Is anything clipped or limited between the stages? | **No**, as at the output (p. 9). | A float render of a saw through the phaser at Feedback 10 into the chorus at Feedback 10: peaks above 0 dBFS in the output mean nothing clipped them. |
+| CN6 | Which effects are on in the init patch? | **None**. | The Clear patch: read the seven checkboxes. |
 
 ## 11. Presets and banks (pp. 11–13)
 
