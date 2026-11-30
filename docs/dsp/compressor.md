@@ -12,7 +12,7 @@ This page covers:
 - what is known about Sylenth1's compressor;
 - what stage 1 prototyped and measured, and what it recommends.
 
-**Stage 1 is done (2026-11-29).** The recommendations wait for the project owner's decision.
+**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)).
 
 ## Theory
 
@@ -420,7 +420,7 @@ A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, Threshold −20
 
 ## Recommendations
 
-*Stage 1's recommendations. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default.*
+*Stage 1's recommendations, as written. Where only the demo can settle a question, the recommendation is the working hypothesis, and the measurement is what makes it the safer default. Chosen by the project owner on 2026-11-29, every one ([The decision](#the-decision)).*
 
 | # | Question | Recommendation | Why | Alternatives | Settled by |
 |---|---|---|---|---|---|
@@ -469,6 +469,22 @@ A stereo 512-sample block at 48 kHz: a 110 Hz saw at full scale, Threshold −20
 - **M1.11 (the panel):** the checkbox and four knobs; Ratio reads "n.nn:1", the times ms, Threshold dB. Sylenth1 shows no gain-reduction meter; one is a Phase 2 addition.
 - **R1 (the Rack module):** a stereo in and out, a sidechain input, CV on Threshold and Ratio, and a gain-reduction CV out (0–10 V for 0–30 dB, say).
 - **Phase 2:** a sidechain input, a make-up and a dry/wet knob (parallel compression), a knee knob, RMS, feedback and opto detectors as types, a lookahead limiter mode, a gain-reduction meter.
+
+## The decision
+
+Chosen by the project owner on 2026-11-29: every recommendation and the hand-offs (Decisions log). The four choices put to the owner went to the recommendations: no make-up, no lookahead, no oversampling, and 50 ms ramps for Threshold and Ratio. The prototype's `Settings{}` is the decision; its ramp default moved from 10 to 50 ms with it, and the report's 10 ms column and the benchmark's moving row now name 10 ms, so their numbers are unchanged.
+
+- **The detector:** the peak, |x| each sample.
+- **The ballistics:** in the log domain, branching: the gain computer on the instantaneous level, its reduction in dB smoothed by one pole, the attack's while it rises and the release's while it falls. **The times are time constants** (63%).
+- **The gain computer:** a hard knee; the slope 1 − 1/R; no logarithm under the threshold.
+- **Stereo:** one detector on max(|L|, |R|), one gain for both.
+- **The laws (M1.9):** Threshold linear in dB, −30 to 0; Ratio 1/(1 − 0.99·v); Attack 0.1·3000^v ms; Release 1·500^v ms.
+- **No make-up, no lookahead, no oversampling (no latency), no dry/wet, no colour of its own, not a modulation destination.** The CCs 124, 125 and 127; none for Ratio.
+- **The ramps:** Threshold (dB) and Ratio (the slope) 50 ms linear at host samples; Attack and Release at once.
+- **The switch:** a 10 ms crossfade, the detector starting empty; faded out, it stops at the fade's last sample above 0, its ramps with it.
+- **Denormals:** the reduction flushed below 2^−22 dB, the level below 2^−30; at rest when every state is 0.
+- **`effects/compressor.hpp`**, the detector behind one interface.
+- **The hand-offs** to task 8, M1.8, M1.9, M1.10, M1.11 and R1 as listed under [What this pushes on](#what-this-pushes-on).
 
 ## References
 

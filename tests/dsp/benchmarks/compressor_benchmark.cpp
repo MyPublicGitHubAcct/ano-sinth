@@ -102,7 +102,7 @@ TEST_CASE("Compressor candidates: CPU", "[!benchmark][compressor]")
         };
     }
     {
-        auto c = prepared(defaults);
+        auto c = prepared({.rampSeconds = 0.01f});
         bool high = false;
         BENCHMARK("compressor: Threshold and Ratio moving every block, stereo, x512")
         {

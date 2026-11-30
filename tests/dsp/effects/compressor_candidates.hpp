@@ -42,9 +42,9 @@
 //   latency of 48 samples at 48 kHz).
 // - **Oversampling:** 1x, or 2x through the library's Oversampler (the gain
 //   changes fast enough at 0.1 ms to make sidebands).
-// - **Ramps:** Threshold and Ratio (as the slope 1 - 1/R) 10 ms linear at
-//   host samples, or steps. Attack and Release take effect at once (a time
-//   changes no level).
+// - **Ramps:** Threshold and Ratio (as the slope 1 - 1/R) 50 ms linear at
+//   host samples (decided), or 10 ms, or steps. Attack and Release take
+//   effect at once (a time changes no level).
 // - **The switch:** a 10 ms crossfade (the detector starting empty), or skip.
 // - **Denormals:** each state flushed to 0 below a threshold: the gain
 //   reduction below 2^-22 dB (below which the gain already rounds to 1, so
@@ -141,7 +141,7 @@ struct Settings
     MakeUp makeUp = MakeUp::none;
     float lookaheadSeconds = 0.0f; ///< the audio's delay against the detector (0 or 1 ms)
     dsp::OversamplingFactor oversampling = dsp::OversamplingFactor::none;
-    float rampSeconds = 0.01f; ///< Threshold and Ratio; 0 steps
+    float rampSeconds = 0.05f; ///< Threshold and Ratio (the decision: 50 ms); 0 steps
     Switching switching = Switching::crossfade;
     Flush flush = Flush::gainUlp;
     float rmsSeconds = 0.005f; ///< Detector::rms's mean square (a placeholder)

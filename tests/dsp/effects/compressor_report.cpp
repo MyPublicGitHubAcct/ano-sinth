@@ -712,7 +712,7 @@ void reportSteps()
         Knobs after;
     };
     const Knobs base{.thresholdDb = -20.0f, .ratio = 10.0f, .attackSeconds = 0.01f, .releaseSeconds = 0.1f};
-    const cp::Settings tenMs;
+    const cp::Settings tenMs{.rampSeconds = 0.01f};
     for (const float attack : {0.01f, 0.0001f})
     {
         Knobs from = base;
