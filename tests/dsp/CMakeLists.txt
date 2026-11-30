@@ -42,6 +42,7 @@ add_executable(anoesis_dsp_tests
     effects/chorus_test.cpp
     effects/compressor_candidates_test.cpp
     effects/compressor_report.cpp
+    effects/compressor_test.cpp
     effects/delay_candidates_test.cpp
     effects/delay_report.cpp
     effects/delay_test.cpp

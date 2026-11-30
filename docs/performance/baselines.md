@@ -6,6 +6,25 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-29: M1.7 the compressor, as built
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "Compressor: CPU*"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([compressor.md](../dsp/compressor.md#cpu-stage-2)): the library's `effects::Compressor` beside the prototype's decided settings (`Settings{}`) in the same runs, on the stage-1 block (a stereo 512-sample block at 48 kHz, a 110 Hz saw at full scale, Threshold −20 dB, 4:1, Attack 5 ms, Release 100 ms). ns per block, both channels.
+
+| Benchmark | the library, ns | the prototype, ns |
+|---|---:|---:|
+| the decided settings | 6,330 | 7,890 |
+| Threshold and Ratio moving every block (50 ms ramps) | 6,480 | 9,220 |
+| a quiet input (under the threshold) | 6,170 | 7,730 |
+| off | 60 | — |
+
+### Observations
+
+- **20% cheaper than the prototype**: one loop per block, no dry copy, no settings' branches. 0.059% of a core.
+- A quiet input costs nearly as much as a loud one: the ramps, the fade, the max and the crossfade, not the logarithm.
+
+---
+
 ## 2026-11-29: M1.7 the compressor, stage 1
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[compressor]"`, 100 samples per benchmark, three runs; the table gives each row's median.

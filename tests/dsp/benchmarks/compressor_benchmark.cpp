@@ -8,11 +8,15 @@
 // max-linked, no make-up, no lookahead, 1x); then each other candidate;
 // Threshold and Ratio moving every block; a quiet input (under the
 // threshold: no logarithm, no gain); and switched off (skip, and a finished
-// crossfade). Tagged [!benchmark][compressor]: run with
+// crossfade). Stage 2 adds the library's Compressor (the decided settings;
+// Threshold and Ratio moving; a quiet input; off) beside the prototype's
+// decided settings (Settings{}). Tagged [!benchmark][compressor]: run with
 // tools/bench.sh "[compressor]" in relwithdebinfo.
 // Results: docs/dsp/compressor.md, docs/performance/baselines.md
 
 #include "../effects/compressor_candidates.hpp"
+
+#include <anoesis/dsp/effects/compressor.hpp>
 
 #include <anoesis/test/buffer.hpp>
 
@@ -58,6 +62,17 @@ void fill(Buffer& buffer, const std::vector<float>& input)
 cp::Compressor prepared(const cp::Settings& s)
 {
     cp::Compressor c{s};
+    c.setThresholdDbImmediately(-20.0f);
+    c.setRatioImmediately(4.0f);
+    c.setAttackSeconds(0.005f);
+    c.setReleaseSeconds(0.1f);
+    c.prepare({.sampleRate = rate, .maxBlockSize = blockSize, .numChannels = 2});
+    return c;
+}
+
+anoesis::dsp::effects::Compressor library()
+{
+    anoesis::dsp::effects::Compressor c;
     c.setThresholdDbImmediately(-20.0f);
     c.setRatioImmediately(4.0f);
     c.setAttackSeconds(0.005f);
@@ -140,6 +155,86 @@ TEST_CASE("Compressor candidates: CPU", "[!benchmark][compressor]")
         fill(buffer, input);
         c.process(buffer.block());
         BENCHMARK("compressor: off (crossfade finished), stereo, x512")
+        {
+            fill(buffer, input);
+            c.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+}
+
+TEST_CASE("Compressor: CPU, the library beside the prototype's decided settings", "[!benchmark][compressor]")
+{
+    const auto input = sawInput(1.0f);
+    const auto quiet = sawInput(0.05f);
+    Buffer buffer{2, blockSize};
+    const cp::Settings decided;
+    {
+        auto c = prepared(decided);
+        BENCHMARK("compressor: the prototype, decided, stereo, x512")
+        {
+            fill(buffer, input);
+            c.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto c = library();
+        BENCHMARK("compressor: the library, stereo, x512")
+        {
+            fill(buffer, input);
+            c.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto c = prepared(decided);
+        bool high = false;
+        BENCHMARK("compressor: the prototype, decided, Threshold and Ratio moving every block, stereo, x512")
+        {
+            high = !high;
+            c.setThresholdDb(high ? -21.0f : -20.0f);
+            c.setRatio(high ? 4.5f : 4.0f);
+            fill(buffer, input);
+            c.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto c = library();
+        bool high = false;
+        BENCHMARK("compressor: the library, Threshold and Ratio moving every block, stereo, x512")
+        {
+            high = !high;
+            c.setThresholdDb(high ? -21.0f : -20.0f);
+            c.setRatio(high ? 4.5f : 4.0f);
+            fill(buffer, input);
+            c.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto c = prepared(decided);
+        BENCHMARK("compressor: the prototype, decided, a quiet input, stereo, x512")
+        {
+            fill(buffer, quiet);
+            c.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto c = library();
+        BENCHMARK("compressor: the library, a quiet input, stereo, x512")
+        {
+            fill(buffer, quiet);
+            c.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        auto c = library();
+        c.setEnabledImmediately(false);
+        BENCHMARK("compressor: the library, off, stereo, x512")
         {
             fill(buffer, input);
             c.process(buffer.block());

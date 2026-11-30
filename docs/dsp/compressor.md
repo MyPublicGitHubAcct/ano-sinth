@@ -12,7 +12,7 @@ This page covers:
 - what is known about Sylenth1's compressor;
 - what stage 1 prototyped and measured, and what it recommends.
 
-**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)).
+**Stage 1 is done (2026-11-29), and the project owner chose every recommendation the same day** ([The decision](#the-decision)). **Stage 2 built it** ([As built](#as-built)): `anoesis::dsp::effects::Compressor`, its detector behind the `CompressorDetector` interface.
 
 ## Theory
 
@@ -485,6 +485,47 @@ Chosen by the project owner on 2026-11-29: every recommendation and the hand-off
 - **Denormals:** the reduction flushed below 2^−22 dB, the level below 2^−30; at rest when every state is 0.
 - **`effects/compressor.hpp`**, the detector behind one interface.
 - **The hand-offs** to task 8, M1.8, M1.9, M1.10, M1.11 and R1 as listed under [What this pushes on](#what-this-pushes-on).
+
+## As built
+
+Stage 2 (2026-11-29) built the decision in `libs/dsp`, test first.
+
+- **[compressor.hpp](../../libs/dsp/include/anoesis/dsp/effects/compressor.hpp)** has:
+  - the laws as plain functions, the same expressions as the prototype's: `compressorThresholdDbFor()`, `compressorRatioFor()`, `compressorAttackSecondsFor()`, `compressorReleaseSecondsFor()` (M1.9's), `compressorSlopeFor()`, `compressorGainReductionDb()` (the hard knee), `compressorQuietBelow()`, `compressorPoleFor()` and `compressorGainFor()` (exactly 1 at 0 dB); the decided constants (the ranges, `compressorRatioSlopeAtTop`, `compressorRampSeconds` 50 ms, `compressorFadeSeconds`, `compressorReductionFlushDb` 2^−22);
+  - **the `CompressorDetector` concept**: a detector's `quietBelow(thresholdDb)` (the amplitude its computer starts at, which the compressor caches while Threshold stands still), `setPoles(attack, release)`, `step(x, thresholdDb, slope, quiet)` returning the reduction in dB, `reductionDb()`, `reset()` and `isClear()`. A Phase 2 RMS, feedback or opto detector, or a soft knee, is a type meeting it;
+  - **`PeakLogDetector`**, the decided detector: the peak through the hard-knee computer, the reduction smoothed in dB, branching, flushed below 2^−22 dB;
+  - **`BasicCompressor<Detector>`**, with `Compressor = BasicCompressor<PeakLogDetector>`: the knobs in their units (`setThresholdDb()`, `setRatio()`, `setAttackSeconds()`, `setReleaseSeconds()`, clamped), max-linked, the switch, `latencySamples()` (0), `gainReductionDb()` (for a meter or a CV out) and `isAtRest()` (switched off and faded out, or the detector's every state 0). It allocates nothing at all, `prepare()` included.
+- **[compressor.cpp](../../libs/dsp/src/compressor.cpp)** holds the implementation, explicitly instantiated for `PeakLogDetector`.
+- **What differs from the prototype**, each to the bit: one loop per block where the prototype had three (the knobs' frames, the compression, the crossfade), with no dry copy, no chunking and no frames array; only the decided path. Each sample computes the same expressions in the same order.
+
+**Tests** ([compressor_test.cpp](../../tests/dsp/effects/compressor_test.cpp), 13 cases):
+- the prototype's `Settings{}` is the decision, field by field, and the library's constants are its values;
+- the laws are the prototype's to the bit over 201 values of each knob, the gain computer over levels, thresholds and slopes, the poles at three rates; **the gain is exactly 1 at the flush threshold**;
+- `PeakLogDetector` meets `CompressorDetector`, and is the prototype's detector to the bit over 80,000 samples, loud then silent through the flush;
+- **bit for bit the prototype's decided settings** at host blocks 1, 37 and 4096, at 44.1, 48 and 96 kHz, three knob sets (the defaults, every knob at its top, every knob at its bottom), through a script of 22 events: every knob moved; Threshold and Ratio during their own ramps; values past both ends of every range; the switch off with Threshold, Attack and Ratio moved during its fade, and on again;
+- **13 deliberate breaks, each told apart in the output**, after the decided setting is required to match on the same input and to compress it: RMS, log decoupled, linear level, a soft knee, power-linked, unlinked, the time to 90%, automatic make-up, a 1 ms lookahead, 2×, 10 ms ramps, stepped knobs, a skip switch. **The two other flushes** (FLT_MIN, never) change no output sample by design (the gain is 1 to the bit below 2^−22 dB), so the test requires their output to equal the library's and tells them apart by when the compressor comes to rest: the library and the decided prototype by 9.5 s after 30 dB at Release 500 ms, the others not;
+- off, 1:1 at the lowest threshold, and 100:1 with everything under the threshold are the input to the bit (and over it, it compresses);
+- the static curve within 0.001 dB at 2:1, 4:1 and 100:1; 63% of a rise in the attack's time constant and of a fall in the release's, within 1%; a loud left turns the right down by the same gain;
+- silence gives silence; after 30 dB of reduction at Release 500 ms, at rest within 9.4 s, the reduction 0 and the output exactly 0; the knobs clamp (and the top setting compresses, so the clamps compare something); no latency; a mono input stays mono; nothing allocates; the lifecycle contract; a knob moved during the switch-off's fade doesn't make the output depend on the blocks.
+
+The bit-for-bit test and every break passed on the first run. One test of the test failed: the detector's own case gave 30,000 silent samples to a 40 ms release falling from 15 dB, which needs 34,000 to reach the flush; it now gives 60,000.
+
+**Red first.** The cases were written before the header existed, so the first build failed to compile. That only shows the code was missing. Afterwards they were run against an inert `process()` (a pass-through): 8 of the 13 failed. The other 5 pin what a pass-through also has: the decided defaults, the laws, the detector's own interface, no allocation and the lifecycle. The breaks, clamps, mono and at-rest cases carry the reverb's guards (the decided setting must match and compress first, the top setting must change the input, the compressor must not be at rest after a loud tone), so none passed against the stub.
+
+### CPU (stage 2)
+
+The library beside the prototype's decided settings in the same runs, the same block as the stage-1 CPU table, the median of three runs ([baselines.md](../performance/baselines.md)).
+
+| Benchmark | the library, µs | the prototype, µs |
+|---|---:|---:|
+| the decided settings | 6.33 | 7.89 |
+| Threshold and Ratio moving every block | 6.48 | 9.22 |
+| a quiet input (under the threshold) | 6.17 | 7.73 |
+| off | 0.06 | — |
+
+- **20% cheaper than the prototype**, 0.059% of a core: one loop with no dry copy and no settings' branches.
+- **A moving Threshold costs 0.15 µs** (6.48 against 6.33): the threshold's amplitude is one `exp2` per sample while it ramps. The prototype spent 1.3 µs more while moving, with the same `exp2`; not investigated.
+- **A quiet input still costs 6.17 µs**: the per-sample work under the threshold is the ramps, the fade, the max and the crossfade, not the logarithm. The crossfade's arithmetic runs even at a gate of 1 (to stay bit for bit the prototype); skipping it outside a fade is Phase 3's.
 
 ## References
 
