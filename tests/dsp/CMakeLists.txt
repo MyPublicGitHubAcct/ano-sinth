@@ -7,6 +7,7 @@ add_executable(anoesis_dsp_tests
     benchmarks/arp_step_benchmark.cpp
     benchmarks/arp_voice_benchmark.cpp
     benchmarks/chorus_benchmark.cpp
+    benchmarks/compressor_benchmark.cpp
     benchmarks/delay_benchmark.cpp
     benchmarks/destination_benchmark.cpp
     benchmarks/eq_benchmark.cpp
@@ -39,6 +40,8 @@ add_executable(anoesis_dsp_tests
     effects/chorus_candidates_test.cpp
     effects/chorus_report.cpp
     effects/chorus_test.cpp
+    effects/compressor_candidates_test.cpp
+    effects/compressor_report.cpp
     effects/delay_candidates_test.cpp
     effects/delay_report.cpp
     effects/delay_test.cpp

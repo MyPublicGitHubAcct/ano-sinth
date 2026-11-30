@@ -6,6 +6,37 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-11-29: M1.7 the compressor, stage 1
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[compressor]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([compressor.md](../dsp/compressor.md#cpu)): the stage-1 candidates (`tests/dsp/effects/compressor_candidates.hpp`) on a **stereo** 512-sample block at 48 kHz, a 110 Hz saw at full scale, Threshold −20 dB, 4:1, Attack 5 ms, Release 100 ms; the moving row moves Threshold and Ratio every block (10 ms ramps), the quiet row is the saw at −26 dBFS, under the threshold. ns per block, both channels.
+
+| Benchmark | ns |
+|---|---:|
+| the defaults (peak, log branching, hard knee, max-linked, no make-up, no lookahead, 1×) | 8,050 |
+| the RMS detector | 9,300 |
+| log decoupled | 8,130 |
+| linear level | 8,090 |
+| a soft knee | 7,950 |
+| power-linked | 8,450 |
+| unlinked | 11,770 |
+| automatic make-up | 7,680 |
+| a 1 ms lookahead | 8,670 |
+| 2× | 32,040 |
+| Threshold and Ratio moving every block | 8,860 |
+| a quiet input (under the threshold) | 7,550 |
+| off (skip) | 60 |
+| off (crossfade finished) | 60 |
+
+### Observations
+
+- **0.075% of a core for the defaults**, about the EQ's cost as built.
+- **A quiet input costs almost as much as a loud one**: the prototype's per-sample overhead (the knob frames, the dry copy, the settings' branches) dominates the logarithm and the exponential.
+- **2× quadruples the cost**, the round trip's; unlinked costs 46% more (two detectors and gains).
+- Switched off it costs nothing measurable.
+
+---
+
 ## 2026-11-29: M1.7 the delay, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[delay]"`, 100 samples per benchmark, three runs; the table gives each row's median.
