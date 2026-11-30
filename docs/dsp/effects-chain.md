@@ -10,7 +10,7 @@ The last task of the master effects (M1.7 task 8). Sylenth1's seven effects are 
 
 It covers the theory first, then what is known about Sylenth1's chain, then the prototype, what it measured, and what stage 1 recommends.
 
-**Stage 1 is done (2026-11-29).** The recommendations await the project owner's decision.
+**Stage 1 is done (2026-11-29), and the project owner chose every recommendation on 2026-11-30** ([The decision](#the-decision)).
 
 ## Theory
 
@@ -296,6 +296,22 @@ A stereo 512-sample block at 48 kHz, a 110 Hz saw at −3.4 dBFS, the moderate k
 - **Phase 3:** a correct skip at rest (`skip(n)` per effect, advancing its clocks in closed form): 2.06% of a core on silence. Sharing the phaser's and the chorus's 2× domain: at most 0.16% of a core.
 - **Phase 2:** a reorderable chain (virtual slots, recommendation 2's alternative); new effects as types; the filters in series (MusicRadar's gap) is the voice's, not the chain's.
 - **R1:** each effect stays its own module, with its own oversampling.
+
+## The decision
+
+Chosen by the project owner on 2026-11-30: every recommendation and the hand-offs (Decisions log). The three choices put to the owner went to the recommendations: the latency unreported, no skip at rest, and the flush on a grid of absolute samples. The prototype's `Settings{}` is the decision (typed, unreported, every block processed); the flush grid is a change to the library's `Oversampler` and EQ, and so to the prototypes that use them.
+
+- **The order:** Sylenth1's, fixed: distortion, phaser, chorus, EQ, reverb, delay, compressor.
+- **The structure:** typed members. `BasicEffectsChain<Effects...>` over a concept every effect meets, processed in order with a fold; `using MasterEffects = BasicEffectsChain<Distortion, Phaser, Chorus, Equalizer, Reverb, Delay, Compressor>`. **A fresh chain has every effect off.**
+- **The oversampled domains:** separate, as built: each effect its own round trip.
+- **The latency:** unreported (the plugin tells the host 0). The chain's `latencySamples()` gives the current sum of the effects that are on, for information.
+- **Silence:** every effect that is on processes every block. A correct skip at rest (each effect advancing its clocks in closed form) goes to Phase 3.
+- **The flush:** the `Oversampler`'s halfbands and the EQ's shelves flushed on a grid of 64 host samples counted from `reset()`, not at the end of each block, in the library and in the prototypes that use them; every effect's block-size test gains a long silence.
+- **No gain staging between the stages**; nothing clips.
+- **The switches:** each effect's own, at the parameter's sample (the engine splits its block there). The chain holds none.
+- **At rest:** `isAtRest()` is every effect's.
+- **`effects/effects_chain.hpp`**, header-only.
+- **The hand-offs** to M1.8, M1.10, M1.12, M1.13, Phase 2, Phase 3 and R1 as listed under [What this pushes on](#what-this-pushes-on).
 
 ## References
 
