@@ -258,6 +258,15 @@ Chosen by the project owner on 2026-12-03 (Decisions log). Every recommendation,
 
 The prototype's `Settings{}` is the decision: stream, direct first, switch first, released, asAllNotesOff, rp15, atSample, no Step Velocity split, perChannel. EN4 stays open for what Sylenth1 does.
 
+**Revised after stage 2 (2026-12-03): everything per channel.** The project owner then made the rest per channel too, replacing "everything else stays omni" above:
+- **The hold pedal and the bend** act only on their channel's notes: the allocator keeps a pedal and a `PitchBend` per channel, and a voice follows its note's channel. CC 121 centres its channel's bend and lifts its channel's pedal.
+- **CC 120 and 123** release only their channel's notes (All Notes Off's rule, within the channel).
+- **One arpeggiator per channel, one switch.** Asked what a per-channel switch should mean (a switch per channel; an arpeggiator per channel with one switch; one arpeggiator with each note on its key's channel), the project owner chose the second: each channel's keys are arpeggiated on their own, latched by that channel's pedal, with its notes on that channel. The switch and every setting are shared.
+- **Step Velocity per channel** follows from it (ours): each channel's arpeggiator has its own steps, so each channel has its own value and ramp; in task 3 a voice reads its own channel's.
+- **Polyphony and Mono Legato stay global**: one pool of 16 voices, one mono voice whose note may come from any channel (it follows that note's channel's bend and pedal).
+
+Everything on one channel renders as before, to the bit. Built test-first ([below](#revised-everything-per-channel)).
+
 ## What the library needs (stage 2)
 
 - **`engine::Synth`** ([synth.hpp](../../libs/dsp/include/anoesis/dsp/engine/synth.hpp)) gains: `EventKind::midi` and `EventKind::tempo`, a `MidiMessage` in `EngineEvent` and a `double` tempo; the `Param`s `polyphony`, `monoLegato`, `arpSwitch`, `arpMode`, `arpOctave`, `arpWrap`, `arpGate`, `arpSwing`, `arpTime` (an index into `syncNoteValues`), `arpTimeMilliseconds`, `arpSync`, `arpVelocity`, `stepVelocity`, `stepTranspose`, `stepHold` (index the step), appended after `mainVolume` so task 1's order is kept; an owned `ArpRouter` seeded from the engine's seed; the router run in 64-sample pieces as the voices' walk reaches them, its output merged at a sample after the parameters and the direct events; Step Velocity's `ControllerRamp` set at each value's sample with no split; the channel mode messages and velocity 0 as decided; an empty block's MIDI carried.
