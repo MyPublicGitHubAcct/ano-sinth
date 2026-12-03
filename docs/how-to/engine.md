@@ -2,7 +2,7 @@
 
 The engine (M1.8) wires parts that were already decided and built: the voices, the modulation state, the arpeggiator, the effects, the output stages. Integration has its own questions: how events reach each part at their samples, in what order, through which fixed buffers, and how to prove that the assembled whole renders exactly as the parts did on their own. This guide is the engine-specific part of the process. Read [the common process](component-process.md) first; this guide doesn't repeat it.
 
-Begun 2026-12-03 from M1.8 task 1 ([engine-events.md](../dsp/engine-events.md)): its stage 1, and its stage 2, which built `dsp::engine::Synth`. Each later task adds to it.
+Begun 2026-12-03 from M1.8 task 1 ([engine-events.md](../dsp/engine-events.md)): its stage 1, and its stage 2, which built `dsp::engine::Synth`. Task 2's stage 1 ([engine-midi.md](../dsp/engine-midi.md), MIDI in) added to it the same day. Each later task adds to it.
 
 ## What is different about integration
 
@@ -15,13 +15,18 @@ Begun 2026-12-03 from M1.8 task 1 ([engine-events.md](../dsp/engine-events.md)):
 - **The changelog** holds most of it: v3.008's "Sample accurate automation added", v3.050's oversampling options and "better host automation of buttons and option controls".
 - **The developer's forum answers** qualify those lines. "Sample accurate automation means that the host automation is sample accurate (if the host supports it)" (2016) turned a feature line into a statement about the host's part.
 - **Our framework is evidence too.** What the engine receives depends on what JUCE's wrappers deliver, so read them in `external/JUCE`. In 9.0.5 every wrapper drops automation offsets: VST3 keeps only each queue's last point, AU can't schedule, and AUv3 ignores the event's time. That decides what the plugin must add (M1.9, M1.12). It doesn't change what the engine must do.
+- **Bug reports are evidence of behaviour.** For MIDI (task 2), the manual says nothing about channels or the mode messages, but a 2007 thread on notes hanging after a stop, and the developer's fix ("sent to the wrong midi channel"), say that CC 123 ends notes and suggest that notes carried their channel. Search the forums for what went *wrong*: a fix describes what the right behaviour was meant to be.
+- **Read the framework's MIDI path as well as its parameter path.** JUCE 9.0.5's VST3 wrapper keeps every point of an emulated CC's queue (unlike a parameter's), and rounds a float velocity to 7 bits, so a very soft note-on arrives at velocity 0.
 
 ## Step 2 for the engine: the prototype
 
 - **One engine with every candidate as a setting**, as for any component ([engine_candidates.hpp](../../tests/dsp/engine/engine_candidates.hpp)). Build it from the library's real classes only: the real allocator and voices, the real ramps, the real output stages. The engine adds no DSP of its own.
 - **Its events are a script in absolute samples**, split into host blocks by the harness ([engine_support.hpp](../../tests/dsp/engine/engine_support.hpp)). The same script, converted, drives the assembly, so the two are compared on identical input.
 - **A "busy script"** moves every parameter at random samples among random notes, then rests (the long silence the invariants require), then plays a last note. It is the block-size test's input.
-- **Include what the framework delivers today as a candidate** (task 1's blockStart). It shows the cost of not doing the work, in the same units as everything else.
+- **Include what the framework delivers today as a candidate** (task 1's blockStart, task 2's tempo at the block's start). It shows the cost of not doing the work, in the same units as everything else.
+- **Build on the library, not on copies.** Task 2's prototype owns task 1's `Synth` and the library's `ArpRouter`; what it prototypes is only the code between them (the MIDI translation, the router's pieces, the merge).
+- **Emulate an input the library doesn't have yet with the inputs it does.** The router can't take All Notes Off until stage 2, so the prototype sends what the decided rule amounts to: each held key's release, the pedal up, the switch off and on, the pedal down again. Stage 2 adds the real input and tests it against the emulation, so the emulation is a second, independent statement of the rule.
+- **Make the busy script dense enough to matter, and print how much it did.** Task 2's first script reached the allocator with 5 note-ons; a block-independence result over it proved little. The report now prints the script's counts (inputs, the allocator's events, note-ons, Step Velocity values) under table 2.
 
 ## Step 3 for the engine: the measurements
 
@@ -33,6 +38,8 @@ Begun 2026-12-03 from M1.8 task 1 ([engine-events.md](../dsp/engine-events.md)):
 | Does an order matter? | The same events in each order, the difference per parameter | Table 4: only the filter's response and drive |
 | Does a buffer lose anything? | A dense block against a large buffer, with small rooms | Table 5 |
 | What does a split cost? | One parameter every N samples on 16 sounding voices, N from 512 down to 1 | Table 6: about 3.5 µs per split |
+
+Task 2 adds a question of its own: **what does each wrong rule do to a listener?** One scenario per rule, measured in what is heard afterwards: a key lost (table 3, the switch after a key), notes ended early or held late (table 5, two channels on one key), a stop that leaves notes sounding or clicks (table 6), every voice hung (table 7, velocity 0), a ramp's lag (table 8). A rule that differs only by a fraction of a dB is a detail; one that hangs notes is a requirement.
 
 ## Step 4 for the engine: building it
 
@@ -51,6 +58,10 @@ The common process's step 4 holds (test first, an inert stub, bit for bit the pr
 - **An order rule must hold whatever the list's order, inside a piece too.** A walk that gathers the notes up to the next split can carry a note into the piece *before* a parameter listed after it at the same sample. Test every order rule with the events listed both ways, at a host block that puts the sample inside a piece (37) and one that puts it at a block's start (1).
 - **A benchmark name needs ` x512`** for `tools/bench.sh` to give the per-sample column.
 - **Compare CPU rows at one density only.** A parameter that moves also changes what the parts cost (the filter's cost depends on the cutoff).
+- **Measure outside the release.** Task 2's first stop table measured the level just after the stop, inside every rule's release, so every rule looked alike. Measure where the rules differ: 0.6–0.8 s after a stop, past a 0.3 s release.
+- **Compare against the same history.** "Is the next note in tune?" must compare with a render that had the same notes before it, without the one difference (the bend), not with a fresh engine: a pad's earlier notes still ring.
+- **Keep a test's events off the block starts.** Tempo points every 64 samples fell on every block start at blocks of 64 and 512, so "at the block's start" and "at its sample" were the same. Points every 100 samples show the difference.
+- **A scenario must not test something else.** Two parts on two channels, each overlapping itself, end notes early under every rule; the table then measured the parts, not the channels. Each part must never overlap itself.
 
 ## Pitfalls
 
@@ -60,6 +71,10 @@ The common process's step 4 holds (test first, an inert stub, bit for bit the pr
 | **Parameters first only at a piece's start** | The prototype's decided walk carried a note listed before a parameter at its sample into the piece before, so the note went first; with Filter Response or Drive, the output depended on the host's blocks. | The library's order test, written from the decision, listed the note first; the prototype failed it at blocks of 37 and 4096 and passed at 1. | A piece ends at any sample where a knob it splits on changes, so every event there is handled at the next piece's start, parameters first. |
 | **A stub that passes by silence** | Self-comparisons (chunks, `reset()`, an empty block) pass when the output is silent. | Planned for: the inert-stub run. | Each such case also requires the output's energy; all 9 cases fail against the stub. |
 | **A template first instantiated under the library's flags** | `Voice<>::prepare()` passed a `float` rate to a `double` parameter; `-Wdouble-promotion` (library only) failed the build. | Building `synth.cpp`. | An explicit `static_cast<double>`: the same conversion. |
+| **A busy script too thin** (task 2) | 337 inputs on paper; 5 note-ons reached the allocator, so the block-independence test covered almost nothing. | Printing the allocator's events under table 2. | Weighted the keys heavily, kept the switch on, shortened the arpeggiator's steps; 42 note-ons, 132 events, 81 Step Velocity values. |
+| **A measurement window inside the release** (task 2) | Every stop rule measured alike. | Table 6 didn't separate rules that must differ (pedal honoured against not). | The window moved past the release. |
+| **Test events on the block grid** (task 2) | The block-start tempo showed no error. | Table 8 printed 0 for both rules at blocks of 64 and 512. | Tempo points every 100 samples. |
+| **A deliberate break the suite must catch** (task 2) | — | The tempo forced to the block's start, then the switch's "on" dropped: each failed several cases. | Kept as the check that the tests can fail. |
 | **An order test measuring a ramp** | The cutoff's ramp, a sample apart, read as a −17.6 dB "order" difference. | The test failed for the wrong reason; the numbers didn't match table 4. | Order tests use knobs that aren't ramped; compare after ramps end. |
 
 ## Checklist (stage 1)
@@ -69,6 +84,8 @@ The common process's step 4 holds (test first, an inert stub, bit for bit the pr
 - [ ] The busy script with a long silence; blocks 1/37/4096; no allocation; the guard at 0.
 - [ ] The framework's delivery read in `external/JUCE`, if the task's input comes from the host.
 - [ ] The report's tables, the benchmark (three runs, ` x512`), the write-up in its house order.
+- [ ] Each rule's cost to a listener measured in its own scenario, with windows outside the releases and events off the block grid.
+- [ ] A library input not yet built emulated with existing inputs, and the emulation kept for stage 2's test.
 - [ ] The inventory's §16 questions; PLAN.md's status; the docs index; the baseline; this guide.
 
 ## Checklist (stage 2)

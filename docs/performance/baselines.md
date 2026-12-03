@@ -6,6 +6,29 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-03: M1.8 task 2, MIDI in, stage 1
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-midi]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([engine-midi.md](../dsp/engine-midi.md#cpu)): the prototype (`MidiEngine`: task 1's `dsp::engine::Synth`, the library's `ArpRouter` and Step Velocity's `ControllerRamp`) on the init saw at 48 kHz in stereo blocks of 512. *Keys through:* the arpeggiator off, a 16-note chord held; the floor is the Synth holding the same chord. *A busy arpeggiator:* Chord over 8 keys, a step every 24 samples, Gate 50%, Velocity Step; the floor is the Synth replaying the notes the prototype sent, block for block.
+
+| Benchmark | µs / block |
+|---|---:|
+| keys through: the Synth alone (floor) | 1,084.7 |
+| keys through: stream | 1,086.0 |
+| keys through: splitVoices | 1,087.4 |
+| busy arpeggiator: the Synth replaying its notes (floor) | 443.9 |
+| busy arpeggiator: stream | 451.3 |
+| busy arpeggiator: stream, Step Velocity unsplit | 446.1 |
+| busy arpeggiator: splitVoices | 458.1 |
+| busy arpeggiator: wholeBlock | 450.2 |
+
+### Observations
+
+- MIDI through the router costs nothing measurable over the Synth given the same notes (10.18% of a core against 10.17%, 16 voices).
+- Step Velocity splitting the voices at each value costs about 5 µs a block at a step every 24 samples (+1.2%); a voice call per 64-sample router piece, about 7 µs more (+1.5%), with no sample changed.
+
+---
+
 ## 2026-12-03: M1.8 task 1, the engine's frame, as built
 
 - **Machine, compiler, build:** as stage 1's: Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine]"`, 100 samples per benchmark, three runs; the table gives each row's median.
