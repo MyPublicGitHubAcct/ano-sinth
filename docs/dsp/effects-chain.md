@@ -10,7 +10,7 @@ The last task of the master effects (M1.7 task 8). Sylenth1's seven effects are 
 
 It covers the theory first, then what is known about Sylenth1's chain, then the prototype, what it measured, and what stage 1 recommends.
 
-**Stage 1 is done (2026-11-29), and the project owner chose every recommendation on 2026-11-30** ([The decision](#the-decision)).
+**Stage 1 is done (2026-11-29), and the project owner chose every recommendation on 2026-11-30** ([The decision](#the-decision)). **Stage 2 built it** ([As built](#as-built)): `anoesis::dsp::effects::MasterEffects`, and the flush on a 64-sample grid in the `Oversampler`, the phaser and the EQ.
 
 ## Theory
 
@@ -79,7 +79,7 @@ A fresh chain has every effect off (the library's effects default to on).
 - the chain is the library's seven in Sylenth1's order, to the bit, and differs with the reverb and the delay swapped;
 - typed and slots render the same, to the bit, through the script;
 - the output doesn't depend on the host's blocks (1/37/4096, every setting but the skip, every switch toggled with knobs moved during the fades);
-- across a long silence, the blocks change the output only below 10⁻³⁶, and only in the four effects that flush once per block (a finding, pinned: table 6);
+- across a long silence, the blocks change the output only below 10⁻³⁶, and only in the four effects that flush once per block (a finding, pinned: table 6; since stage 2, a regression test that every effect is exact);
 - skipping an effect at rest makes the output depend on the host's blocks (a finding, pinned: table 7);
 - the latency: the measured phase delay at 100 Hz is `latencySamples()` within 0.01 samples, what each candidate reports, and constant within 0.67 of 10 samples whatever is on;
 - silence gives exact silence; at rest within 8 s after a signal (short tails); no allocation through the script; the lifecycle contract;
@@ -205,14 +205,14 @@ The probe with 0.625 s of silence in its middle, each effect alone with the mode
 | On | max difference, 37 | 1 | first differing sample (37) | where it flushes |
 |---|---|---|---|---|
 | distortion | 1.3e-38 | 2.7e-38 | 10397 | the Oversampler, once a block |
-| phaser | 4.1e-38 | 4.4e-37 | 35484 | the Oversampler, once a block |
+| phaser | 4.1e-38 | 4.4e-37 | 35484 | the Oversampler and its stages, once a block |
 | chorus | 1.9e-37 | 1.9e-37 | 28568 | the Oversampler, once a block |
 | EQ | 5.1e-39 | 5.7e-39 | 14393 | its shelves, once a block |
 | reverb | 0.0e+00 | 0.0e+00 | - | every write and state |
 | delay | 0.0e+00 | 0.0e+00 | - | every write and state |
 | compressor | 0.0e+00 | 0.0e+00 | - | every sample |
 
-- **A finding about tasks 1–4.** The library's `Oversampler` flushes its halfbands' states once per block, to keep the compare out of their serial recursion ([halfband.hpp](../../libs/dsp/include/anoesis/dsp/resampling/halfband.hpp); +50% on the round trip if per sample, measured). The EQ's shelves do the same. So in a decay to silence a state is zeroed at the end of whichever block it falls in, and the distortion, the phaser, the chorus and the EQ give outputs that depend on the host's blocks: by at most 4.4·10⁻³⁷ (−727 dBFS), first in the silence.
+- **A finding about tasks 1–4.** The library's `Oversampler` flushes its halfbands' states once per block, to keep the compare out of their serial recursion ([halfband.hpp](../../libs/dsp/include/anoesis/dsp/resampling/halfband.hpp); +50% on the round trip if per sample, measured). The EQ's shelves and the phaser's own stages do the same (stage 1 named only the `Oversampler` for the phaser; stage 2 found its stages too). So in a decay to silence a state is zeroed at the end of whichever block it falls in, and the distortion, the phaser, the chorus and the EQ give outputs that depend on the host's blocks: by at most 4.4·10⁻³⁷ (−727 dBFS), first in the silence.
 - **It is inaudible by 600 dB, but it breaks the invariant** that the output doesn't depend on the host's block size, to the bit. Each effect's stage-2 test at blocks 1/37/4096 passed, because no script decayed into the subnormals. Golden renders compared to the bit (M1.8) would see it whenever a render's block size changes.
 - The reverb, the delay and the compressor flush every write and state at every sample, and are exact.
 
@@ -312,6 +312,66 @@ Chosen by the project owner on 2026-11-30: every recommendation and the hand-off
 - **At rest:** `isAtRest()` is every effect's.
 - **`effects/effects_chain.hpp`**, header-only.
 - **The hand-offs** to M1.8, M1.10, M1.12, M1.13, Phase 2, Phase 3 and R1 as listed under [What this pushes on](#what-this-pushes-on).
+
+## As built
+
+Stage 2 (2026-12-03) built the decision in `libs/dsp`, bit for bit the prototype's decided settings (`Settings{}` in [chain_candidates.hpp](../../tests/dsp/effects/chain_candidates.hpp)).
+
+### The chain
+
+[effects_chain.hpp](../../libs/dsp/include/anoesis/dsp/effects/effects_chain.hpp), header-only:
+- **`ChainEffect`**, the concept every effect meets: a `BlockProcessor` with `setEnabled()`, `setEnabledImmediately()`, `enabled()`, `latencySamples()` and `isAtRest()`. All seven meet it (`STATIC_REQUIRE` in the tests).
+- **`BasicEffectsChain<Effects...>`**: the effects in a `std::tuple`, each switched off at construction, processed in order with a fold. `get<I>()` and `get<E>()` reach each one, by position or by type. `latencySamples()` is the sum over the effects that are on, `isAtRest()` every effect's. Phase 2 adds an effect by adding a type to the list.
+- **`MasterEffects`** = `BasicEffectsChain<Distortion, Phaser, Chorus, Equalizer, Reverb, Delay, Compressor>`, Sylenth1's order.
+
+The chain holds no switch, no latency report and no buffer of its own. The engine (M1.8) sets each effect's knobs and switch through `get<E>()`, at the parameter's sample.
+
+### The flush on a grid
+
+`flushGridSamples` (64, in [denormals.hpp](../../libs/dsp/include/anoesis/dsp/core/denormals.hpp)) is the grid on which a structure that doesn't flush every sample flushes its states, counted in host samples from its `reset()` (or its restart when switched on):
+- **`Oversampler`** ([oversampler.cpp](../../libs/dsp/src/oversampler.cpp)): `upsample()` and `downsample()` each keep a count, and process each channel in pieces that end at the grid points, flushing the halfbands' states there. The distortion, the phaser and the chorus use it.
+- **The phaser's stages and loop highpass** ([phaser.cpp](../../libs/dsp/src/phaser.cpp)) and **the EQ's shelves** ([eq.cpp](../../libs/dsp/src/eq.cpp)): flushed after every 64th host sample since the effect started, inside the sample loop.
+- **The prototypes** that use them changed with them: the distortion's, the phaser's and the chorus's through the library's `Oversampler`, and the phaser's and the EQ's own flushes in [phaser_candidates.hpp](../../tests/dsp/effects/phaser_candidates.hpp) and [eq_candidates.hpp](../../tests/dsp/effects/eq_candidates.hpp). So the four effects' bit-for-bit tests against their prototypes still hold.
+- **What moved:** only silence. Re-running the four effects' stage-1 reports and comparing every table, the only rows that changed are the silence tables' flushed rows: the phaser's times to zero by at most 55 ms (1,287 → 1,276 ms at Feedback 50%), the EQ's by at most 18 ms, the chorus's by 3 ms in one row, all with fewer subnormal outputs on the way (the flush comes sooner). The write-ups' tables are re-measured, with the old figures noted.
+- **Stage 1 missed the phaser's own flush.** Table 6 put the phaser's dependence on the `Oversampler`; with the `Oversampler` fixed, the phaser still differed between blocks of 37 and 4096, from its stages' once-a-block flush. The chain's long-silence test found it, and the table is corrected.
+
+The chain's table 6, re-measured: every effect alone, at blocks of 37 and 1 against 4096, now differs by **0**. Table 7's "process" row is 0, and the skip still differs by 0.18.
+
+### What differs from the prototype and why
+
+Nothing in the output. The chain is the prototype's `Chain` in its decided settings: the same effects, called in the same order, with nothing between them. Where the prototype's `latencySamples()` sums the first three, the library's sums all seven, of which only those three are ever non-zero.
+
+### The tests
+
+[effects_chain_test.cpp](../../tests/dsp/effects/effects_chain_test.cpp), with the prototype's accessors on the library's chain (`Library`), so one script and one set of knobs drive both:
+- the prototype's `Settings{}` is the decision (typed, unreported, every block processed);
+- every effect meets `ChainEffect`, the chain is a `BlockProcessor` of seven, and `get<I>()` is `get<E>()` in Sylenth1's order;
+- a fresh chain is every effect off, at rest, with no latency, and the input to the bit; and each effect switched on alone changes it;
+- **bit for bit the prototype's decided settings at host blocks 1, 37 and 4096, at 44.1, 48 and 96 kHz**, over three knob sets (moderate, every knob at or past its top, every knob at or past its bottom), through the script: every switch toggled, knobs moved during a fade, the phaser switched back on during its own fade-out;
+- **every effect alone, and the chain, exact across a long silence at blocks of 1, 37, 64 and 4096** (the flush on the grid), each effect heard;
+- **the undecided candidates told apart**, after the decided setting is required to match on the same input: constant latency; the skip at rest (on a long silence); the delay before the reverb; the compressor left out; and the effects' own default (on) at construction. Slots render the same by design, and a test pins that;
+- silence gives exact silence; at rest after a signal, and not before the delay's lines empty; the latency, the sum of the oversampled effects that are on; no allocation through the script; the lifecycle contract.
+
+[oversampler_test.cpp](../../tests/dsp/resampling/oversampler_test.cpp) gains "a decay to silence is the same at any block size" (blocks of 1, 37, 64, 100 and 256, at 2× and 4×, the upsampled view and the output). With the old once-a-block flush it fails 6 of its 16 assertions.
+
+**Red first, and against an inert `process()`.** The tests were written against the intended interface; the long-silence test failed (11 of its assertions) until the flush was on the grid, and then failed on the phaser alone, which is how its stages' flush was found. Against a `process()` that returns at once, 3 of the 7 cases failed at first: "a fresh chain is the input" and "exact across a long silence" passed because a pass-through has both properties. They were strengthened (each effect switched on must change the output; each long-silence render must differ from the input), and then 5 of 7 failed. The 2 that pass pin what a stub has: the decided settings, and the concept.
+
+The stage-1 tests changed with the decision: "across a long silence, the blocks don't change the output" now requires every effect exact, where it pinned the flaw.
+
+### CPU (stage 2)
+
+`tools/bench.sh "[chain]"`, three runs, each row's median; the stage-1 block (a stereo 512-sample block at 48 kHz, a 110 Hz saw at −3.4 dBFS, the moderate knobs).
+
+| Benchmark | µs | % of a core |
+|---|---:|---:|
+| the prototype, decided, every effect on | 225.3 | 2.112 |
+| **the library, every effect on** | **228.2** | **2.140** |
+| the prototype, decided, every effect off | 0.08 | 0.001 |
+| the library, every effect off | 0.09 | 0.001 |
+| one round trip at 2× / 4× (the grid flush) | 17.8 / 27.8 | 0.167 / 0.261 |
+
+- **The library is the prototype**, within the runs' spread (225.8–230.1 against 225.3–229.8 µs): the same calls, in the same order.
+- **The grid flush costs at most 0.8 µs a round trip** (2×: 17.8 against stage 1's 17.0; 4×: 27.8 against 28.0), within noise. Each effect alone is within 3% of stage 1.
 
 ## References
 

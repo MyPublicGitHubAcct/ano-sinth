@@ -15,6 +15,7 @@
 #include "../effects/chain_candidates.hpp"
 #include "../effects/chain_support.hpp"
 
+#include <anoesis/dsp/effects/effects_chain.hpp>
 #include <anoesis/dsp/resampling/oversampler.hpp>
 
 #include <anoesis/test/buffer.hpp>
@@ -184,6 +185,66 @@ TEST_CASE("Chain candidates: CPU of the oversampled domains", "[!benchmark][chai
             fill(buffer, input);
             static_cast<void>(oversampler.upsample(buffer.block()));
             oversampler.downsample(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+}
+
+TEST_CASE("Effects chain: CPU, the library beside the prototype's decided settings", "[!benchmark][chain]")
+{
+    namespace fx = anoesis::dsp::effects;
+    const auto input = sawInput(0.676f);
+    Buffer buffer{2, blockSize};
+    {
+        ch::Chain chain;
+        ch::allOn(chain);
+        chain.prepare(spec);
+        BENCHMARK("chain: the prototype, decided, every effect on, stereo, x512")
+        {
+            fill(buffer, input);
+            chain.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        // The library's MasterEffects with the same seven settings: the
+        // prototype's Chain is the library's effects, so its knobs are set
+        // on a Chain and copied effect by effect.
+        ch::Chain knobs;
+        ch::allOn(knobs);
+        fx::MasterEffects m;
+        m.get<fx::Distortion>() = knobs.distortion();
+        m.get<fx::Phaser>() = knobs.phaser();
+        m.get<fx::Chorus>() = knobs.chorus();
+        m.get<fx::Equalizer>() = knobs.eq();
+        m.get<fx::Reverb>() = knobs.reverb();
+        m.get<fx::Delay>() = knobs.delay();
+        m.get<fx::Compressor>() = knobs.compressor();
+        m.prepare(spec);
+        BENCHMARK("chain: the library, every effect on, stereo, x512")
+        {
+            fill(buffer, input);
+            m.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        ch::Chain chain;
+        chain.prepare(spec);
+        BENCHMARK("chain: the prototype, decided, every effect off, stereo, x512")
+        {
+            fill(buffer, input);
+            chain.process(buffer.block());
+            return buffer.channel(1)[blockSize - 1];
+        };
+    }
+    {
+        fx::MasterEffects m;
+        m.prepare(spec);
+        BENCHMARK("chain: the library, every effect off, stereo, x512")
+        {
+            fill(buffer, input);
+            m.process(buffer.block());
             return buffer.channel(1)[blockSize - 1];
         };
     }

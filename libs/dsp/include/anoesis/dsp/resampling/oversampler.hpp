@@ -71,8 +71,10 @@ public:
     [[nodiscard]] float latencySamples() const noexcept;
 
     /// True when every channel's filter states are exactly zero: silence in
-    /// gives silence out. The states are flushed below FLT_MIN once per
-    /// block, so this follows within a few thousand samples of silence.
+    /// gives silence out. The states are flushed below FLT_MIN every
+    /// flushGridSamples (64) host samples counted from reset(), up and down
+    /// each on its own count, so this follows within a few thousand samples
+    /// of silence, and the output doesn't depend on the host's blocks.
     [[nodiscard]] bool isAtRest() const noexcept;
 
 private:
@@ -93,6 +95,8 @@ private:
     std::vector<ChannelFilters> filters;
     std::vector<float> storage;
     std::vector<float*> channelPointers;
+    std::size_t upCount = 0;   ///< host samples upsampled since the last grid point
+    std::size_t downCount = 0; ///< host samples downsampled since the last grid point
 };
 
 } // namespace anoesis::dsp

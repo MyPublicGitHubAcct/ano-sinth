@@ -19,8 +19,10 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <numbers>
 #include <span>
 #include <vector>
@@ -303,8 +305,8 @@ TEST_CASE("Oversampler: silence after a signal reaches exactly 0, with no subnor
     // allpass section (a = 0.944, at the low rate) decays by 0.944 per base
     // sample, so a state of 1 falls below FLT_MIN (87.3 nepers) within
     // 87.3 / -ln 0.944 = 1515 base samples, and the chain within a few
-    // sections' more. The states are flushed below FLT_MIN once per block
-    // (docs/dsp/denormals.md), so the round trip is at rest (isAtRest(): every
+    // sections' more. The states are flushed below FLT_MIN every 64 samples
+    // (flushGridSamples; docs/dsp/denormals.md), so the round trip is at rest (isAtRest(): every
     // state exactly zero) within 4096 samples of the input stopping, and the
     // outputs are flushed per sample, so neither the upsampled view nor the
     // output is ever subnormal.
@@ -335,4 +337,40 @@ TEST_CASE("Oversampler: silence after a signal reaches exactly 0, with no subnor
     CHECK(std::ranges::none_of(output, [](float v) { return std::fpclassify(v) == FP_SUBNORMAL; }));
     const auto nonZero = std::ranges::find_last_if(output, [](float v) { return v != 0.0f; });
     CHECK(std::distance(output.begin(), nonZero.begin()) < 1024 + 4096);
+}
+
+TEST_CASE("Oversampler: a decay to silence is the same at any block size", "[dsp][oversampling]")
+{
+    // The states are flushed on a grid of 64 base samples counted from
+    // reset(), not at the end of each block (M1.7 task 8, effects-chain.md
+    // table 6): a flush at each block's end zeroes a decaying state at a
+    // block-dependent sample, and the output then differs below FLT_MIN.
+    const auto factor = GENERATE(OversamplingFactor::two, OversamplingFactor::four);
+    std::vector<float> input(16384, 0.0f);
+    std::ranges::copy(anoesis::test::sine(1000.0, baseRate, 1024, 1.0), input.begin());
+    const auto render = [&](std::size_t block)
+    {
+        Oversampler oversampler{factor};
+        oversampler.prepare(monoSpec());
+        Buffer buffer{1, input.size()};
+        std::ranges::copy(input, buffer.channel(0).begin());
+        std::vector<float> inner;
+        for (std::size_t start = 0; start < input.size(); start += block)
+        {
+            const auto view = buffer.block().subBlock(start, block);
+            const auto up = oversampler.upsample(view);
+            inner.insert(inner.end(), up.channel(0).begin(), up.channel(0).end());
+            oversampler.downsample(view);
+        }
+        inner.insert(inner.end(), buffer.channel(0).begin(), buffer.channel(0).end());
+        return inner;
+    };
+    const auto reference = render(blockSize);
+    for (const std::size_t block : {std::size_t{1}, std::size_t{37}, std::size_t{64}, std::size_t{100}})
+    {
+        const auto other = render(block);
+        REQUIRE(other.size() == reference.size());
+        CHECK(std::ranges::equal(other, reference, [](float a, float b)
+                                 { return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b); }));
+    }
 }

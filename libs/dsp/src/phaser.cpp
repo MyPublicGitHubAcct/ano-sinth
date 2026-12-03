@@ -201,6 +201,7 @@ void BasicPhaser<Stage>::restart() noexcept
         ch = {};
     }
     ratiosValid = false;
+    flushCount = 0;
 }
 
 template <PhaserStage Stage>
@@ -385,13 +386,19 @@ void BasicPhaser<Stage>::processInner(const AudioBlock& inner, std::size_t numSa
                 inner.channel(c)[at] = (dryGain * x[c]) + (wetGain * y[c]);
             }
         }
-    }
-    for (auto& ch : channels)
-    {
-        ch.highpass = flushDenormal(ch.highpass);
-        for (auto& s : ch.stages)
+        // On the grid counted from the start, not at the block's end, so a
+        // decay to silence doesn't depend on the host's blocks.
+        if (++flushCount == flushGridSamples)
         {
-            s.flush();
+            flushCount = 0;
+            for (auto& ch : channels)
+            {
+                ch.highpass = flushDenormal(ch.highpass);
+                for (auto& s : ch.stages)
+                {
+                    s.flush();
+                }
+            }
         }
     }
 }

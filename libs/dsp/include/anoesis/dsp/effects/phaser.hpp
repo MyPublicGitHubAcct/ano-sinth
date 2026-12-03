@@ -172,7 +172,8 @@ static_assert(PhaserStage<FirstOrderAllpass>);
 /// - The switch is a 10 ms crossfade between the input and the effect;
 ///   faded out, the phaser stops and is reset (the LFO runs on from where it
 ///   was when switched on again, as a free LFO).
-/// - Every state is flushed below FLT_MIN once a block.
+/// - Every state is flushed below FLT_MIN every 64 host samples counted from
+///   the start (flushGridSamples), so a decay doesn't depend on the blocks.
 ///
 /// prepare() allocates; nothing else does. Satisfies BlockProcessor.
 /// Doc: docs/dsp/phaser.md
@@ -273,6 +274,7 @@ private:
     std::array<float, phaserStageCount> ratios{};
     std::uint32_t ratiosSpread = 0;
     bool ratiosValid = false;
+    std::size_t flushCount = 0; ///< host samples since the last flush (flushGridSamples)
     std::vector<float> dry;
     std::vector<Frame> frames;
     std::vector<float> lfoValues;

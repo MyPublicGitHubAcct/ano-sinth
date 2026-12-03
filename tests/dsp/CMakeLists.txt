@@ -41,6 +41,7 @@ add_executable(anoesis_dsp_tests
     effects/chain_candidates_test.cpp
     effects/chain_report.cpp
     effects/chorus_candidates_test.cpp
+    effects/effects_chain_test.cpp
     effects/chorus_report.cpp
     effects/chorus_test.cpp
     effects/compressor_candidates_test.cpp

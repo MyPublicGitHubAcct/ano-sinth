@@ -310,16 +310,18 @@ The time from the input's end to exact zero at the output, with no flush-to-zero
 
 | Feedback | Loop highpass | States flushed | 2× | subnormals | 1× | subnormals |
 |---:|---|---|---:|---:|---:|---:|
-| 0% | either | **yes** | 36.9 ms | 0 | 38.7 ms | 90 |
+| 0% | either | **yes** | 36.7 ms | 0 | 37.3 ms | 34 |
 | 0% | either | no | 36.9 ms | 0 | **> 5 s** | **238,234** |
-| 50% | none | yes | 1,268 ms | 0 | 1,287 ms | 962 |
-| 50% | 30 Hz | yes | 1,181 ms | 0 | 1,191 ms | 768 |
-| 50% | 30 Hz | no | 1,181 ms | 0 | > 5 s | 183,333 |
+| 50% | none | yes | 1,277 ms | 0 | 1,276 ms | 297 |
+| 50% | 30 Hz | yes | 1,177 ms | 0 | 1,185 ms | 752 |
+| 50% | 30 Hz | no | 1,183 ms | 0 | > 5 s | 183,333 |
 | 100% | none | yes | **> 5 s** | 0 | > 5 s | 0 |
-| 100% | 30 Hz | yes | 3,186 ms | 0 | 3,207 ms | 2,718 |
+| 100% | 30 Hz | yes | 3,147 ms | 0 | 3,152 ms | 1,015 |
 
-- **Unflushed, the stages decay into subnormals and stay there**: at 1×, 238,000 subnormal outputs in 5 s and never zero. That is v1.11's "denormal bug". At 2× the halfbands' per-sample flush ([filters.md](filters.md)) hides it at the output, but not in the states. Flushed once a block, the stages are silent with the halfbands.
-- **Feedback holds a long tail**: 1.2 s at 50%, 3.2 s at 100% with the 30 Hz highpass, and over 5 s without it. The DC resonance decays slowest, since six stages at a low centre have a long group delay at DC. The engine's at-rest check (M1.8) keeps the phaser running for that long after a note.
+*Re-measured 2026-12-03 with the states flushed every 64 samples counted from the start, not once a block (M1.7 task 8, [effects-chain.md](effects-chain.md#as-built)): only the flushed rows' times to zero and subnormal counts moved. Once a block they read 36.9/38.7 ms with 90 subnormals at 0%; 1,268/1,287 ms (962) and 1,181/1,191 ms (768) at 50%; 3,186/3,207 ms (2,718) at 100%.*
+
+- **Unflushed, the stages decay into subnormals and stay there**: at 1×, 238,000 subnormal outputs in 5 s and never zero. That is v1.11's "denormal bug". At 2× the halfbands' per-sample flush ([filters.md](filters.md)) hides it at the output, but not in the states. Flushed (every 64 samples since task 8, once a block before), the stages are silent with the halfbands.
+- **Feedback holds a long tail**: 1.2 s at 50%, 3.1 s at 100% with the 30 Hz highpass, and over 5 s without it. The DC resonance decays slowest, since six stages at a low centre have a long group delay at DC. The engine's at-rest check (M1.8) keeps the phaser running for that long after a note.
 
 ### CPU
 
@@ -433,6 +435,8 @@ Chosen by the project owner on 2026-11-28: every recommendation and the hand-off
 - **The hand-offs** to S1, task 8, M1.8, M1.9, M1.10, M1.11 and R1, as listed above.
 
 ## As built
+
+*Amended 2026-12-03 (M1.7 task 8, [effects-chain.md](effects-chain.md#as-built)): The stages' states, and the `Oversampler`'s, are flushed every 64 host samples counted from the start (`flushGridSamples`), not once a block. Once a block, a decay to silence depended on the host's blocks below FLT_MIN; the chain's stage-1 test found it. The prototype changed with the library, so the bit-for-bit tests still hold; table 10's flushed rows moved by at most 55 ms and are re-measured.*
 
 Stage 2 (2026-11-28) built the decision in `libs/dsp`, bit for bit the prototype's decided settings (`Settings{}` in [phaser_candidates.hpp](../../tests/dsp/effects/phaser_candidates.hpp)).
 

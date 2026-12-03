@@ -3,6 +3,8 @@
 
 #include <anoesis/dsp/resampling/oversampler.hpp>
 
+#include <anoesis/dsp/core/denormals.hpp>
+
 #include <algorithm>
 #include <array>
 
@@ -45,7 +47,35 @@ void Oversampler::reset() noexcept
     {
         channel.reset();
     }
+    upCount = 0;
+    downCount = 0;
 }
+
+namespace
+{
+
+/// Runs `segment(from, to)` over [0, numSamples) in pieces that end at each
+/// grid point (every flushGridSamples host samples, `count` of them already
+/// past the last one), calling `flush()` at each.
+template <typename Segment, typename Flush>
+void onFlushGrid(std::size_t count, std::size_t numSamples, const Segment& segment, const Flush& flush) noexcept
+{
+    std::size_t n = 0;
+    while (n < numSamples)
+    {
+        const auto end = std::min(numSamples, n + (flushGridSamples - count));
+        segment(n, end);
+        count += end - n;
+        n = end;
+        if (count == flushGridSamples)
+        {
+            flush();
+            count = 0;
+        }
+    }
+}
+
+} // namespace
 
 OversamplingFactor Oversampler::factor() const noexcept
 {
@@ -76,32 +106,41 @@ AudioBlock Oversampler::upsample(const AudioBlock& input) noexcept
         const auto in = input.channel(ch);
         float* out = channelPointers[ch];
         auto& f = filters[ch];
-        switch (active)
+        const auto segment = [&](std::size_t from, std::size_t to)
         {
-        case OversamplingFactor::none:
-            std::copy_n(in.begin(), numSamples, out);
-            break;
-        case OversamplingFactor::two:
-            for (std::size_t n = 0; n < numSamples; ++n)
+            switch (active)
             {
-                f.up1.process(in[n], out[2 * n], out[(2 * n) + 1]);
+            case OversamplingFactor::none:
+                std::copy(in.begin() + static_cast<std::ptrdiff_t>(from), in.begin() + static_cast<std::ptrdiff_t>(to),
+                          out + from);
+                break;
+            case OversamplingFactor::two:
+                for (std::size_t n = from; n < to; ++n)
+                {
+                    f.up1.process(in[n], out[2 * n], out[(2 * n) + 1]);
+                }
+                break;
+            case OversamplingFactor::four:
+                // Per sample through both stages, so no intermediate 2x buffer.
+                for (std::size_t n = from; n < to; ++n)
+                {
+                    std::array<float, 2> twice{};
+                    f.up1.process(in[n], twice[0], twice[1]);
+                    f.up2.process(twice[0], out[4 * n], out[(4 * n) + 1]);
+                    f.up2.process(twice[1], out[(4 * n) + 2], out[(4 * n) + 3]);
+                }
+                break;
             }
-            break;
-        case OversamplingFactor::four:
-            // Per sample through both stages, so no intermediate 2x buffer.
-            for (std::size_t n = 0; n < numSamples; ++n)
-            {
-                std::array<float, 2> twice{};
-                f.up1.process(in[n], twice[0], twice[1]);
-                f.up2.process(twice[0], out[4 * n], out[(4 * n) + 1]);
-                f.up2.process(twice[1], out[(4 * n) + 2], out[(4 * n) + 3]);
-            }
-            break;
-        }
-        // Once per block: states below FLT_MIN become exactly zero.
-        f.up1.flushStates();
-        f.up2.flushStates();
+        };
+        // On the grid: states below FLT_MIN become exactly zero.
+        onFlushGrid(upCount, numSamples, segment,
+                    [&f]
+                    {
+                        f.up1.flushStates();
+                        f.up2.flushStates();
+                    });
     }
+    upCount = (upCount + numSamples) % flushGridSamples;
     return {channelPointers.data(), numChannels, numSamples * ratio()};
 }
 
@@ -115,29 +154,37 @@ void Oversampler::downsample(const AudioBlock& output) noexcept
         const float* in = channelPointers[ch];
         const auto out = output.channel(ch);
         auto& f = filters[ch];
-        switch (active)
+        const auto segment = [&](std::size_t from, std::size_t to)
         {
-        case OversamplingFactor::none:
-            std::copy_n(in, numSamples, out.begin());
-            break;
-        case OversamplingFactor::two:
-            for (std::size_t n = 0; n < numSamples; ++n)
+            switch (active)
             {
-                out[n] = f.down1.process(in[2 * n], in[(2 * n) + 1]);
+            case OversamplingFactor::none:
+                std::copy(in + from, in + to, out.begin() + static_cast<std::ptrdiff_t>(from));
+                break;
+            case OversamplingFactor::two:
+                for (std::size_t n = from; n < to; ++n)
+                {
+                    out[n] = f.down1.process(in[2 * n], in[(2 * n) + 1]);
+                }
+                break;
+            case OversamplingFactor::four:
+                for (std::size_t n = from; n < to; ++n)
+                {
+                    const auto first = f.down2.process(in[4 * n], in[(4 * n) + 1]);
+                    const auto second = f.down2.process(in[(4 * n) + 2], in[(4 * n) + 3]);
+                    out[n] = f.down1.process(first, second);
+                }
+                break;
             }
-            break;
-        case OversamplingFactor::four:
-            for (std::size_t n = 0; n < numSamples; ++n)
-            {
-                const auto first = f.down2.process(in[4 * n], in[(4 * n) + 1]);
-                const auto second = f.down2.process(in[(4 * n) + 2], in[(4 * n) + 3]);
-                out[n] = f.down1.process(first, second);
-            }
-            break;
-        }
-        f.down2.flushStates();
-        f.down1.flushStates();
+        };
+        onFlushGrid(downCount, numSamples, segment,
+                    [&f]
+                    {
+                        f.down2.flushStates();
+                        f.down1.flushStates();
+                    });
     }
+    downCount = (downCount + numSamples) % flushGridSamples;
 }
 
 bool Oversampler::ChannelFilters::isAtRest() const noexcept

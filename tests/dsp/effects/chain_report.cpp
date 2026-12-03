@@ -565,10 +565,10 @@ TEST_CASE("Chain report", "[.][chain-report]")
     {
         const auto x = ch::probe(48000, rate, 30000);
         const std::array<std::string, ch::numEffects> where{
-            "the Oversampler, once a block",
-            "the Oversampler, once a block",
-            "the Oversampler, once a block",
-            "its shelves, once a block",
+            "the Oversampler, every 64 samples",
+            "the Oversampler and its stages, every 64 samples",
+            "the Oversampler, every 64 samples; its lines, every write",
+            "its shelves, every 64 samples",
             "every write and state",
             "every write and state",
             "every sample",

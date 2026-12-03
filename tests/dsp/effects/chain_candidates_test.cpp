@@ -211,7 +211,8 @@ TEST_CASE("Chain candidates: typed members and virtual slots render the same, to
     ch::allOn(slots);
     typed.prepare(spec);
     slots.prepare(spec);
-    CHECK(bitIdentical(ch::render(typed, x, 37, ch::chainScript()), ch::render(slots, x, 37, ch::chainScript())));
+    CHECK(bitIdentical(ch::render(typed, x, 37, ch::chainScript<ch::Chain>()),
+                       ch::render(slots, x, 37, ch::chainScript<ch::Chain>())));
 }
 
 TEST_CASE("Chain candidates: the output doesn't depend on the host's blocks", "[chain]")
@@ -224,7 +225,7 @@ TEST_CASE("Chain candidates: the output doesn't depend on the host's blocks", "[
             ch::Chain chain{s};
             ch::allOn(chain);
             chain.prepare(spec);
-            return ch::render(chain, x, block, ch::chainScript());
+            return ch::render(chain, x, block, ch::chainScript<ch::Chain>());
         };
         const auto reference = at(4096);
         CHECK(bitIdentical(reference, at(1)));
@@ -232,13 +233,13 @@ TEST_CASE("Chain candidates: the output doesn't depend on the host's blocks", "[
     }
 }
 
-TEST_CASE("Chain candidates: across a long silence, the blocks change the output below FLT_MIN only", "[chain]")
+TEST_CASE("Chain candidates: across a long silence, the blocks don't change the output", "[chain]")
 {
-    // A finding, pinned (effects-chain.md, table 6): the library's
-    // Oversampler and the EQ flush their states once per host block, so in
-    // a decay to silence a state is zeroed at a block-dependent sample. The
-    // differences stay below 1e-36 (-720 dB); the reverb, the delay and the
-    // compressor flush every sample, and are exact.
+    // Stage 1 found (effects-chain.md, table 6) that the Oversampler, the
+    // phaser's stages and the EQ's shelves flushed their states once per
+    // host block, so a decay to silence differed with the blocks (below
+    // 1e-36). Decided and built (stage 2): they flush on a grid of 64 host
+    // samples counted from the start, and every effect is exact.
     const auto x = ch::probe(48000, rate, 30000);
     for (std::size_t e = 0; e < ch::numEffects; ++e)
     {
@@ -250,9 +251,8 @@ TEST_CASE("Chain candidates: across a long silence, the blocks change the output
             chain.prepare(spec);
             return ch::render(chain, x, block);
         };
-        const auto difference = maxDifference(at(4096), at(37));
-        CHECK(difference < 1e-36);
-        CHECK((difference > 0.0) == (e <= static_cast<std::size_t>(ch::Effect::eq)));
+        INFO("effect " << e);
+        CHECK(bitIdentical(at(4096), at(37)));
     }
 }
 
@@ -271,7 +271,7 @@ TEST_CASE("Chain candidates: skipping an effect at rest makes the output depend 
         chain.prepare(spec);
         return ch::render(chain, x, block);
     };
-    CHECK(maxDifference(at(ch::Silence::process, 4096), at(ch::Silence::process, 37)) < 1e-36);
+    CHECK(bitIdentical(at(ch::Silence::process, 4096), at(ch::Silence::process, 37)));
     CHECK(maxDifference(at(ch::Silence::skipAtRest, 4096), at(ch::Silence::skipAtRest, 37)) > 1e-3);
 }
 
@@ -341,7 +341,7 @@ TEST_CASE("Chain candidates: silence, at rest, no allocation and the lifecycle",
         ch::allOn(moving);
         moving.prepare(spec);
         auto x = ch::probe(24000, rate);
-        const auto& script = ch::chainScript();
+        const auto& script = ch::chainScript<ch::Chain>();
         std::size_t allocations = 0;
         {
             const anoesis::test::AllocationCounter counter;

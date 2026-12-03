@@ -6,6 +6,27 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-03: M1.7 the chain, as built
+
+- **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[chain]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([effects-chain.md](../dsp/effects-chain.md#cpu-stage-2)): the library's `effects::MasterEffects` beside the prototype's decided `Chain` in the same runs, on the stage-1 block (a stereo 512-sample block at 48 kHz, a 110 Hz saw at −3.4 dBFS, the moderate knobs); and one `Oversampler` round trip with its flush on the 64-sample grid. ns per block, both channels.
+
+| Benchmark | ns |
+|---|---:|
+| the prototype, decided, every effect on | 225,332 |
+| the library, every effect on | 228,244 |
+| the prototype, decided, every effect off | 78 |
+| the library, every effect off | 88 |
+| one round trip at 2× (the grid flush) | 17,784 |
+| one round trip at 4× (the grid flush) | 27,811 |
+
+### Observations
+
+- The library is the prototype within the runs' spread: the same seven calls in the same order.
+- The flush on the grid costs nothing measurable: a 2× round trip 17.8 µs against stage 1's 17.0 (the runs' spread is ±0.3), a 4× one 27.8 against 28.0.
+
+---
+
 ## 2026-11-29: M1.7 the chain, stage 1
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[chain]"`, 100 samples per benchmark, three runs; the table gives each row's median.

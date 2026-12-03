@@ -364,15 +364,17 @@ The time from the end of a 60 Hz tone at −1 dBFS to −120 dB re the tone and 
 
 | Mode | Map | States flushed | −120 dB | exact zero | subnormal outputs |
 |---|---|---|---:|---:|---:|
-| 1-pole | matched | yes | 138 | 1020 | 3090 |
+| 1-pole | matched | yes | 138 | 1011 | 2194 |
 | 1-pole | matched | no | 138 | never (20 s) | 1815570 |
-| 1-pole | bilinear | yes | 138 | 1009 | 2040 |
+| 1-pole | bilinear | yes | 138 | 993 | 484 |
 | 1-pole | bilinear | no | 138 | never (20 s) | 1815572 |
-| 2-pole | bilinear | yes | 189 | 1415 | 3162 |
+| 2-pole | bilinear | yes | 189 | 1397 | 1772 |
+
+*Re-measured 2026-12-03 with the states flushed every 64 samples counted from the start, not once a block (M1.7 task 8, [effects-chain.md](effects-chain.md#as-built)): only the flushed rows' times to zero and subnormal counts moved. Once a block they read 1020 ms (3090 subnormal outputs), 1009 (2040) and 1415 (3162).*
 | 2-pole | bilinear | no | 189 | never (20 s) | 1777202 |
 
-- **Unflushed, the states never reach zero**: about 1.8 million subnormal outputs in 20 s, nearly every sample of both channels. Flushing once a block ends it, and the EQ is at rest 1.0–1.4 s after the input stops at the lowest BassFreq.
-- The flushed rows' few thousand subnormal outputs come from inside a block, before its flush. They are outputs, not state.
+- **Unflushed, the states never reach zero**: about 1.8 million subnormal outputs in 20 s, nearly every sample of both channels. Flushing ends it, and the EQ is at rest 1.0–1.4 s after the input stops at the lowest BassFreq.
+- The flushed rows' few hundred to two thousand subnormal outputs come from between two flushes. They are outputs, not state.
 
 ### CPU
 
@@ -467,6 +469,8 @@ Chosen by the project owner on 2026-11-29: every recommendation and the hand-off
 - **The hand-offs** to task 8, M1.8, M1.9, M1.10, M1.11 and R1, as listed above.
 
 ## As built
+
+*Amended 2026-12-03 (M1.7 task 8, [effects-chain.md](effects-chain.md#as-built)): The shelves' states are flushed every 64 host samples counted from the start (`flushGridSamples`), not once a block. Once a block, a decay to silence depended on the host's blocks below FLT_MIN; the chain's stage-1 test found it. The prototype changed with the library, so the bit-for-bit tests still hold; table 7's flushed rows moved by at most 18 ms and are re-measured.*
 
 Stage 2 (2026-11-29) built the decision in `libs/dsp`, bit for bit the prototype's decided settings (`Settings{}` in [eq_candidates.hpp](../../tests/dsp/effects/eq_candidates.hpp)).
 

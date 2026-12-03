@@ -67,8 +67,10 @@ void configureFrontKnobs(C& chain)
     ch.setDryWetImmediately(0.5f);
 }
 
-/// Every knob of every effect at a setting that does something, set at once.
-inline void configureKnobs(Chain& chain)
+/// Every knob of every effect at a setting that does something, set at once:
+/// on the prototype's Chain, or on anything with its accessors.
+template <typename C>
+void configureKnobs(C& chain)
 {
     configureFrontKnobs(chain);
     auto& eq = chain.eq();
@@ -93,7 +95,8 @@ inline void configureKnobs(Chain& chain)
 }
 
 /// Every effect's knobs set and every effect switched on, at once.
-inline void allOn(Chain& chain)
+template <typename C>
+void allOn(C& chain)
 {
     configureKnobs(chain);
     for (std::size_t i = 0; i < numEffects; ++i)
@@ -137,10 +140,11 @@ Buffer render(P& p, Buffer x, std::size_t block, const std::vector<Event<P>>& ev
 }
 
 /// Every switch toggled, with knobs moved during a fade, across ~0.5 s at
-/// 48 kHz.
-inline const std::vector<Event<Chain>>& chainScript()
+/// 48 kHz: for the prototype's Chain, or anything with its accessors and
+/// setEnabled(Effect, bool).
+template <typename C = Chain>
+const std::vector<Event<C>>& chainScript()
 {
-    using C = Chain;
     static const std::vector<Event<C>> events{
         {.at = 1000, .apply = [](C& c) { c.phaser().setCenter(7.0f); }},
         {.at = 3000, .apply = [](C& c) { c.setEnabled(Effect::distortion, false); }},

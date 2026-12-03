@@ -273,7 +273,8 @@ template <EqShelf Shelf>
 ///   Faded out, the EQ stops at the fade's last sample above 0, its ramps
 ///   with it, and starts empty when switched on again.
 /// - Both channels the same; no oversampling, no latency; the states flushed
-///   below FLT_MIN once a block.
+///   below FLT_MIN every 64 samples counted from the start
+///   (flushGridSamples), so a decay doesn't depend on the host's blocks.
 ///
 /// prepare() allocates; nothing else does. Satisfies BlockProcessor.
 /// Doc: docs/dsp/eq.md
@@ -352,6 +353,7 @@ private:
     };
 
     void restart() noexcept;
+    void flushStates() noexcept;
     template <EqShelf Shelf>
     void update(Mode<Shelf>& m, const Frame& f) noexcept;
     template <EqShelf Shelf>
@@ -368,6 +370,7 @@ private:
     bool running = false;
     bool started = false;
     std::size_t gridCount = 0;
+    std::size_t flushCount = 0; ///< samples since the last flush (flushGridSamples)
     Frame last{};
     EqGrid grid{};
     Mode<OnePole> onePole{};

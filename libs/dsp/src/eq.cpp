@@ -270,12 +270,32 @@ bool BasicEqualizer<OnePole, TwoPole>::isAtRest() const noexcept
 }
 
 template <EqShelf OnePole, EqShelf TwoPole>
+void BasicEqualizer<OnePole, TwoPole>::flushStates() noexcept
+{
+    for (auto& channel : onePole.states)
+    {
+        for (auto& st : channel)
+        {
+            OnePole::flush(st);
+        }
+    }
+    for (auto& channel : twoPole.states)
+    {
+        for (auto& st : channel)
+        {
+            TwoPole::flush(st);
+        }
+    }
+}
+
+template <EqShelf OnePole, EqShelf TwoPole>
 void BasicEqualizer<OnePole, TwoPole>::restart() noexcept
 {
     onePole = {};
     twoPole = {};
     started = false;
     gridCount = 0;
+    flushCount = 0;
 }
 
 template <EqShelf OnePole, EqShelf TwoPole>
@@ -426,6 +446,13 @@ void BasicEqualizer<OnePole, TwoPole>::process(const AudioBlock& block) noexcept
             }
             block.channel(c)[i] = y;
         }
+        // On the grid counted from the start, not at the block's end, so a
+        // decay to silence doesn't depend on the host's blocks.
+        if (++flushCount == flushGridSamples)
+        {
+            flushCount = 0;
+            flushStates();
+        }
     }
     for (std::size_t c = 0; c < numChannels; ++c)
     {
@@ -438,20 +465,6 @@ void BasicEqualizer<OnePole, TwoPole>::process(const AudioBlock& block) noexcept
             {
                 out[i] = ((1.0f - g) * d[i]) + (g * out[i]);
             }
-        }
-    }
-    for (auto& channel : onePole.states)
-    {
-        for (auto& st : channel)
-        {
-            OnePole::flush(st);
-        }
-    }
-    for (auto& channel : twoPole.states)
-    {
-        for (auto& st : channel)
-        {
-            TwoPole::flush(st);
         }
     }
     if (fadedOut)

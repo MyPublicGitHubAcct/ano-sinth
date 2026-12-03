@@ -309,7 +309,7 @@ The time from the input's end to exact zero at the output, with no flush-to-zero
 | Decimate | 30.2 ms | 0 |
 | Bitcrush | 28.8 ms | 0 |
 
-The memoryless shapes are silent as soon as the halfbands are, in 29–32 ms, since their states are flushed below FLT_MIN once a block (oversampling.md). **The asymmetric shape's DC blocker keeps a decaying tail for 1.4 s**. It would hold up the engine's "the effects are at rest" check (M1.8) for that long after every note.
+The memoryless shapes are silent as soon as the halfbands are, in 29–32 ms, since their states are flushed below FLT_MIN on a 64-sample grid (oversampling.md; once a block when this was measured). **The asymmetric shape's DC blocker keeps a decaying tail for 1.4 s**. It would hold up the engine's "the effects are at rest" check (M1.8) for that long after every note.
 
 ### CPU
 
@@ -413,6 +413,8 @@ Chosen by the project owner on 2026-11-28: every recommendation and the hand-off
 - **The hand-offs** to task 8, M1.8, M1.9 (Type an automatable choice with a fixed capacity), M1.10, M1.11 and R1, as listed above.
 
 ## As built
+
+*Amended 2026-12-03 (M1.7 task 8, [effects-chain.md](effects-chain.md#as-built)): The `Oversampler`'s states are flushed every 64 host samples counted from the start (`flushGridSamples`), not once a block. Once a block, a decay to silence depended on the host's blocks below FLT_MIN; the chain's stage-1 test found it. The prototype changed with the library, so the bit-for-bit tests still hold; no table moved.*
 
 Stage 2 (2026-11-28) built the decision in `libs/dsp`, bit for bit the prototype's decided settings (`Settings{}` in [distortion_candidates.hpp](../../tests/dsp/effects/distortion_candidates.hpp)).
 

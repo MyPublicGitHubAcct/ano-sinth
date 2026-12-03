@@ -37,7 +37,9 @@
 //   Gain 10 is +-0.5, M1.5's scale, times 10).
 // - **The switch:** skip or a 10 ms crossfade, as the distortion's.
 // - **Ramps:** every knob a 10 ms linear ramp at host samples, or steps.
-// - **Denormals:** the states flushed below FLT_MIN once a block, or not.
+// - **Denormals:** the states flushed below FLT_MIN every 64 host samples
+//   counted from the start (flushGridSamples; once a block until M1.7 task
+//   8), or not.
 //
 // Laws are working hypotheses (the demo measures them in M1.13). Nothing
 // allocates after prepare().
@@ -518,6 +520,7 @@ private:
         }
         started = false;
         gridCount = 0;
+        flushCount = 0;
         lastSpreadOctaves = 0.0f;
     }
 
@@ -737,17 +740,20 @@ private:
                 channels[c].log2Center = centers[c];
             }
             lastSpreadOctaves = f.spread;
-        }
-        if (settings.flushStates)
-        {
-            for (auto& ch : channels)
+            // On the grid counted from the start (once a block until M1.7
+            // task 8 found that the blocks then change a decay).
+            if (settings.flushStates && ++flushCount == dsp::flushGridSamples)
             {
-                ch.loopOut = dsp::flushDenormal(ch.loopOut);
-                ch.highpass = dsp::flushDenormal(ch.highpass);
-                for (auto& st : ch.stages)
+                flushCount = 0;
+                for (auto& ch : channels)
                 {
-                    st.s1 = dsp::flushDenormal(st.s1);
-                    st.s2 = dsp::flushDenormal(st.s2);
+                    ch.loopOut = dsp::flushDenormal(ch.loopOut);
+                    ch.highpass = dsp::flushDenormal(ch.highpass);
+                    for (auto& st : ch.stages)
+                    {
+                        st.s1 = dsp::flushDenormal(st.s1);
+                        st.s2 = dsp::flushDenormal(st.s2);
+                    }
                 }
             }
         }
@@ -779,6 +785,7 @@ private:
     bool started = false;
     std::size_t gridCount = 0;
     float lastSpreadOctaves = 0.0f;
+    std::size_t flushCount = 0;
     std::array<ChannelState, 2> channels{};
     std::vector<float> dry;
     std::vector<Frame> frames;

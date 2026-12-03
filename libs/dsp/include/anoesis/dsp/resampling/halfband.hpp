@@ -62,7 +62,9 @@ template <std::size_t N>
 /// low rate. Coefficients are taken from every second element of an array,
 /// starting at `first`, so one sorted coefficient list feeds both paths.
 /// flushStates() zeroes any state below FLT_MIN (flushDenormal); the
-/// Oversampler calls it once per block, so the recursive states decay to
+/// Oversampler calls it every 64 host samples (flushGridSamples, counted
+/// from its reset(), not at each block's end, so the output doesn't depend
+/// on the host's blocks), so the recursive states decay to
 /// exact zero after the input stops, with or without FTZ
 /// (docs/dsp/denormals.md). Flushing inside the per-sample chain would put
 /// a compare in its serial dependency (+50% on the round trip, measured).

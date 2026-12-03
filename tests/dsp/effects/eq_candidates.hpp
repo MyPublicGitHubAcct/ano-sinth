@@ -54,7 +54,9 @@
 // - **The switch:** skip or a 10 ms crossfade, as the other effects'.
 // - **Ramps:** each knob a 10 ms linear ramp at host samples (Bass and Treble
 //   in dB, the frequencies in octaves), or steps.
-// - **Denormals:** the states flushed below FLT_MIN once a block, or not.
+// - **Denormals:** the states flushed below FLT_MIN every 64 samples
+//   counted from the start (flushGridSamples; once a block until M1.7 task 8
+//   found that the blocks then change a decay), or not.
 //
 // Laws are working hypotheses (the demo measures them in M1.13). Nothing
 // allocates after prepare().
@@ -814,6 +816,11 @@ public:
                 }
                 block.channel(c)[i] = y;
             }
+            if (settings.flushStates && ++flushCount == dsp::flushGridSamples)
+            {
+                flushCount = 0;
+                flushAll();
+            }
         }
         if (settings.switching == Switching::crossfade)
         {
@@ -827,26 +834,6 @@ public:
                     if (g < 1.0f)
                     {
                         out[i] = ((1.0f - g) * d[i]) + (g * out[i]);
-                    }
-                }
-            }
-        }
-        if (settings.flushStates)
-        {
-            for (auto& ch : channels)
-            {
-                for (auto& m : ch)
-                {
-                    for (auto& b : m)
-                    {
-                        b.ic1 = dsp::flushDenormal(b.ic1);
-                        b.ic2 = dsp::flushDenormal(b.ic2);
-                        for (auto& st : b.sections)
-                        {
-                            st.s = dsp::flushDenormal(st.s);
-                            st.x1 = dsp::flushDenormal(st.x1);
-                            st.y1 = dsp::flushDenormal(st.y1);
-                        }
                     }
                 }
             }
@@ -914,6 +901,28 @@ private:
         }
         started = false;
         gridCount = 0;
+        flushCount = 0;
+    }
+
+    void flushAll() noexcept
+    {
+        for (auto& ch : channels)
+        {
+            for (auto& m : ch)
+            {
+                for (auto& b : m)
+                {
+                    b.ic1 = dsp::flushDenormal(b.ic1);
+                    b.ic2 = dsp::flushDenormal(b.ic2);
+                    for (auto& st : b.sections)
+                    {
+                        st.s = dsp::flushDenormal(st.s);
+                        st.x1 = dsp::flushDenormal(st.x1);
+                        st.y1 = dsp::flushDenormal(st.y1);
+                    }
+                }
+            }
+        }
     }
 
     void clearMode(std::size_t m) noexcept
@@ -1027,6 +1036,7 @@ private:
     bool running = false;
     bool started = false;
     std::size_t gridCount = 0;
+    std::size_t flushCount = 0;
     Frame last{};
     Grids grids{};
     std::array<ModeState, 2> modes{};

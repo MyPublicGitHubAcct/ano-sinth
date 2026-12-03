@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 
@@ -77,5 +78,12 @@ private:
 {
     return std::fabs(x) < std::numeric_limits<float>::min() ? 0.0f : x;
 }
+
+/// The grid on which a structure that doesn't flush every sample flushes its
+/// states, in host samples counted from its reset(): every 64. A flush at
+/// the end of each host block would zero a decaying state at a sample that
+/// depends on the host's blocks, and so make the output depend on them
+/// (below FLT_MIN; docs/dsp/effects-chain.md, table 6).
+inline constexpr std::size_t flushGridSamples = 64;
 
 } // namespace anoesis::dsp

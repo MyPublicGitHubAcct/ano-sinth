@@ -316,13 +316,15 @@ The time from the input's end to −120 dB re the tone and to exact zero, in ms,
 | 1 ms | 0% | yes | 8 | 35 | 0 | 6 | 0 |
 | 1 ms | 50% | yes | 93 | 488 | 0 | 490 | 151 |
 | 1 ms | 50% | no | 93 | 488 | 0 | 527 | 1,876 |
-| 1 ms | 100% | **yes** | 541 | 2,108 | 0 | **2,162** | 3,016 |
-| 1 ms | 100% | no | 541 | 2,108 | 0 | **> 20,000** | **380,153** |
+| 1 ms | 100% | **yes** | 541 | 2,111 | 0 | **2,162** | 3,016 |
+| 1 ms | 100% | no | 541 | 2,111 | 0 | **> 20,000** | **380,153** |
 | 40 ms | 0% | yes | 47 | 74 | 0 | 44 | 0 |
 | 40 ms | 50% | yes | 722 | 4,592 | 0 | 4,670 | 2,983 |
 | 40 ms | 50% | no | 722 | 4,591 | 0 | 5,526 | 41,713 |
 | 40 ms | 100% | yes | **5,501** | **> 20,000** | 0 | > 20,000 | 0 |
 | 40 ms | 100% | no | 5,501 | > 20,000 | 0 | > 20,000 | 0 |
+
+*Re-measured 2026-12-03 with the states flushed every 64 samples counted from the start, not once a block (M1.7 task 8, [effects-chain.md](effects-chain.md#as-built)): only the 2× time to zero at Delay 1 ms, Feedback 100% moved. Once a block they read 2,108 ms to zero at 2× for Delay 1 ms, Feedback 100% (the halfbands' flush, not the lines').*
 
 - **Unflushed, a feedback line never empties.** k times the smallest subnormal rounds back to the smallest subnormal for any k above 0.5, so the loop holds it for good: 380,000 subnormal outputs in 20 s at 1×, and never zero. Flushing every write below FLT_MIN ends it. At 2× the halfbands' own flush hides this at the output, but not in the lines.
 - **The tail is long, and exact zero is far away.** At Delay 40 ms and Feedback 100% the echo loses 0.9 dB a pass: −120 dB after 5.5 s, exact zero after more than 20 s (about 35 s by the arithmetic: 830 passes of 42.5 ms). The engine's at-rest check (M1.8) needs a quiet threshold here, not exact zero: the phaser's question, sharper.
@@ -436,6 +438,8 @@ Chosen by the project owner on 2026-11-29: every recommendation and the hand-off
 - **The hand-offs** to tasks 5, 6 and 8, M1.8, M1.9, M1.10, M1.11 and R1, as listed above.
 
 ## As built
+
+*Amended 2026-12-03 (M1.7 task 8, [effects-chain.md](effects-chain.md#as-built)): The `Oversampler`'s states are flushed every 64 host samples counted from the start (`flushGridSamples`), not once a block. Once a block, a decay to silence depended on the host's blocks below FLT_MIN; the chain's stage-1 test found it. The prototype changed with the library, so the bit-for-bit tests still hold; table 10 moved by 3 ms in one row and is re-measured.*
 
 Stage 2 (2026-11-29) built the decision in `libs/dsp`, bit for bit the prototype's decided settings (`Settings{}` in [chorus_candidates.hpp](../../tests/dsp/effects/chorus_candidates.hpp)).
 

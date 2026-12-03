@@ -22,6 +22,7 @@
 #include <anoesis/dsp/effects/delay.hpp>
 #include <anoesis/dsp/effects/delay_line.hpp>
 #include <anoesis/dsp/effects/distortion.hpp>
+#include <anoesis/dsp/effects/effects_chain.hpp>
 #include <anoesis/dsp/effects/eq.hpp>
 #include <anoesis/dsp/effects/phaser.hpp>
 #include <anoesis/dsp/effects/reverb.hpp>
