@@ -32,8 +32,9 @@ namespace lib = anoesis::dsp::engine;
 namespace
 {
 
-static_assert(static_cast<int>(lib::Param::count) == static_cast<int>(Param::count));
+// The prototype's parameters are the library's first ones (task 2's follow).
 static_assert(static_cast<int>(lib::Param::mainVolume) == static_cast<int>(Param::mainVolume));
+static_assert(static_cast<int>(Param::count) == static_cast<int>(Param::mainVolume) + 1);
 
 const Settings defaults;
 

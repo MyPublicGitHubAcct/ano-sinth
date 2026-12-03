@@ -287,8 +287,11 @@ inline Buffer renderSynthNotes(const Setup& s, std::span<const lib::EngineEvent>
 /// arpeggiator's switch and settings (fast Time values, so it plays), the
 /// tempo, All Notes Off and Reset All Controllers (rarely), and a few of
 /// task 1's parameters; then `silence` samples with no input at all; then a
-/// last key.
-[[nodiscard]] inline std::vector<In> busyScript(std::uint64_t seed, std::size_t length, std::size_t silence)
+/// last key. `full` adds the rest (M1.8 task 2, stage 2): keys on channels 0
+/// to 2, All Sound Off (rarely), Wrap, Step Transpose and Hold, Sync and Time
+/// in ms, in place of a quarter of the events.
+[[nodiscard]] inline std::vector<In> busyScript(std::uint64_t seed, std::size_t length, std::size_t silence,
+                                                bool full = false)
 {
     dsp::Random random(seed);
     std::vector<In> e{control(0, Ctl::arpSwitch, 1.0f), control(0, Ctl::arpTime, 24.0f)};
@@ -298,6 +301,38 @@ inline Buffer renderSynthNotes(const Setup& s, std::span<const lib::EngineEvent>
         const auto r = random.nextUint32();
         const auto u = random.nextUnipolar();
         const int k = 40 + static_cast<int>((r >> 8U) % 36);
+        const auto channel = full ? static_cast<std::uint8_t>((r >> 26U) & 1U) : std::uint8_t{0};
+        const auto step = static_cast<std::uint8_t>(r >> 28U);
+        if (full && ((r >> 24U) & 3U) == 0)
+        {
+            switch ((r >> 12U) % 7)
+            {
+            case 0:
+                e.push_back(control(t, Ctl::arpWrap, std::floor(16.99f * u)));
+                break;
+            case 1:
+                e.push_back(control(t, Ctl::stepTranspose, std::floor(24.99f * u) - 12.0f, step));
+                break;
+            case 2:
+                e.push_back(control(t, Ctl::stepHold, u > 0.5f ? 1.0f : 0.0f, step));
+                break;
+            case 3:
+                e.push_back(control(t, Ctl::arpSync, u > 0.3f ? 1.0f : 0.0f));
+                break;
+            case 4:
+                e.push_back(control(t, Ctl::arpTimeMilliseconds, 20.0f + (180.0f * u)));
+                break;
+            case 5:
+                // All Sound Off, rarely; else a key on channel 2.
+                e.push_back(u < 0.1f ? cc(t, 120, 0) : key(t, k, 100, 2));
+                break;
+            default:
+                e.push_back(release(t, k, 2));
+                break;
+            }
+            t += 1 + ((r >> 20U) % 400);
+            continue;
+        }
         switch (r % 32)
         {
         case 0:
@@ -307,16 +342,16 @@ inline Buffer renderSynthNotes(const Setup& s, std::span<const lib::EngineEvent>
         case 4:
         case 5:
         case 6:
-            e.push_back(key(t, k, 1 + static_cast<int>((r >> 16U) % 127)));
+            e.push_back(key(t, k, 1 + static_cast<int>((r >> 16U) % 127), channel));
             break;
         case 7:
         case 8:
         case 9:
-            e.push_back(release(t, k));
+            e.push_back(release(t, k, channel));
             break;
         case 10:
         case 11:
-            e.push_back(key(t, k, 0)); // a note-off as a note-on at velocity 0
+            e.push_back(key(t, k, 0, channel)); // a note-off as a note-on at velocity 0
             break;
         case 12:
             e.push_back(cc(t, 64, u > 0.5f ? 127 : 0));

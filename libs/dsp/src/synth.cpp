@@ -3,15 +3,19 @@
 
 #include <anoesis/dsp/engine/synth.hpp>
 
+#include <anoesis/dsp/control/note_value.hpp>
 #include <anoesis/dsp/core/denormals.hpp>
 #include <anoesis/dsp/filters/ladder_filter.hpp>
 #include <anoesis/dsp/oscillators/waveform.hpp>
+#include <anoesis/dsp/sequencing/arp_modes.hpp>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <span>
+#include <utility>
 
 namespace anoesis::dsp::engine
 {
@@ -41,29 +45,143 @@ namespace
     return e.kind == EventKind::parameter && splitsVoices(e.param);
 }
 
-/// Whether a voice knob changes at `at` among the events from `e` on.
-[[nodiscard]] bool voiceKnobAt(std::span<const EngineEvent> events, std::size_t e, std::size_t at, std::size_t base,
-                               std::size_t n) noexcept
-{
-    for (; e < events.size() && sampleOf(events[e], base, n) == at; ++e)
-    {
-        if (splitsTheVoices(events[e]))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 [[nodiscard]] bool on(float value) noexcept
 {
     return value > 0.5f;
 }
 
+constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+constexpr int resetControllers = 121;
+
+/// Task 2's events take effect at the block's last sample at the latest.
+[[nodiscard]] bool atLastSampleAtLatest(const EngineEvent& e) noexcept
+{
+    return e.kind == EventKind::midi || e.kind == EventKind::tempo ||
+           (e.kind == EventKind::parameter && e.param > Param::mainVolume);
+}
+
+[[nodiscard]] bool isController(const EngineEvent& e, int number) noexcept
+{
+    return e.kind == EventKind::midi && e.midi.kind == MidiKind::controller && e.midi.number == number;
+}
+
+/// Task 2's events straight to the allocator: Polyphony, Mono Legato, the
+/// bend and CC 121's centred bend.
+[[nodiscard]] bool isDirect(const EngineEvent& e) noexcept
+{
+    if (e.kind == EventKind::parameter)
+    {
+        return e.param == Param::polyphony || e.param == Param::monoLegato;
+    }
+    return (e.kind == EventKind::midi && e.midi.kind == MidiKind::pitchBend) || isController(e, resetControllers);
+}
+
+[[nodiscard]] VoiceEvent directEvent(const EngineEvent& e) noexcept
+{
+    if (e.kind == EventKind::note)
+    {
+        return e.note;
+    }
+    if (e.kind == EventKind::parameter)
+    {
+        if (e.param == Param::polyphony)
+        {
+            return {.kind = VoiceEventKind::polyphony, .value = static_cast<int>(e.value)};
+        }
+        return {.kind = VoiceEventKind::monoLegato, .value = on(e.value) ? 1 : 0};
+    }
+    if (e.midi.kind == MidiKind::pitchBend)
+    {
+        return {.kind = VoiceEventKind::pitchBend, .value = std::clamp(e.midi.value, 0, 16383)};
+    }
+    return {.kind = VoiceEventKind::pitchBend, .value = 8192}; // CC 121
+}
+
+[[nodiscard]] bool isSwitch(const EngineEvent& e) noexcept
+{
+    return e.kind == EventKind::parameter && e.param == Param::arpSwitch;
+}
+
+[[nodiscard]] bool isArpSettingEvent(const EngineEvent& e) noexcept
+{
+    return e.kind == EventKind::parameter && isArpSetting(e.param);
+}
+
+/// The router's input for `e`, if it has one: the switch, a key (velocity
+/// 0 a note-off; keys outside 0-127 ignored), the pedal, All Notes Off (CC
+/// 120 and 123) or the pedal up (CC 121).
+[[nodiscard]] bool routerInputOf(const EngineEvent& e, std::size_t offset, sequencing::RouterEvent& in) noexcept
+{
+    using sequencing::RouterInput;
+    if (isSwitch(e))
+    {
+        in = {.offset = offset, .kind = RouterInput::arpSwitch, .on = on(e.value)};
+        return true;
+    }
+    if (e.kind != EventKind::midi)
+    {
+        return false;
+    }
+    const auto& m = e.midi;
+    switch (m.kind)
+    {
+    case MidiKind::noteOn:
+    case MidiKind::noteOff:
+    {
+        if (m.number < 0 || m.number > 127)
+        {
+            return false;
+        }
+        const bool pressed = m.kind == MidiKind::noteOn && m.value > 0;
+        in = {
+            .offset = offset,
+            .kind = RouterInput::key,
+            .on = pressed,
+            .key = m.number,
+            .channel = static_cast<int>(m.channel % Synth::Allocator::channelCount),
+        };
+        if (pressed)
+        {
+            in.velocity = m.value;
+        }
+        return true;
+    }
+    case MidiKind::controller:
+        switch (m.number)
+        {
+        case 64:
+            in = {.offset = offset, .kind = RouterInput::pedal, .on = m.value >= 64};
+            return true;
+        case 120:
+        case 123:
+            in = {.offset = offset, .kind = RouterInput::allNotesOff};
+            return true;
+        case resetControllers:
+            in = {.offset = offset, .kind = RouterInput::pedal, .on = false};
+            return true;
+        default:
+            return false; // the wheel: task 3; a knob's CC: M1.9's map
+        }
+    case MidiKind::pitchBend:
+    case MidiKind::channelPressure:
+    case MidiKind::polyPressure:
+    case MidiKind::programChange:
+        return false;
+    }
+    return false;
+}
+
 } // namespace
 
-Synth::Synth(const MinBlepTable& table, std::uint64_t seed) : allocator(std::make_unique<Allocator>(seed, table))
+Synth::Synth(const MinBlepTable& table, std::uint64_t seed)
+    : allocator(std::make_unique<Allocator>(seed, table)),
+      arpRouter(std::make_unique<sequencing::ArpRouter>(voiceSeed(seed, Allocator::maxVoices))),
+      scratch(std::make_unique<RouterScratch>())
 {
+    arpRouter->setPattern(pattern);
+    arpRouter->setSteps(steps);
+    arpRouter->setClock(clockSettings);
+    arpRouter->setSwitchAtReset(false);
     for (auto* r : {cutoffs.data(), &cutoffs[1], &controlCutoff})
     {
         r->setRampTime(rampSeconds);
@@ -94,8 +212,25 @@ void Synth::prepare(const ProcessSpec& spec) noexcept
     mainVolume.prepare(stereo);
     peakMeter.prepare(stereo);
     guard.prepare(stereo);
+    arpRouter->prepare(static_cast<double>(spec.sampleRate));
+    stepVelocityRamp.prepare(static_cast<double>(spec.sampleRate));
     noteCount = 0;
     clock = 0;
+    carriedCount = 0;
+    hasPendingTempo = false;
+    droppedCount = 0;
+}
+
+void Synth::configureArp(const sequencing::PatternSettings& patternSettings, const sequencing::ArpSteps& stepSettings,
+                         const sequencing::ArpClockSettings& clockValues) noexcept
+{
+    pattern = patternSettings;
+    steps = stepSettings;
+    clockSettings = clockValues;
+    arpRouter->setPattern(pattern);
+    arpRouter->setSteps(steps);
+    arpRouter->setClock(clockSettings);
+    arpRouter->setSwitchAtReset(steps.enabled);
 }
 
 void Synth::reset() noexcept
@@ -109,8 +244,13 @@ void Synth::reset() noexcept
     mainVolume.reset();
     peakMeter.reset();
     guard.reset();
+    (*arpRouter).reset();
+    stepVelocityRamp.reset();
     noteCount = 0;
     clock = 0;
+    carriedCount = 0;
+    hasPendingTempo = false;
+    droppedCount = 0;
 }
 
 void Synth::setImmediately(Param p, float value, std::uint8_t index) noexcept
@@ -262,9 +402,85 @@ void Synth::set(Param p, float value, std::uint8_t index) noexcept
     case Param::mainVolume:
         mainVolume.setGain(value);
         break;
+    // Task 2's, here only from setImmediately(): in process() they are events
+    // in the stream.
+    case Param::polyphony:
+        allocator->setPolyphony(static_cast<std::size_t>(std::max(static_cast<int>(value), 0)));
+        break;
+    case Param::monoLegato:
+        allocator->setMonoLegato(on(value));
+        break;
+    case Param::arpSwitch:
+        arpRouter->setSwitchAtReset(on(value));
+        break;
+    case Param::arpMode:
+    case Param::arpOctave:
+    case Param::arpWrap:
+    case Param::arpGate:
+    case Param::arpSwing:
+    case Param::arpTime:
+    case Param::arpTimeMilliseconds:
+    case Param::arpSync:
+    case Param::arpVelocity:
+    case Param::stepVelocity:
+    case Param::stepTranspose:
+    case Param::stepHold:
+        applyArp(p, value, index);
+        break;
     case Param::count:
         break;
     }
+}
+
+void Synth::applyArp(Param p, float value, std::uint8_t index) noexcept
+{
+    const auto step = std::min<std::size_t>(index, sequencing::stepCount - 1);
+    const auto whole = static_cast<int>(value);
+    switch (p)
+    {
+    case Param::arpMode:
+        pattern.mode = static_cast<sequencing::ArpMode>(std::clamp(whole, 0, 9));
+        break;
+    case Param::arpOctave:
+        pattern.octaves = static_cast<std::size_t>(std::clamp(whole, 1, 4));
+        break;
+    case Param::arpWrap:
+        pattern.wrap = static_cast<std::size_t>(std::clamp(whole, 0, 16));
+        break;
+    case Param::stepTranspose:
+        pattern.transpose[step] = whole;
+        break;
+    case Param::arpVelocity:
+        steps.velocity = static_cast<sequencing::VelocityMode>(std::clamp(whole, 0, 4));
+        break;
+    case Param::stepVelocity:
+        steps.steps[step].velocity = whole;
+        break;
+    case Param::stepHold:
+        steps.steps[step].hold = on(value);
+        break;
+    case Param::arpGate:
+        clockSettings.gate = std::clamp(static_cast<double>(value), 0.0, 1.0);
+        break;
+    case Param::arpSwing:
+        clockSettings.swing = std::clamp(static_cast<double>(value), 0.0, 200.0);
+        break;
+    case Param::arpTime:
+        clockSettings.value = syncNoteValues[std::min<std::size_t>(static_cast<std::size_t>(std::max(value, 0.0f)),
+                                                                   syncNoteValues.size() - 1)];
+        break;
+    case Param::arpTimeMilliseconds:
+        clockSettings.milliseconds = std::max(static_cast<double>(value), 0.0);
+        break;
+    case Param::arpSync:
+        clockSettings.source = on(value) ? sequencing::ArpTimeSource::synced : sequencing::ArpTimeSource::milliseconds;
+        break;
+    default:
+        return;
+    }
+    arpRouter->setPattern(pattern);
+    arpRouter->setSteps(steps);
+    arpRouter->setClock(clockSettings);
 }
 
 std::array<LinearSmoother*, 8> Synth::ramps() noexcept
@@ -336,76 +552,36 @@ void Synth::handOver(const AudioBlock& out, std::size_t from, std::size_t to) no
 void Synth::renderVoices(const AudioBlock& out, std::span<const EngineEvent> events, std::size_t base) noexcept
 {
     const auto n = out.numSamples();
-    const auto push = [&](const EngineEvent& ev, std::size_t offset)
+    beginStream(events, base, n);
+    if (n == 0)
     {
-        notes[noteCount] = ev.note;
-        notes[noteCount].offset = offset;
-        ++noteCount;
-    };
+        carryEmptyBlock();
+    }
     std::size_t from = 0;
-    std::size_t e = 0;
     while (true)
     {
-        // The events at `from`: the voice knobs, then the notes.
-        std::size_t end = e;
-        while (end < events.size() && sampleOf(events[end], base, n) == from)
+        // At `from`: the voice knobs, then the direct events, then the router's.
+        while (nextKnobSample() == from)
         {
-            ++end;
+            const auto& k = stream[knobCursor];
+            set(k.param, k.value, k.index);
+            ++knobCursor;
         }
-        for (std::size_t i = e; i < end; ++i)
-        {
-            if (splitsTheVoices(events[i]))
-            {
-                set(events[i].param, events[i].value, events[i].index);
-            }
-        }
-        for (std::size_t i = e; i < end; ++i)
-        {
-            if (events[i].kind == EventKind::note)
-            {
-                if (noteCount == noteCapacity)
-                {
-                    handOver(out, from, from); // a full buffer at one sample: no audio
-                }
-                push(events[i], 0);
-            }
-        }
-        e = end;
+        pushNotesAt(out, from);
         if (from >= n)
         {
             break;
         }
-        // The notes up to the next sample where a voice knob changes, or
-        // where the buffer is full.
-        std::size_t to = n;
-        std::size_t checked = from;
-        while (e < events.size())
+        // The notes up to the next voice knob, or to where the buffer is full.
+        auto to = std::min(nextKnobSample(), n);
+        for (auto at = nextNoteSample(); at < to; at = nextNoteSample())
         {
-            const auto at = sampleOf(events[e], base, n);
-            if (at >= n)
+            if (noteCount == noteCapacity)
             {
-                to = n;
+                to = at;
                 break;
             }
-            if (at != checked)
-            {
-                checked = at;
-                if (voiceKnobAt(events, e, at, base, n))
-                {
-                    to = at;
-                    break;
-                }
-            }
-            if (events[e].kind == EventKind::note)
-            {
-                if (noteCount == noteCapacity)
-                {
-                    to = at;
-                    break;
-                }
-                push(events[e], at - from);
-            }
-            ++e;
+            pushNextNote(at - from);
         }
         handOver(out, from, to);
         from = to;
@@ -416,13 +592,313 @@ void Synth::renderVoices(const AudioBlock& out, std::span<const EngineEvent> eve
     }
 }
 
+void Synth::beginStream(std::span<const EngineEvent> events, std::size_t base, std::size_t n) noexcept
+{
+    stream = events;
+    streamBase = base;
+    streamLength = n;
+    streamTime = clock;
+    knobCursor = 0;
+    noteCursor = 0;
+    directCursor = 0;
+    inputCursor = 0;
+    arpCursor = 0;
+    pieceFrom = 0;
+    pieceTo = 0;
+    routedCount = 0;
+    routedNext = 0;
+}
+
+std::size_t Synth::sampleIn(const EngineEvent& e) const noexcept
+{
+    const auto at = sampleOf(e, streamBase, streamLength);
+    return atLastSampleAtLatest(e) ? std::min(at, std::max<std::size_t>(streamLength, 1) - 1) : at;
+}
+
+std::size_t Synth::nextKnobSample() noexcept
+{
+    while (knobCursor < stream.size() && !splitsTheVoices(stream[knobCursor]))
+    {
+        ++knobCursor;
+    }
+    return knobCursor < stream.size() ? sampleOf(stream[knobCursor], streamBase, streamLength) : none;
+}
+
+std::size_t Synth::nextDirect() noexcept
+{
+    // Task 1's VoiceEvents can take effect after the last sample and task 2's
+    // can't, so each has its cursor; between them, the list's order.
+    while (noteCursor < stream.size() && stream[noteCursor].kind != EventKind::note)
+    {
+        ++noteCursor;
+    }
+    while (directCursor < stream.size() && !isDirect(stream[directCursor]))
+    {
+        ++directCursor;
+    }
+    if (noteCursor == stream.size() || directCursor == stream.size())
+    {
+        return std::min(noteCursor, directCursor);
+    }
+    const auto a = sampleIn(stream[noteCursor]);
+    const auto b = sampleIn(stream[directCursor]);
+    return a < b || (a == b && noteCursor < directCursor) ? noteCursor : directCursor;
+}
+
+std::size_t Synth::nextRoutedSample() noexcept
+{
+    while (routedNext == routedCount && pieceTo < streamLength)
+    {
+        runPiece();
+    }
+    return routedNext < routedCount ? pieceFrom + scratch->out[routedNext].offset : none;
+}
+
+std::size_t Synth::nextNoteSample() noexcept
+{
+    const auto d = nextDirect();
+    const auto direct = d < stream.size() ? sampleIn(stream[d]) : none;
+    return std::min(direct, nextRoutedSample());
+}
+
+void Synth::pushNextNote(std::size_t offset) noexcept
+{
+    const auto d = nextDirect();
+    const auto direct = d < stream.size() ? sampleIn(stream[d]) : none;
+    VoiceEvent v;
+    if (direct <= nextRoutedSample())
+    {
+        v = directEvent(stream[d]);
+        (d == noteCursor ? noteCursor : directCursor) += 1;
+    }
+    else
+    {
+        v = scratch->out[routedNext];
+        ++routedNext;
+    }
+    v.offset = offset;
+    notes[noteCount] = v;
+    ++noteCount;
+}
+
+void Synth::pushNotesAt(const AudioBlock& out, std::size_t at) noexcept
+{
+    while (nextNoteSample() == at)
+    {
+        if (noteCount == noteCapacity)
+        {
+            handOver(out, at, at); // a full buffer at one sample: no audio
+        }
+        pushNextNote(0);
+    }
+}
+
+void Synth::runPiece() noexcept
+{
+    const auto from = pieceTo;
+    // The arpeggiator's settings at `from` take effect; the next ends the piece.
+    auto to = std::min(streamLength, from + routerPieceSamples);
+    for (; arpCursor < stream.size(); ++arpCursor)
+    {
+        const auto& e = stream[arpCursor];
+        if (!isArpSettingEvent(e))
+        {
+            continue;
+        }
+        const auto at = sampleIn(e);
+        if (at > from)
+        {
+            to = std::min(to, at);
+            break;
+        }
+        applyArp(e.param, e.value, e.index);
+    }
+    std::size_t inputCount = 0;
+    std::size_t tempoCount = 0;
+    to = gatherInputs(from, to, inputCount, tempoCount);
+    auto& s = *scratch;
+    const sequencing::ArpInput host{.tempo = std::span<const sequencing::ArpTempo>{s.tempo}.first(tempoCount)};
+    const auto w = arpRouter->process(to - from, std::span<const sequencing::RouterEvent>{s.inputs}.first(inputCount),
+                                      host, s.out, s.values);
+    droppedCount += w.dropped + w.valuesDropped;
+    // Step Velocity's values at their own samples: no voice reads the ramp
+    // yet (task 3 wires it), so nothing splits at them.
+    for (std::size_t j = 0; j < w.values; ++j)
+    {
+        stepVelocityRamp.set(streamTime + from + s.values[j].offset, s.values[j].value);
+    }
+    pieceFrom = from;
+    pieceTo = to;
+    routedCount = w.count;
+    routedNext = 0;
+}
+
+std::size_t Synth::gatherInputs(std::size_t from, std::size_t to, std::size_t& inputCount,
+                                std::size_t& tempoCount) noexcept
+{
+    auto& s = *scratch;
+    const auto addInput = [&](sequencing::RouterEvent in, std::size_t offset)
+    {
+        if (inputCount < routerInputRoom)
+        {
+            in.offset = offset;
+            s.inputs[inputCount] = in;
+            ++inputCount;
+        }
+        else
+        {
+            ++droppedCount;
+        }
+    };
+    const auto addTempo = [&](double bpm, std::size_t offset)
+    {
+        if (tempoCount < routerTempoRoom)
+        {
+            s.tempo[tempoCount] = {.offset = offset, .bpm = bpm};
+            ++tempoCount;
+        }
+        else
+        {
+            ++droppedCount;
+        }
+    };
+    const bool blockStart = streamBase == 0 && from == 0;
+    if (blockStart && hasPendingTempo)
+    {
+        addTempo(pendingTempo, 0);
+        hasPendingTempo = false;
+    }
+    const auto isInput = [](const EngineEvent& e)
+    {
+        sequencing::RouterEvent in;
+        return e.kind == EventKind::tempo || routerInputOf(e, 0, in);
+    };
+    bool carriedHere = blockStart && carriedCount > 0;
+    while (true)
+    {
+        while (inputCursor < stream.size() && !isInput(stream[inputCursor]))
+        {
+            ++inputCursor;
+        }
+        auto at = inputCursor < stream.size() ? sampleIn(stream[inputCursor]) : none;
+        if (carriedHere)
+        {
+            at = 0; // the carried inputs, at the block's first sample
+        }
+        if (at >= to)
+        {
+            return to;
+        }
+        // The group at `at`: what it needs, then the switches, then the rest.
+        auto end = inputCursor;
+        std::size_t inputs = carriedHere ? carriedCount : 0;
+        std::size_t tempos = 0;
+        for (; end < stream.size() && (!isInput(stream[end]) || sampleIn(stream[end]) == at); ++end)
+        {
+            if (isInput(stream[end]))
+            {
+                (stream[end].kind == EventKind::tempo ? tempos : inputs) += 1;
+            }
+        }
+        if (at > from && (inputCount + inputs > routerInputRoom || tempoCount + tempos > routerTempoRoom))
+        {
+            return at; // the piece ends before it; the next starts with it
+        }
+        const auto offset = at - from;
+        for (const bool switches : {true, false})
+        {
+            for (std::size_t c = 0; carriedHere && c < carriedCount; ++c)
+            {
+                if ((s.carried[c].kind == sequencing::RouterInput::arpSwitch) == switches)
+                {
+                    addInput(s.carried[c], offset);
+                }
+            }
+            for (auto i = inputCursor; i < end; ++i)
+            {
+                sequencing::RouterEvent in;
+                if (isSwitch(stream[i]) == switches && routerInputOf(stream[i], offset, in))
+                {
+                    addInput(in, offset);
+                }
+            }
+        }
+        for (auto i = inputCursor; i < end; ++i)
+        {
+            if (stream[i].kind == EventKind::tempo)
+            {
+                addTempo(stream[i].bpm, offset);
+            }
+        }
+        if (carriedHere)
+        {
+            carriedCount = 0;
+            carriedHere = false;
+        }
+        inputCursor = end;
+    }
+}
+
+void Synth::carryEmptyBlock() noexcept
+{
+    // The router can't take an empty block: its inputs wait for the next
+    // block's first sample, the switches first; the last tempo too.
+    auto& s = *scratch;
+    std::size_t count = 0;
+    const auto carry = [&](const sequencing::RouterEvent& in)
+    {
+        if (count < carriedRoom)
+        {
+            s.inputs[count] = in;
+            s.inputs[count].offset = 0;
+            ++count;
+        }
+        else
+        {
+            ++droppedCount;
+        }
+    };
+    for (const bool switches : {true, false})
+    {
+        for (std::size_t c = 0; c < carriedCount; ++c)
+        {
+            if ((s.carried[c].kind == sequencing::RouterInput::arpSwitch) == switches)
+            {
+                carry(s.carried[c]);
+            }
+        }
+        for (const auto& e : stream)
+        {
+            sequencing::RouterEvent in;
+            if (isSwitch(e) == switches && routerInputOf(e, 0, in))
+            {
+                carry(in);
+            }
+        }
+    }
+    std::copy_n(s.inputs.begin(), count, s.carried.begin());
+    carriedCount = count;
+    for (const auto& e : stream)
+    {
+        if (e.kind == EventKind::tempo)
+        {
+            pendingTempo = e.bpm;
+            hasPendingTempo = true;
+        }
+        else if (isArpSettingEvent(e))
+        {
+            applyArp(e.param, e.value, e.index);
+        }
+    }
+}
+
 void Synth::renderOutput(const AudioBlock& out, std::span<const EngineEvent> events, std::size_t base) noexcept
 {
     const auto n = out.numSamples();
     std::size_t from = 0;
     for (const auto& ev : events)
     {
-        if (ev.kind != EventKind::parameter || splitsVoices(ev.param))
+        if (ev.kind != EventKind::parameter || ev.param != Param::mainVolume)
         {
             continue;
         }

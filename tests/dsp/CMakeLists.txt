@@ -44,6 +44,7 @@ add_executable(anoesis_dsp_tests
     engine/engine_report.cpp
     engine/midi_candidates_test.cpp
     engine/midi_report.cpp
+    engine/synth_midi_test.cpp
     engine/synth_test.cpp
     effects/chain_candidates_test.cpp
     effects/chain_report.cpp

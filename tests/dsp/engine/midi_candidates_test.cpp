@@ -67,6 +67,9 @@ std::vector<In> fromScript(const std::vector<arp_voice::ScriptIn>& script)
         case seq::RouterInput::arpSwitch:
             in.push_back(control(at, Ctl::arpSwitch, s.on ? 1.0f : 0.0f));
             break;
+        case seq::RouterInput::allNotesOff:
+            in.push_back(cc(at, 123, 0));
+            break;
         }
     }
     return sorted(std::move(in));

@@ -6,6 +6,32 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-03: M1.8 task 2, MIDI in, as built
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-midi]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([engine-midi.md](../dsp/engine-midi.md#cpu-stage-2)): stage 1's setup, with the library's MIDI path (`dsp::engine::Synth` given the keys as MIDI events, the arpeggiator set by `configureArp()`) beside the prototype.
+
+| Benchmark | µs / block | stage 1 |
+|---|---:|---:|
+| keys through: the Synth alone (floor) | 1,089.4 | 1,084.7 |
+| keys through: the prototype, stream | 1,083.3 | 1,086.0 |
+| keys through: the prototype, splitVoices | 1,086.6 | 1,087.4 |
+| **keys through: the library** | **1,088.3** | — |
+| busy arpeggiator: the Synth replaying its notes (floor) | 443.8 | 443.9 |
+| busy arpeggiator: the prototype, stream, Step Velocity unsplit (decided) | 456.7 | 446.1 |
+| busy arpeggiator: the prototype, stream, Step Velocity split | 457.5 | 451.3 |
+| busy arpeggiator: the prototype, splitVoices | 462.1 | 458.1 |
+| busy arpeggiator: the prototype, wholeBlock | 459.5 | 450.2 |
+| **busy arpeggiator: the library** | **446.3** | — |
+
+### Observations
+
+- The library's MIDI path costs nothing measurable over the Synth given the same notes (10.20% of a core against 10.21%, 16 voices held), and 0.6% over the floor with the arpeggiator stepping every 24 samples.
+- It is 2.3% cheaper than the prototype's decided setting (446.3 against 456.7 µs): it reads the list and the router's buffer as the walk goes, where the prototype builds vectors and merges them first.
+- The prototype's decided row rose 2.4% since stage 1 with the floor unchanged. It changed since (the Step Velocity fix, the switches' lists, per-channel keys); the cause wasn't looked into.
+
+---
+
 ## 2026-12-03: per-channel notes in VoiceAllocator and ArpRouter (M1.8 task 2)
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[voice-allocation]"` and `"[arp-voices]"`, 100 samples per benchmark, three runs; the table gives each row's median.

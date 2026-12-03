@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Anoesis Audio
 
-// MIDI in, stage 1 (M1.8 task 2; docs/dsp/engine-midi.md): what the router
-// and the merge cost on top of task 1's engine, at 48 kHz in stereo blocks of
-// 512 on the init saw.
+// MIDI in (M1.8 task 2; docs/dsp/engine-midi.md): what the router and the
+// merge cost on top of task 1's engine, at 48 kHz in stereo blocks of 512 on
+// the init saw: the stage-1 prototype's candidates, and (stage 2) the library.
 //
 // - Keys through: the arpeggiator off, a 16-note chord held; the floor is the
 //   library Synth holding the same chord with no events.
@@ -108,6 +108,41 @@ private:
     Buffer out;
 };
 
+/// The library's MIDI path (stage 2): the same keys as MIDI, then nothing.
+class Library
+{
+public:
+    Library(const Arp& arp, int keyCount) : unit(std::make_unique<lib::Synth>(eng::table())), out(2, blockSize)
+    {
+        unit->voices().forEachVoice([&](lib::Synth::Voice& v) { eng::apply(v, eng::initPatch); });
+        unit->configureArp(arp.pattern, arp.steps, arp.clock);
+        unit->prepare({.sampleRate = rate, .maxBlockSize = blockSize, .numChannels = 2});
+        std::vector<lib::EngineEvent> first;
+        for (const auto& k : keys(keyCount))
+        {
+            first.push_back({
+                .offset = k.offset,
+                .kind = lib::EventKind::midi,
+                .midi = {.kind = lib::MidiKind::noteOn, .number = k.midi.number, .value = k.midi.value},
+            });
+        }
+        unit->process(out.block(), first);
+        for (int i = 0; i < 100; ++i)
+        {
+            run();
+        }
+    }
+    float run()
+    {
+        unit->process(out.block(), {});
+        return out.channel(0)[0];
+    }
+
+private:
+    std::unique_ptr<lib::Synth> unit;
+    Buffer out;
+};
+
 /// Task 1's library Synth: a held chord, or replaying captured blocks.
 class Floor
 {
@@ -179,6 +214,14 @@ TEST_CASE("MIDI in: the router and the merge on task 1's engine", "[!benchmark][
         };
     }
     {
+        const Arp off;
+        Library library(off, 16);
+        BENCHMARK("keys through: the library x512")
+        {
+            return library.run();
+        };
+    }
+    {
         const Settings decided;
         Prototype source(decided, busyArp(), 8);
         Floor floor(0, source.capture(replayBlocks));
@@ -199,6 +242,13 @@ TEST_CASE("MIDI in: the router and the merge on task 1's engine", "[!benchmark][
         BENCHMARK("busy arpeggiator: stream, Step Velocity unsplit x512")
         {
             return proto.run();
+        };
+    }
+    {
+        Library library(busyArp(), 8);
+        BENCHMARK("busy arpeggiator: the library x512")
+        {
+            return library.run();
         };
     }
     {

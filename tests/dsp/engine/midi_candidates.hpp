@@ -29,7 +29,8 @@
 //     parameters come before notes);
 //   * last: the router's, then the direct ones.
 // - SwitchAt: the arpeggiator's switch against the keys at one sample.
-//   * first: the switch before every key there (a parameter before notes);
+//   * first: the switches before every other input there, in the list's
+//     order (a parameter before notes);
 //   * listed: in the list's order (the router's own rule).
 // - Channels:
 //   * perChannel (decided): every channel, a note its channel and key in the
@@ -68,12 +69,17 @@
 //   same at every call's end. (Stage 1's unsplit mode set each value at its
 //   call's start instead; nothing read the ramp, so no table moved.)
 //
-// The prototype emulates what the router can't do yet (All Notes Off) with
-// inputs it already takes: each held key's release, the pedal up, the switch
-// off and on again (which releases the arpeggiator's notes), the pedal down
-// again. Inputs of an empty block are carried to the next one's first
-// sample (the router can't take a block of 0). Nothing allocates after
-// prepare() while the scratch's capacities hold, which the tests check.
+// All Notes Off, released, is the router's own input (RouterInput::
+// allNotesOff, built in stage 2); stage 1 emulated it with inputs the router
+// already took (each held key's release, the pedal up, the switch off and
+// on again, the pedal down again), and pedalHonoured still emulates its
+// rule. An empty block's inputs and its last tempo are carried to the next
+// one's first sample (the router can't take a block of 0). Stage 2 also
+// corrected three flaws (docs/dsp/engine-midi.md, "As built"): two switches
+// at one sample ran in reverse; an empty block's tempo was dropped; setting
+// Time forced Sync on (now arpTime, arpTimeMilliseconds and arpSync).
+// Nothing allocates after prepare() while the scratch's capacities hold,
+// which the tests check.
 
 #pragma once
 
@@ -134,19 +140,21 @@ struct Midi
 /// The parameters task 2 adds, in library units.
 enum class Ctl : std::uint8_t
 {
-    polyphony,     ///< 0-16 notes
-    monoLegato,    ///< off (0) or on
-    arpSwitch,     ///< the arpeggiator off (0) or on
-    arpMode,       ///< seq::ArpMode as a number
-    arpOctave,     ///< 1-4
-    arpWrap,       ///< 0-16
-    arpGate,       ///< 0-1
-    arpSwing,      ///< 0-200
-    arpTime,       ///< an index into dsp::syncNoteValues (Sync on)
-    arpVelocity,   ///< seq::VelocityMode as a number
-    stepVelocity,  ///< step `index`: 0-127
-    stepTranspose, ///< step `index`: semitones
-    stepHold,      ///< step `index`: off (0) or on
+    polyphony,           ///< 0-16 notes
+    monoLegato,          ///< off (0) or on
+    arpSwitch,           ///< the arpeggiator off (0) or on
+    arpMode,             ///< seq::ArpMode as a number
+    arpOctave,           ///< 1-4
+    arpWrap,             ///< 0-16
+    arpGate,             ///< 0-1
+    arpSwing,            ///< 0-200
+    arpTime,             ///< Time with Sync on: an index into dsp::syncNoteValues
+    arpTimeMilliseconds, ///< Time with Sync off, ms
+    arpSync,             ///< Sync off (0) or on
+    arpVelocity,         ///< seq::VelocityMode as a number
+    stepVelocity,        ///< step `index`: 0-127
+    stepTranspose,       ///< step `index`: semitones
+    stepHold,            ///< step `index`: off (0) or on
     count,
 };
 
@@ -325,6 +333,8 @@ public:
         stepVelocity.prepare(static_cast<double>(spec.sampleRate));
         const std::size_t room = (8 * std::max<std::size_t>(spec.maxBlockSize, 64)) + 65536;
         routerIns.reserve(room);
+        switchIns.reserve(room);
+        otherIns.reserve(room);
         carried.reserve(room);
         directs.reserve(room);
         synthEvents.reserve(room);
@@ -405,8 +415,6 @@ private:
     {
         down = {};
         held = {};
-        pedalDown = false;
-        switchOn = arpRouter->isOn();
         droppedCount = 0;
         hasPendingTempo = false;
         carried.clear();
@@ -417,6 +425,8 @@ private:
     void translate(std::span<const In> in, std::size_t n)
     {
         routerIns.clear();
+        switchIns.clear();
+        otherIns.clear();
         directs.clear();
         synthEvents.clear();
         arpChanges.clear();
@@ -424,7 +434,8 @@ private:
         cuts.clear();
         for (const auto& c : carried)
         {
-            routerIns.push_back(c);
+            (c.kind == seq::RouterInput::arpSwitch && settings.switchAt == SwitchAt::first ? switchIns : otherIns)
+                .push_back(c);
         }
         carried.clear();
         if (hasPendingTempo)
@@ -466,6 +477,22 @@ private:
                 break;
             }
         }
+        // At each sample, the switches first.
+        std::size_t a = 0;
+        std::size_t b = 0;
+        while (a < switchIns.size() || b < otherIns.size())
+        {
+            const auto at = std::min(a < switchIns.size() ? switchIns[a].offset : SIZE_MAX,
+                                     b < otherIns.size() ? otherIns[b].offset : SIZE_MAX);
+            for (; a < switchIns.size() && switchIns[a].offset == at; ++a)
+            {
+                routerIns.push_back(switchIns[a]);
+            }
+            for (; b < otherIns.size() && otherIns[b].offset == at; ++b)
+            {
+                routerIns.push_back(otherIns[b]);
+            }
+        }
     }
 
     void control(const In& e, std::size_t at)
@@ -482,21 +509,7 @@ private:
         {
             const bool on = e.value > 0.5f;
             const seq::RouterEvent sw{.offset = at, .kind = seq::RouterInput::arpSwitch, .on = on};
-            if (settings.switchAt == SwitchAt::first)
-            {
-                // Before the inputs already listed at its sample.
-                auto pos = routerIns.end();
-                while (pos != routerIns.begin() && (pos - 1)->offset == at)
-                {
-                    --pos;
-                }
-                routerIns.insert(pos, sw);
-            }
-            else
-            {
-                routerIns.push_back(sw);
-            }
-            switchOn = on;
+            (settings.switchAt == SwitchAt::first ? switchIns : otherIns).push_back(sw);
             break;
         }
         default:
@@ -573,7 +586,7 @@ private:
         const auto k = static_cast<std::size_t>(key);
         held[channel % channelCount][k] = true;
         down[k] = true;
-        routerIns.push_back({
+        otherIns.push_back({
             .offset = at,
             .kind = seq::RouterInput::key,
             .on = true,
@@ -608,14 +621,13 @@ private:
             }
         }
         down[k] = false;
-        routerIns.push_back(
+        otherIns.push_back(
             {.offset = at, .kind = seq::RouterInput::key, .on = false, .key = key, .channel = routerChannel(channel)});
     }
 
     void pedal(bool isDown, std::size_t at)
     {
-        pedalDown = isDown;
-        routerIns.push_back({.offset = at, .kind = seq::RouterInput::pedal, .on = isDown});
+        otherIns.push_back({.offset = at, .kind = seq::RouterInput::pedal, .on = isDown});
     }
 
     void allNotesOff(std::size_t at, AllNotesOff mode)
@@ -624,6 +636,14 @@ private:
         {
             return;
         }
+        if (mode == AllNotesOff::released)
+        {
+            otherIns.push_back({.offset = at, .kind = seq::RouterInput::allNotesOff});
+            down = {};
+            held = {};
+            return;
+        }
+        // pedalHonoured: each held key's release, emulated.
         if (settings.channels == Channels::perChannel)
         {
             // Each channel's held keys, in channel order.
@@ -633,7 +653,7 @@ private:
                 {
                     if (held[c][k])
                     {
-                        routerIns.push_back({
+                        otherIns.push_back({
                             .offset = at,
                             .kind = seq::RouterInput::key,
                             .on = false,
@@ -650,33 +670,13 @@ private:
             {
                 if (down[k])
                 {
-                    routerIns.push_back(
+                    otherIns.push_back(
                         {.offset = at, .kind = seq::RouterInput::key, .on = false, .key = static_cast<int>(k)});
                 }
             }
         }
         down = {};
         held = {};
-        if (mode == AllNotesOff::pedalHonoured)
-        {
-            return;
-        }
-        const bool wasDown = pedalDown;
-        if (wasDown)
-        {
-            routerIns.push_back({.offset = at, .kind = seq::RouterInput::pedal, .on = false});
-        }
-        if (switchOn)
-        {
-            // Off releases the arpeggiator's notes at once; on again joins
-            // the running clock with no keys.
-            routerIns.push_back({.offset = at, .kind = seq::RouterInput::arpSwitch, .on = false});
-            routerIns.push_back({.offset = at, .kind = seq::RouterInput::arpSwitch, .on = true});
-        }
-        if (wasDown)
-        {
-            routerIns.push_back({.offset = at, .kind = seq::RouterInput::pedal, .on = true});
-        }
     }
 
     void allSoundOff(std::size_t at)
@@ -734,7 +734,12 @@ private:
         case Ctl::arpTime:
             clock.value = dsp::syncNoteValues[std::min<std::size_t>(static_cast<std::size_t>(std::max(c.value, 0.0f)),
                                                                     dsp::syncNoteValues.size() - 1)];
-            clock.source = seq::ArpTimeSource::synced;
+            break;
+        case Ctl::arpTimeMilliseconds:
+            clock.milliseconds = std::max(static_cast<double>(c.value), 0.0);
+            break;
+        case Ctl::arpSync:
+            clock.source = c.value > 0.5f ? seq::ArpTimeSource::synced : seq::ArpTimeSource::milliseconds;
             break;
         default:
             break;
@@ -761,6 +766,11 @@ private:
             for (const auto& c : arpChanges)
             {
                 applyArp(c);
+            }
+            if (!tempos.empty())
+            {
+                pendingTempo = tempos.back().bpm;
+                hasPendingTempo = true;
             }
             return;
         }
@@ -985,13 +995,13 @@ private:
 
     std::array<bool, keyCount> down{};                           ///< keys passed to the router as down
     std::array<std::array<bool, keyCount>, channelCount> held{}; ///< keys down per channel
-    bool pedalDown = false;
-    bool switchOn = false;
     double pendingTempo = 120.0;
     bool hasPendingTempo = false;
     std::size_t droppedCount = 0;
 
     std::vector<seq::RouterEvent> routerIns;
+    std::vector<seq::RouterEvent> switchIns;
+    std::vector<seq::RouterEvent> otherIns;
     std::vector<seq::RouterEvent> carried;
     std::vector<dsp::VoiceEvent> directs;
     std::vector<lib::EngineEvent> synthEvents;

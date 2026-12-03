@@ -802,3 +802,117 @@ TEST_CASE("Arp router: under the pedal, a key is latched once no channel holds i
     CHECK(sameRouted(twoChannels, oneChannel));
     CHECK(noteOnCount(twoChannels) == 4);
 }
+
+// --- All Notes Off (M1.6 task 5's rule, built in M1.8 task 2; docs/dsp/engine-midi.md) -------
+
+namespace
+{
+
+seq::RouterEvent allOffIn(std::size_t at)
+{
+    return {.offset = at, .kind = seq::RouterInput::allNotesOff};
+}
+
+seq::RouterEvent switchIn(std::size_t at, bool on)
+{
+    return {.offset = at, .kind = seq::RouterInput::arpSwitch, .on = on};
+}
+
+/// The note-ons minus the note-offs up to `until`.
+long soundingAt(const std::vector<dsp::VoiceEvent>& events, std::size_t until)
+{
+    long sounding = 0;
+    for (const auto& e : events)
+    {
+        if (e.offset <= until)
+        {
+            sounding += e.kind == Kind::noteOn ? 1 : 0;
+            sounding -= e.kind == Kind::noteOff ? 1 : 0;
+        }
+    }
+    return sounding;
+}
+
+} // namespace
+
+TEST_CASE("Arp router: All Notes Off is each held key released, the pedal up, the switch off and on, the pedal down",
+          "[dsp][sequencing][arp-router][all-notes-off]")
+{
+    // The arpeggiator on, keys on three channels, the pedal down: the
+    // stage-1 prototype's emulation with the inputs the router already took.
+    const std::vector<seq::RouterEvent> before{
+        keyIn(0, 60, true, 1),    keyIn(0, 64, true, 0),     pedalIn(10, true),
+        keyIn(3000, 67, true, 2), keyIn(4000, 64, false, 0), // latched by the pedal
+    };
+    const std::vector<seq::RouterEvent> after{
+        keyIn(15000, 62, true, 0),
+        keyIn(30000, 62, false, 0), // latched again: the pedal went down again
+    };
+    auto native = before;
+    native.push_back(allOffIn(7000)); // mid-note: the step at 6000 sounds to 9000
+    native.insert(native.end(), after.begin(), after.end());
+    auto emulated = before;
+    emulated.insert(emulated.end(), {
+                                        keyIn(7000, 60, false, 1),
+                                        keyIn(7000, 67, false, 2),
+                                        pedalIn(7000, false),
+                                        switchIn(7000, false),
+                                        switchIn(7000, true),
+                                        pedalIn(7000, true),
+                                    });
+    emulated.insert(emulated.end(), after.begin(), after.end());
+
+    const auto nativeEvents = routeScript(native);
+    CHECK(sameRouted(nativeEvents, routeScript(emulated)));
+    // Every note ended at 7000, the one sounding mid-step included; only 62
+    // is played after it, to the end.
+    CHECK(soundingAt(nativeEvents, 6999) > 0);
+    CHECK(soundingAt(nativeEvents, 7000) == 0);
+    CHECK(std::ranges::none_of(nativeEvents, [](const dsp::VoiceEvent& e)
+                               { return e.offset > 7000 && e.kind == Kind::noteOn && e.value != 62; }));
+    CHECK(std::ranges::count_if(nativeEvents, [](const dsp::VoiceEvent& e)
+                                { return e.offset > 30000 && e.kind == Kind::noteOn && e.value == 62; }) > 0);
+}
+
+TEST_CASE("Arp router: switched off, All Notes Off ends the dry notes and lifts the pedal's sustain, keeping the pedal",
+          "[dsp][sequencing][arp-router][all-notes-off]")
+{
+    Library router{1};
+    router.setSwitchAtReset(false);
+    router.prepare(48000.0);
+    const auto r = route(router, 64,
+                         {
+                             keyIn(0, 60, true, 1),
+                             keyIn(0, 64, true, 0),
+                             pedalIn(5, true),
+                             allOffIn(20),
+                             keyIn(30, 62, true, 0),
+                         });
+    REQUIRE(r.dropped == 0);
+    REQUIRE(r.events.size() == 8);
+    const auto is = [&](std::size_t i, std::size_t at, Kind kind, int value)
+    {
+        return r.events[i].offset == at && r.events[i].kind == kind && r.events[i].value == value;
+    };
+    CHECK(is(0, 0, Kind::noteOn, 60));
+    CHECK(is(1, 0, Kind::noteOn, 64));
+    CHECK(is(2, 5, Kind::pedal, 127));
+    // Channel by channel: 64 on channel 0, then 60 on channel 1.
+    CHECK((is(3, 20, Kind::noteOff, 64) && r.events[3].channel == 0));
+    CHECK((is(4, 20, Kind::noteOff, 60) && r.events[4].channel == 1));
+    // The sustain lifted, then the pedal down again for what comes next.
+    CHECK(is(5, 20, Kind::pedal, 0));
+    CHECK(is(6, 20, Kind::pedal, 127));
+    CHECK(is(7, 30, Kind::noteOn, 62));
+}
+
+TEST_CASE("Arp router: All Notes Off with nothing held and the pedal up changes nothing",
+          "[dsp][sequencing][arp-router][all-notes-off]")
+{
+    Library router{1};
+    router.setSwitchAtReset(false);
+    router.prepare(48000.0);
+    const auto r = route(router, 64, {allOffIn(0), allOffIn(10), keyIn(20, 60, true, 0)});
+    REQUIRE(r.events.size() == 1);
+    CHECK((r.events[0].offset == 20 && r.events[0].kind == Kind::noteOn));
+}

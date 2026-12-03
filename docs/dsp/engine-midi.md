@@ -6,7 +6,7 @@ M1.8 task 2. Task 1 built the engine's frame, which takes notes and parameters a
 - the prototype, built on task 1's library engine, and its candidates;
 - what they measured, and the recommendations.
 
-**Status:** stage 1 done (2026-12-03); decided by the project owner the same day ([the decision](#the-decision)): every recommendation, except that notes are kept per MIDI channel now, which the allocator and the router then gained. Stage 2 next.
+**Status:** done (2026-12-03). Stage 1 measured the candidates; the project owner chose the same day ([the decision](#the-decision)): every recommendation, except that notes are kept per MIDI channel now, which the allocator and the router then gained. Stage 2 built it in `libs/dsp` ([As built](#as-built)).
 
 ## Theory
 
@@ -265,7 +265,79 @@ The prototype's `Settings{}` is the decision: stream, direct first, switch first
 - **`VoiceAllocator`** gains the channel (`VoiceEvent::channel`, built before stage 2).
 - **Tests first** (`tests/dsp/engine/synth_midi_test.cpp`): bit for bit the prototype's decided setting at host blocks 1/37/4096 and three rates over the busy script; with the arpeggiator off, task 1's renders; with it on, M1.6's harness; every new parameter; each rule both ways round (the order at a sample, the switch); the channel mode messages, velocity 0, the tempo, an empty block; the router's `allNotesOff` against the prototype's emulation; no allocation, the guard at 0, nothing dropped; every case run against an inert stub first.
 
-## What this pushes on
+## As built
+
+Stage 2 (2026-12-03) built the decision in `libs/dsp`, bit for bit the prototype's decided setting (`Settings{}` in [midi_candidates.hpp](../../tests/dsp/engine/midi_candidates.hpp)) at host blocks 1, 37 and 4096 and at 44.1, 48 and 96 kHz. Specifying it found four things the prototype did wrong or couldn't do; they were corrected in the prototype first, and the report's eight tables are unchanged to the digit ([below](#what-differs-from-the-prototype-and-why)).
+
+### The engine
+
+[synth.hpp](../../libs/dsp/include/anoesis/dsp/engine/synth.hpp) and [synth.cpp](../../libs/dsp/src/synth.cpp), namespace `anoesis::dsp::engine`, as task 1 left them plus:
+- **`EventKind::midi`**, with `MidiMessage` (a `MidiKind`, a channel, a number, a value) in `EngineEvent`, and **`EventKind::tempo`**, with `EngineEvent::bpm` (a `double`).
+- **15 `Param`s after `mainVolume`**, so task 1's order is kept: `polyphony`, `monoLegato`, `arpSwitch`, `arpMode`, `arpOctave`, `arpWrap`, `arpGate`, `arpSwing`, `arpTime` (Sync on: an index into `syncNoteValues`), `arpTimeMilliseconds` (Sync off), `arpSync`, `arpVelocity`, and per step (`index`) `stepVelocity`, `stepTranspose`, `stepHold`. `splitsVoices(p)` is now `p < mainVolume`; `isArpSetting(p)` names the settings.
+- **An owned `sequencing::ArpRouter`**, seeded `voiceSeed(seed, maxVoices)` (one past the last voice), and **Step Velocity's `ControllerRamp`** (`stepVelocity()`, read at absolute samples, task 3's to route). `configureArp(pattern, steps, clock)` sets the arpeggiator outside `process()`, its switch at reset from `steps.enabled`. `setImmediately()` takes the new parameters: Polyphony and Mono Legato straight to the allocator, the settings at once, the switch at the next `prepare()` or `reset()`. `router()` and `dropped()` are for tests.
+- **One stream per chunk.** The voices' walk from task 1 now merges two sources at each sample, after the voice knobs there:
+  - **the direct events**, in the list's order: task 1's `VoiceEvent`s, Polyphony, Mono Legato, the bend, and CC 121's centred bend;
+  - **the router's events**, whose next one the walk asks for when it needs it. The router runs ahead **piece by piece**: at most 64 samples, ending at each arpeggiator setting (applied at the next piece's start) and before an input group that wouldn't fit in 2048. Its output buffer (2048 events) is reused per piece, so the room needed doesn't grow with the host's block. Step Velocity's values are set on the ramp at their samples as each piece runs; nothing splits there.
+- **The router's inputs** are made from the list as each piece is gathered: a key from a note-on or note-off (velocity 0 a note-off; keys outside 0–127 ignored; the channel kept), the pedal from CC 64, **`RouterInput::allNotesOff`** from CC 120 and 123, the pedal up from CC 121, and the switch. **At one sample the switches come first, in the list's order, then the rest.** The host's tempo goes to the piece's `ArpTempo` list at its sample.
+- **When things take effect:** MIDI, the tempo and task 2's parameters past the block's end take effect at its last sample (task 1's notes and parameters keep their rule, after it). **An empty block** applies its direct events, parameters and arpeggiator settings at once, and carries its router inputs (up to 512, switches first) and its last tempo to the next block's first sample.
+- **Memory:** the router (36.8 KiB) and its buffers (144 KiB: 2048 inputs, 256 tempo entries, 2048 events and 2048 values out, 512 carried) are allocated with the engine; nothing allocates in `prepare()` or after.
+
+**`sequencing::ArpRouter`** gains **`RouterInput::allNotesOff`**, M1.6 task 5's rule: every key held is released on its channel (channel by channel, in key order), the pedal goes up (its latch and the allocator's sustain released), and with the arpeggiator on its notes end at once (off and on again, joining its running clock with no keys); then, if the pedal was down, it goes down again. Like a switch, it ends a piece.
+
+### What differs from the prototype and why
+
+Writing stage 2's specification found four places where the prototype was wrong or couldn't do what was decided. Each was corrected **in the prototype first**, and the stage-1 report, re-run, prints the same eight tables to the digit (none of its scripts exercised these):
+- **Two switches at one sample ran in reverse.** The prototype put each switch before the inputs already listed at its sample, so a second switch went before the first. Now the switches come first, in the list's order (an empty block's carried ones first), then the rest. A test now has two switches at one sample, both ways round.
+- **An empty block's tempo was dropped** (only the block-start candidate carried it). It is now carried to the next block's first sample, as the block's other router inputs are.
+- **Setting Time forced Sync on.** The prototype had only the synced Time, so Sync off couldn't be set. `arpTime`, `arpTimeMilliseconds` and `arpSync` are now separate, as Sylenth1's Time knob and Sync switch are (M1.6).
+- **All Notes Off was emulated**, because the router couldn't take it. Its released mode now sends the router's own input; the pedalHonoured candidate keeps the emulation.
+
+The library differs from the prototype only in its plumbing: no `Settings`, only the decided candidates' code, fixed buffers instead of vectors, the router's inputs gathered per piece from the list instead of translated per block, and the router run as the walk needs it instead of over the whole block first. Its output, Step Velocity's ramp, and what it drops are the prototype's.
+
+**Found while building it: the router's own room is per channel's keys.** `ArpRouter` holds 4 × 128 dry events and 4 × 128 arpeggiator keys per piece at one sample (sized in M1.6 for every key of one channel pressed and released). With per-channel notes, 16 channels at one sample can exceed it; past it, the events are dropped and counted (`dropped()`), as decided for every buffer. No real controller sends 512 note events at one sample, so the room is unchanged; MPE (Phase 2) should revisit it.
+
+### The tests
+
+[synth_midi_test.cpp](../../tests/dsp/engine/synth_midi_test.cpp) (`[engine][synth][midi]`, 10 cases), the library driven by the prototype's inputs through a conversion (`toLibrary`):
+- **bit for bit the prototype's decided setting at host blocks 1, 37 and 4096, at 44.1, 48 and 96 kHz**, on the init and pad patches, through the busy script and its **full variant** (new: keys on channels 0–2, CC 120, Wrap, Step Transpose and Hold, Sync off and Time in ms): the audio and Step Velocity's ramp at every block's end; no allocation, nothing dropped, the guard at 0;
+- **with the arpeggiator off, the keys reach the voices as task 1's `VoiceEvent`s would**, to the bit, at blocks 1/37/4096;
+- **a note is its channel and key**: two channels on one key, each released by its own note-off; the pedal and the bend from other channels act on both;
+- **the order at one sample, both ways round:** Polyphony before the keys it shares a sample with; the switch before the keys (and the prototype's listed candidate differs); two switches in the list's order; the bend before the keys;
+- **the messages:** velocity 0 renders as a note-off, CC 120 as CC 123, CC 121 as the bend centred and the pedal up;
+- **an empty block** (the switch, a setting, a step's transpose, keys on two channels, the bend and the tempo) renders as the same at the next block's first sample, and the tempo is heard;
+- **past the end:** MIDI, the tempo and settings past a block's end render as at its last sample;
+- **`configureArp()`, `setImmediately()` and the arpeggiator's settings**: the switch at reset either way, a setting as an event at 0, Polyphony as the allocator's; a random mode as the prototype's with the router seeded one past the last voice (and not with seed 1); Sync off with Time in ms as the prototype's, and not as the synced Time;
+- **the router's room:** 2,400 keys over six samples in one 64-sample span (more than a piece's 2,048) are all heard and render the same at host blocks of 4,096 and 13; 2,100 inputs at one sample drop exactly 52;
+- **`reset()`** clears the router, the carried inputs, the pending tempo and the ramp: the busy script's state renders the same after it.
+
+[arp_router_test.cpp](../../tests/dsp/sequencing/arp_router_test.cpp) gains 3 cases (`[all-notes-off]`): All Notes Off equals the prototype's emulation, to the event, with keys on three channels, a latch and the pedal down, and every note ends at its sample, the arpeggiator's mid-step included; switched off it ends the dry notes channel by channel and lifts, then restores, the pedal's sustain; with nothing held it changes nothing.
+
+**Red first, and against an inert `process()`.** The router's 3 cases failed before `allNotesOff` existed (the input was named first). Against a `process()` that only clears its output, all 10 of the Synth's cases fail (77 of 300 assertions). The prototype is built on the library's Synth, so it falls silent too: those cases fail on their checks that the output is heard. Then 23 deliberate breaks of the library and the router, each run against these tests and the router's. 20 were caught at once (once three were rewritten so they compiled). Three were missed, and each led to a stronger test, after which all 23 are caught:
+- **the arpeggiator seeded as voice 15**: no script played a random mode for long. The settings case now renders a random mode against the prototype with the router seeded one past the last voice, and against seed 1;
+- **Sync ignored** (Time always synced): the full busy script turned Sync off too rarely to be heard. The settings case now renders Sync off with Time in ms;
+- **All Notes Off without the switch's off and on**: the router's case put All Notes Off at sample 9000, where a step's note ended anyway (gate 50% of a 6000-sample step). Released keys don't end the arpeggiator's notes (each runs to its gate end), so the switch's off and on is needed; the case now puts it mid-note, at 7000.
+
+### CPU (stage 2)
+
+[midi_benchmark.cpp](../../tests/dsp/benchmarks/midi_benchmark.cpp) gains the library's rows (`Library`: the same keys as MIDI events, `configureArp()` for the busy arpeggiator); stage 1's setup otherwise. `tools/bench.sh "[engine-midi]"`, three runs, each row's median; Apple M1 Ultra (virtual), Apple Clang 21, relwithdebinfo.
+
+| Benchmark | µs / block | % of a core |
+|---|---:|---:|
+| keys through: task 1's Synth alone (floor) | 1,089.4 | 10.21 |
+| keys through: the prototype, stream (decided) | 1,083.3 | 10.16 |
+| keys through: the prototype, splitVoices | 1,086.6 | 10.19 |
+| **keys through: the library** | **1,088.3** | **10.20** |
+| busy arpeggiator: task 1's Synth replaying its notes (floor) | 443.8 | 4.16 |
+| busy arpeggiator: the prototype, stream, Step Velocity unsplit (decided) | 456.7 | 4.28 |
+| busy arpeggiator: the prototype, stream, Step Velocity split | 457.5 | 4.29 |
+| busy arpeggiator: the prototype, splitVoices | 462.1 | 4.33 |
+| busy arpeggiator: the prototype, wholeBlock | 459.5 | 4.31 |
+| **busy arpeggiator: the library** | **446.3** | **4.18** |
+
+- **MIDI through the library costs nothing measurable** over the Synth given the same notes: 1,088.3 against 1,089.4 µs with 16 voices held (the rows spread by 2% from run to run).
+- **The busy arpeggiator costs 2.3% less than the prototype's decided setting** (446.3 against 456.7 µs), within 0.6% of the floor. The prototype translates, runs the router and merges into vectors before calling the Synth; the library reads the list and the router's buffer as the walk goes.
+- The prototype's decided row rose from stage 1's 446.1 to 456.7 µs while the floor stayed (443.9, now 443.8). The prototype changed since (its unsplit Step Velocity fix, the switches' two lists, per-channel key tracking); it is test code, and the cause wasn't looked into. Its other rows moved by at most 1.4%.
+
 
 - **Task 3:** CC 1 and channel pressure to their `ControllerRamp`s, and CC 121 resetting them; `SourceContext::stepVelocity` pointed at the engine's ramp, and its values splitting the voices only while a route reads it.
 - **Task 4:** the phaser's LFO and the delay's times take the latest tempo once a block.
@@ -278,7 +350,9 @@ The prototype's `Settings{}` is the decision: stream, direct first, switch first
 
 - [midi_candidates_test.cpp](../../tests/dsp/engine/midi_candidates_test.cpp): the cases above, and since the decision Step Velocity's ramp against the split mode's (16 cases, `[engine-midi]`).
 - [midi_report.cpp](../../tests/dsp/engine/midi_report.cpp): the tables (`"[engine-midi-report]"`, hidden).
-- [midi_benchmark.cpp](../../tests/dsp/benchmarks/midi_benchmark.cpp): CPU (`"[engine-midi]"`, a `[!benchmark]`).
+- [midi_benchmark.cpp](../../tests/dsp/benchmarks/midi_benchmark.cpp): CPU, the prototype's candidates and the library (`"[engine-midi]"`, a `[!benchmark]`).
+- [synth_midi_test.cpp](../../tests/dsp/engine/synth_midi_test.cpp): the library as built (10 cases, `[engine][synth][midi]`; [above](#the-tests)).
+- [arp_router_test.cpp](../../tests/dsp/sequencing/arp_router_test.cpp): the router's All Notes Off (3 cases, `[all-notes-off]`).
 
 ## References
 

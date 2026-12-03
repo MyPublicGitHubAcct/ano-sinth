@@ -297,7 +297,7 @@ All 14 are caught. Four survived their first run:
   - The tempo is reported with each block (task 3). There is no transport: the arpeggiator reads no song position (S7).
   - Step Velocity's values go to the engine's `ControllerRamp` (task 4).
   - The router is called in pieces of at most 64 samples with a 2048-event buffer (recommendation 7), and the tests require 0 dropped.
-  - All Notes Off (CC 123) clears the router's keys and latch and releases the arpeggiator's notes, as switching off does, then the allocator's.
+  - All Notes Off (CC 123) clears the router's keys and latch and releases the arpeggiator's notes, as switching off does, then the allocator's. *Built in M1.8 task 2 as `RouterInput::allNotesOff` ([below](#later-all-notes-off-m18-task-2)).*
 - **M1.9 (the parameters):**
   - **Mode** (the 10, in the menu's order; persisted by the registry's keys, `"up"` … `"chord"`) and **Velocity** (Key, Hold, Step, Step + Key, Step + Hold);
   - **Time**: the synced list from 1/1 to 1/64 with T and D, and an ms range with Sync off (S4) whose shortest step keeps recommendation 7's bound;
@@ -439,6 +439,17 @@ With per-channel notes (the project owner, 2026-12-03, [engine-midi.md](engine-m
 - **The arpeggiator's key is held while any channel holds it**: a second channel's note-on is a re-press, and only the last channel's note-off releases the key (or latches it under the pedal). Its own notes are on channel 0; they never sound beside dry notes, since the switch releases one set before the other starts.
 - **The pedal and the switch act on every channel.**
 - One channel is unchanged to the bit (every earlier case passes, the bit-for-bit comparison with the prototype included). The new cases in [arp_router_test.cpp](../../tests/dsp/sequencing/arp_router_test.cpp) (`[channels]`): dry notes on their channels and released on them at the switch; two channels on one key as one channel re-pressed; the latch once no channel holds a key. The router's cost is as before (2,313 ns a block with the arpeggiator on, 1,398 off; three runs, medians).
+- **The room** (4 × 128 dry events and 4 × 128 keys per piece at one sample) was sized for one channel's keys pressed and released at one sample. Sixteen channels can exceed it; past it, events are dropped and counted, as before. It is unchanged (no controller sends 512 notes at one sample); MPE (Phase 2) should revisit it.
+
+### Later: All Notes Off (M1.8 task 2)
+
+`RouterInput::allNotesOff` is task 5's rule (recommendation 6), as M1.8 task 2 built it ([engine-midi.md](engine-midi.md#as-built)):
+- every key held is released on its channel, channel by channel and in key order within each (a dry note ends; an arpeggiator key is released, or latched while the pedal is down);
+- the pedal goes up: the latch is released, and with the switch off the allocator's sustain;
+- with the arpeggiator on, its notes end at once and it joins its running clock with no keys (the switch off and on again);
+- if the pedal was down, it goes down again, so it sustains what is played next.
+
+Like the switch, it takes effect at a piece's first sample, after the inputs before it at its sample. The engine sends it for CC 120 and CC 123. Three cases (`[all-notes-off]`): it equals the stage-1 prototype's emulation (those inputs at its sample), to the event, with keys on three channels, a latch and the pedal down, and every note ends at its sample; switched off, it ends the dry notes channel by channel and lifts, then restores, the allocator's sustain; with nothing held it changes nothing.
 
 ## Tests
 

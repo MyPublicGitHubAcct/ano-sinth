@@ -52,6 +52,14 @@
 ///   any channel holds it (or the latch), and its own notes are on channel 0.
 ///   The pedal and the switch act on every channel.
 ///
+/// - **All Notes Off** (CC 123; M1.6 task 5's rule, built in M1.8 task 2):
+///   every key held is released on its channel, the latch is cleared (the
+///   pedal up), and with the arpeggiator on its notes end at once, as
+///   switching off and on again does, joining its running clock with no keys.
+///   The pedal's state is kept: if it was down it goes down again, so it
+///   sustains what is played next. Like a switch it takes effect at a piece's
+///   first sample, after the inputs before it at its sample.
+///
 /// The engine calls it in pieces of at most pieceSamples samples with
 /// pieceEvents of room, which holds the event bound for any step of 22
 /// samples or more under Swing 200 (recommendation 7). The outputs are the
@@ -65,8 +73,9 @@ namespace anoesis::dsp::sequencing
 enum class RouterInput : std::uint8_t
 {
     key,
-    pedal,     ///< the hold pedal (CC 64)
-    arpSwitch, ///< the arpeggiator's on/off
+    pedal,       ///< the hold pedal (CC 64)
+    arpSwitch,   ///< the arpeggiator's on/off
+    allNotesOff, ///< All Notes Off (CC 123): see the class's comment
 };
 
 /// An input at a sample offset within its block (sorted by offset).
@@ -173,7 +182,7 @@ public:
                 {
                     break;
                 }
-                if (at > from && (e.kind == RouterInput::arpSwitch || !fits(e)))
+                if (at > from && (e.kind == RouterInput::arpSwitch || e.kind == RouterInput::allNotesOff || !fits(e)))
                 {
                     // The next piece starts here, with this input; those
                     // before it at this sample are carried into it.
@@ -183,6 +192,10 @@ public:
                 if (e.kind == RouterInput::arpSwitch)
                 {
                     flip(e.on, at);
+                }
+                else if (e.kind == RouterInput::allNotesOff)
+                {
+                    allNotesOff(at);
                 }
                 else
                 {
@@ -312,6 +325,42 @@ private:
                     pushKey({.offset = at, .on = false, .key = static_cast<int>(k)});
                 }
             }
+        }
+    }
+
+    /// Every held key released on its channel (channel by channel, in key
+    /// order), the pedal up, the arpeggiator's notes ended (off and on again)
+    /// if it is on, and the pedal down again if it was.
+    void allNotesOff(std::size_t at) noexcept
+    {
+        for (std::size_t c = 0; c < channelCount; ++c)
+        {
+            const auto bit = static_cast<std::uint16_t>(1U << c);
+            for (std::size_t k = 0; k < keyCount; ++k)
+            {
+                if ((down[k] & bit) != 0)
+                {
+                    const RouterEvent off{
+                        .offset = at,
+                        .kind = RouterInput::key,
+                        .on = false,
+                        .key = static_cast<int>(k),
+                        .channel = static_cast<int>(c),
+                    };
+                    handle(off, at);
+                }
+            }
+        }
+        const bool wasDown = pedalDown;
+        pedal(false, at);
+        if (switchOn)
+        {
+            flip(false, at);
+            flip(true, at);
+        }
+        if (wasDown)
+        {
+            pedal(true, at);
         }
     }
 
