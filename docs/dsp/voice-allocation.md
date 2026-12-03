@@ -500,6 +500,17 @@ Red against an inert allocator and inert voice additions: 10 of the 11 new test 
 - The allocator's bookkeeping is **about 37 ns per note event** ((2,671 − 308) ns / 64), a quarter of the prototype's 157: a pool of 16 rather than 32, and no policy switches.
 - Sixteen voices through it cost sixteen times one voice, within noise (+1% to +2.5% on these runs).
 
+## Later: MIDI channels (M1.8 task 2)
+
+The project owner chose per-channel notes for the engine (2026-12-03, [engine-midi.md](engine-midi.md#the-decision)). Before, two MIDI channels playing the same key were one key here: the first note-off released both notes, ending 7% of two parts' shared-key notes early (its table 5).
+
+- **A note is its channel and its key.** `VoiceEvent::channel` (0–15, clamped; 0 by default) reaches the voice's record; a note-off releases only the voices of its channel's note on that key (`noteOff(key, channel)`); `channelOf(i)` reads a voice's channel (−1 when free). The held keys are a 16-bit mask per key, a bit per channel.
+- **Mono Legato's stack** holds each note (channel and key in one number), so a key held on two channels stays held until both let go, and a return to the same key on another channel replays nothing ([legato-portamento.md](legato-portamento.md#later-midi-channels-m18-task-2)).
+- **Normal portamento** glides while another note is held: another key, or the same key on another channel.
+- **The pedal, the bend, Polyphony and Mono Legato act on every note**, whatever its channel.
+- **Everything played on one channel is unchanged**, to the bit: every earlier test passes as it was, the bit-for-bit comparisons with the stage-1 prototypes included. The new cases are in [legato_test.cpp](../../tests/dsp/voice/legato_test.cpp) (`[channels]`): a note-off on its own channel only, the default and the clamp, the pedal across channels, Normal's other note, and Mono Legato's stack.
+- **Cost:** the bookkeeping is about 40 ns per note event (2,894 ns for 64 events on null voices, against 2,671 when built; a different session), within a few ns of before.
+
 ## References
 
 - LennarDigital, *Sylenth1 User Manual*, v2.5, 2015, pp. 11–12 (Polyphony, Voices, the screenshot), 29 (Mono Legato, portamento), 30 (CPU tips), 31 (the CC map).

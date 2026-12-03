@@ -634,3 +634,171 @@ TEST_CASE("Arp router: 64-sample pieces with 2048 events hold every key at a 22-
     CHECK(most > 500);
     CHECK(most <= Library::pieceEvents);
 }
+
+// --- Per-channel notes (M1.8 task 2, decided 2026-12-03; docs/dsp/engine-midi.md) -------------
+
+namespace
+{
+
+seq::RouterEvent keyIn(std::size_t at, int key, bool on, int channel)
+{
+    return {.offset = at, .kind = seq::RouterInput::key, .on = on, .key = key, .velocity = 100, .channel = channel};
+}
+
+seq::RouterEvent pedalIn(std::size_t at, bool down)
+{
+    return {.offset = at, .kind = seq::RouterInput::pedal, .on = down};
+}
+
+struct Routed
+{
+    std::vector<dsp::VoiceEvent> events;
+    std::size_t dropped = 0;
+};
+
+/// One block of `n` samples through `router`.
+Routed route(Library& router, std::size_t n, const std::vector<seq::RouterEvent>& in)
+{
+    std::vector<dsp::VoiceEvent> out(Library::pieceEvents);
+    const auto w = router.process(n, in, noHost, out, noValues);
+    out.resize(w.count);
+    return {.events = out, .dropped = w.dropped};
+}
+
+/// A script in absolute samples over 1 s, in blocks of 64, the arpeggiator
+/// on; its events in absolute samples.
+std::vector<dsp::VoiceEvent> routeScript(const std::vector<seq::RouterEvent>& script)
+{
+    constexpr std::size_t blockLength = 64;
+    Library router{7};
+    router.prepare(48000.0);
+    std::vector<dsp::VoiceEvent> all;
+    for (std::size_t b = 0; b < 48000 / blockLength; ++b)
+    {
+        std::vector<seq::RouterEvent> in;
+        for (const auto& e : script)
+        {
+            if (e.offset / blockLength == b)
+            {
+                auto local = e;
+                local.offset -= b * blockLength;
+                in.push_back(local);
+            }
+        }
+        const auto r = route(router, blockLength, in);
+        REQUIRE(r.dropped == 0);
+        for (auto e : r.events)
+        {
+            e.offset += b * blockLength;
+            all.push_back(e);
+        }
+    }
+    return all;
+}
+
+/// The same events (offset, kind, key, velocity, channel).
+bool sameRouted(const std::vector<dsp::VoiceEvent>& a, const std::vector<dsp::VoiceEvent>& b)
+{
+    return std::ranges::equal(a, b,
+                              [](const dsp::VoiceEvent& x, const dsp::VoiceEvent& y)
+                              {
+                                  return x.offset == y.offset && x.kind == y.kind && x.value == y.value &&
+                                         x.velocity == y.velocity && x.channel == y.channel;
+                              });
+}
+
+std::size_t noteOnCount(const std::vector<dsp::VoiceEvent>& events)
+{
+    return static_cast<std::size_t>(
+        std::ranges::count_if(events, [](const dsp::VoiceEvent& e) { return e.kind == Kind::noteOn; }));
+}
+
+} // namespace
+
+TEST_CASE("Arp router: switched off, a dry note carries its channel and ends only on its own note-off",
+          "[dsp][sequencing][arp-router][channels]")
+{
+    Library router{1};
+    router.setSwitchAtReset(false);
+    router.prepare(48000.0);
+    const auto r = route(router, 64,
+                         {
+                             keyIn(0, 60, true, 1),
+                             keyIn(10, 60, true, 2),
+                             keyIn(20, 60, false, 1),
+                             keyIn(30, 60, false, 3), // nothing on channel 3
+                         });
+    REQUIRE(r.events.size() == 3);
+    CHECK((r.events[0].kind == Kind::noteOn && r.events[0].value == 60 && r.events[0].channel == 1));
+    CHECK((r.events[1].kind == Kind::noteOn && r.events[1].channel == 2));
+    CHECK((r.events[2].kind == Kind::noteOff && r.events[2].offset == 20 && r.events[2].channel == 1));
+
+    // Switched on: the dry notes left end on their channels, in key order
+    // and then channel order.
+    const auto on = route(router, 64,
+                          {
+                              keyIn(0, 55, true, 4),
+                              keyIn(0, 55, true, 0),
+                              {.offset = 5, .kind = seq::RouterInput::arpSwitch, .on = true},
+                          });
+    std::vector<dsp::VoiceEvent> offs;
+    std::ranges::copy_if(on.events, std::back_inserter(offs), [](const dsp::VoiceEvent& e) { return e.offset == 5; });
+    REQUIRE(offs.size() == 3);
+    CHECK((offs[0].value == 55 && offs[0].channel == 0));
+    CHECK((offs[1].value == 55 && offs[1].channel == 4));
+    CHECK((offs[2].value == 60 && offs[2].channel == 2));
+    for (const auto& e : offs)
+    {
+        CHECK(e.kind == Kind::noteOff);
+    }
+}
+
+TEST_CASE("Arp router: the arpeggiator's key is held while any channel holds it",
+          "[dsp][sequencing][arp-router][channels]")
+{
+    // Two channels on one key, released in turn, are one channel re-pressed
+    // and released at the second's note-off; the arpeggiator's notes are on
+    // channel 0.
+    const auto twoChannels = routeScript({
+        keyIn(0, 60, true, 1),
+        keyIn(100, 60, true, 2),
+        keyIn(7000, 60, false, 1),
+        keyIn(20000, 60, false, 2),
+    });
+    const auto oneRepressed = routeScript({
+        keyIn(0, 60, true, 0),
+        keyIn(100, 60, true, 0),
+        keyIn(20000, 60, false, 0),
+    });
+    CHECK(sameRouted(twoChannels, oneRepressed));
+    CHECK(noteOnCount(twoChannels) == 4); // steps at 0, 6000, 12000 and 18000
+    // Ended at channel 1's note-off, as keys merged would have.
+    const auto endedEarly = routeScript({
+        keyIn(0, 60, true, 0),
+        keyIn(100, 60, true, 0),
+        keyIn(7000, 60, false, 0),
+    });
+    CHECK(noteOnCount(endedEarly) == 2);
+}
+
+TEST_CASE("Arp router: under the pedal, a key is latched once no channel holds it",
+          "[dsp][sequencing][arp-router][channels]")
+{
+    const auto twoChannels = routeScript({
+        keyIn(0, 60, true, 1),
+        keyIn(0, 60, true, 2),
+        pedalIn(10, true),
+        keyIn(20, 60, false, 1),
+        keyIn(9000, 60, false, 2),
+        pedalIn(20000, false),
+    });
+    const auto oneChannel = routeScript({
+        keyIn(0, 60, true, 0),
+        keyIn(0, 60, true, 0),
+        pedalIn(10, true),
+        keyIn(9000, 60, false, 0),
+        pedalIn(20000, false),
+    });
+    CHECK(sameRouted(twoChannels, oneChannel));
+    CHECK(noteOnCount(twoChannels) == 4);
+}

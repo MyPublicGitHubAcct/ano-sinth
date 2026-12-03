@@ -32,8 +32,9 @@
 //   * first: the switch before every key there (a parameter before notes);
 //   * listed: in the list's order (the router's own rule).
 // - Channels:
-//   * omni: every channel, keys merged by number (the router and the
-//     allocator know only keys);
+//   * perChannel (decided): every channel, a note its channel and key in the
+//     router and the allocator (RouterEvent::channel, VoiceEvent::channel);
+//   * omni: every channel, keys merged by number (all on channel 0);
 //   * single: one channel (`channel`); the rest ignored;
 //   * omniCounted: every channel, a key's off passed on only when no
 //     channel still holds it.
@@ -63,7 +64,9 @@
 // - stepVelocitySplits: Step Velocity's values split the Synth's call at
 //   their samples, so the ramp is set there (M1.6 task 4's hand-off), or each
 //   is set at its own sample without a split (decided: no voice reads the
-//   ramp until task 3 wires a route to it).
+//   ramp until task 3 wires a route to it). Either way the ramp stands the
+//   same at every call's end. (Stage 1's unsplit mode set each value at its
+//   call's start instead; nothing read the ramp, so no table moved.)
 //
 // The prototype emulates what the router can't do yet (All Notes Off) with
 // inputs it already takes: each held key's release, the pedal up, the switch
@@ -192,6 +195,7 @@ enum class SwitchAt : std::uint8_t
 
 enum class Channels : std::uint8_t
 {
+    perChannel,
     omni,
     single,
     omniCounted,
@@ -234,7 +238,7 @@ struct Settings
     Pieces pieces = Pieces::stream;
     DirectAt direct = DirectAt::first;
     SwitchAt switchAt = SwitchAt::first;
-    Channels channels = Channels::omni;
+    Channels channels = Channels::perChannel;
     std::uint8_t channel = 0; ///< single's
     VelocityZero velocityZero = VelocityZero::noteOff;
     AllNotesOff allNotesOff = AllNotesOff::released;
@@ -569,8 +573,20 @@ private:
         const auto k = static_cast<std::size_t>(key);
         held[channel % channelCount][k] = true;
         down[k] = true;
-        routerIns.push_back(
-            {.offset = at, .kind = seq::RouterInput::key, .on = true, .key = key, .velocity = velocity});
+        routerIns.push_back({
+            .offset = at,
+            .kind = seq::RouterInput::key,
+            .on = true,
+            .key = key,
+            .velocity = velocity,
+            .channel = routerChannel(channel),
+        });
+    }
+
+    /// The channel the router sees: the key's own, or 0 with keys merged.
+    [[nodiscard]] int routerChannel(std::uint8_t channel) const noexcept
+    {
+        return settings.channels == Channels::perChannel ? static_cast<int>(channel % channelCount) : 0;
     }
 
     void keyOff(std::uint8_t channel, int key, std::size_t at)
@@ -592,7 +608,8 @@ private:
             }
         }
         down[k] = false;
-        routerIns.push_back({.offset = at, .kind = seq::RouterInput::key, .on = false, .key = key});
+        routerIns.push_back(
+            {.offset = at, .kind = seq::RouterInput::key, .on = false, .key = key, .channel = routerChannel(channel)});
     }
 
     void pedal(bool isDown, std::size_t at)
@@ -607,15 +624,38 @@ private:
         {
             return;
         }
-        for (std::size_t k = 0; k < keyCount; ++k)
+        if (settings.channels == Channels::perChannel)
         {
-            if (down[k])
+            // Each channel's held keys, in channel order.
+            for (std::size_t c = 0; c < channelCount; ++c)
             {
-                down[k] = false;
-                routerIns.push_back(
-                    {.offset = at, .kind = seq::RouterInput::key, .on = false, .key = static_cast<int>(k)});
+                for (std::size_t k = 0; k < keyCount; ++k)
+                {
+                    if (held[c][k])
+                    {
+                        routerIns.push_back({
+                            .offset = at,
+                            .kind = seq::RouterInput::key,
+                            .on = false,
+                            .key = static_cast<int>(k),
+                            .channel = static_cast<int>(c),
+                        });
+                    }
+                }
             }
         }
+        else
+        {
+            for (std::size_t k = 0; k < keyCount; ++k)
+            {
+                if (down[k])
+                {
+                    routerIns.push_back(
+                        {.offset = at, .kind = seq::RouterInput::key, .on = false, .key = static_cast<int>(k)});
+                }
+            }
+        }
+        down = {};
         held = {};
         if (mode == AllNotesOff::pedalHonoured)
         {
@@ -884,7 +924,8 @@ private:
                 }
             }
             // Step Velocity's values: each at its sample, the call ending
-            // there; or (the undecided setting) each at its call's start.
+            // there (the hand-off), or (decided) each at its sample with no
+            // split: nothing reads the ramp inside the call until task 3.
             if (settings.stepVelocitySplits)
             {
                 for (; v < values.size() && values[v].offset <= a; ++v)
@@ -900,7 +941,8 @@ private:
             {
                 for (; v < values.size() && (b >= n || values[v].offset < b); ++v)
                 {
-                    setLevel(base, base + (values[v].offset - std::min(values[v].offset, a)), values[v].value);
+                    const auto at = base + (values[v].offset - std::min(values[v].offset, a));
+                    setLevel(at, at, values[v].value);
                 }
             }
             callEvents.clear();

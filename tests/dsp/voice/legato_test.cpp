@@ -351,6 +351,15 @@ VoiceEvent bendEvent(std::size_t offset, int value)
 {
     return {.offset = offset, .kind = VoiceEventKind::pitchBend, .value = value};
 }
+/// A note-on or note-off on a MIDI channel.
+VoiceEvent onIn(std::size_t offset, int key, int channel)
+{
+    return {.offset = offset, .kind = VoiceEventKind::noteOn, .value = key, .channel = channel};
+}
+VoiceEvent offIn(std::size_t offset, int key, int channel)
+{
+    return {.offset = offset, .kind = VoiceEventKind::noteOff, .value = key, .channel = channel};
+}
 
 using StubAllocator = dsp::VoiceAllocator<StubVoice>;
 
@@ -1181,4 +1190,94 @@ TEST_CASE("VoiceAllocator: Mono Legato, portamento, bend and pedal are the stage
             CHECK(allocations == 0);
         }
     }
+}
+
+// --- Per-channel notes (M1.8 task 2, decided 2026-12-03; docs/dsp/engine-midi.md) -------------
+
+TEST_CASE("VoiceAllocator: a note is its channel and key; a note-off releases only its channel's",
+          "[voice-allocator][channels]")
+{
+    auto a = stubs();
+    block(*a, {onIn(0, 60, 0), onIn(10, 60, 1), onIn(20, 60, 15)});
+    REQUIRE(a->activeNotes() == 3);
+    CHECK(a->channelOf(0) == 0); // voices in order: 0, 1, 2
+    CHECK(a->channelOf(1) == 1);
+    CHECK(a->channelOf(2) == 15);
+    CHECK(a->channelOf(3) == -1); // free
+
+    block(*a, {offIn(0, 60, 1)});
+    CHECK(a->isKeyDown(0));
+    CHECK_FALSE(a->isKeyDown(1));
+    CHECK(a->isKeyDown(2));
+    CHECK(a->voice(1).noteOffs == 1);
+
+    block(*a, {offIn(0, 60, 2)}); // no note on channel 2: nothing changes
+    CHECK(a->isKeyDown(0));
+    CHECK(a->isKeyDown(2));
+
+    block(*a, {offIn(0, 60, 0), offIn(0, 60, 15)});
+    std::size_t offs = 0;
+    a->forEachVoice([&offs](StubVoice& v) { offs += v.noteOffs; });
+    CHECK(offs == 3); // each voice released once
+}
+
+TEST_CASE("VoiceAllocator: channel 0 is the default; a channel outside 0-15 is clamped", "[voice-allocator][channels]")
+{
+    auto a = stubs();
+    block(*a, {on(0, 60), onIn(0, 61, 200), onIn(0, 62, -3)});
+    CHECK(a->channelOf(0) == 0);
+    CHECK(a->channelOf(1) == 15);
+    CHECK(a->channelOf(2) == 0);
+    block(*a, {offIn(0, 61, 15), off(0, 60), off(0, 62)});
+    CHECK_FALSE(a->isKeyDown(0));
+    CHECK_FALSE(a->isKeyDown(1));
+    CHECK_FALSE(a->isKeyDown(2));
+}
+
+TEST_CASE("VoiceAllocator: the pedal sustains every channel's notes; pedal-up releases those whose keys are up",
+          "[voice-allocator][channels]")
+{
+    auto a = stubs();
+    block(*a, {onIn(0, 60, 1), pedal(5, 127), offIn(10, 60, 1), onIn(20, 60, 2)});
+    CHECK(a->isSustained(0));
+    CHECK(a->isKeyDown(1));
+    block(*a, {pedal(0, 0)});
+    CHECK(a->voice(0).noteOffs == 1);
+    CHECK(a->isKeyDown(1));
+    CHECK(a->voice(1).noteOffs == 0);
+}
+
+TEST_CASE("VoiceAllocator: Normal portamento glides while another note is held, on any channel",
+          "[voice-allocator][channels]")
+{
+    auto a = stubs(0);
+    a->setPortamento(0.05f);
+    block(*a, {onIn(0, 60, 0)});
+    CHECK_FALSE(a->voice(0).lastStart.glide);
+    block(*a, {onIn(0, 60, 1)}); // the same key on another channel is another note
+    CHECK(a->voice(1).lastStart.glide);
+    block(*a, {offIn(0, 60, 0), offIn(0, 60, 1)});
+    block(*a, {onIn(0, 62, 3)}); // nothing held: no glide
+    REQUIRE(a->channelOf(0) == 3);
+    CHECK_FALSE(a->voice(0).lastStart.glide);
+}
+
+TEST_CASE("VoiceAllocator: Mono Legato's stack holds each channel's note", "[voice-allocator][legato][channels]")
+{
+    auto a = stubs();
+    a->setMonoLegato(true);
+    auto& v = a->voice(0);
+    block(*a, {onIn(0, 60, 0), onIn(0, 60, 1)}); // the same key on two channels
+    CHECK(v.noteOns == 1);
+    CHECK(v.legatoNotes == 0);    // the key already sounds
+    block(*a, {offIn(0, 60, 0)}); // channel 1 still holds it
+    CHECK(a->isKeyDown(0));
+    CHECK(v.noteOffs == 0);
+    block(*a, {onIn(0, 64, 2), offIn(10, 64, 2)}); // and back to channel 1's 60
+    CHECK(v.lastCall == StubCall::legato);
+    CHECK_THAT(v.note, WithinULP(60.0f, 0));
+    CHECK(a->monoKey() == 60);
+    block(*a, {offIn(0, 60, 1)});
+    CHECK(v.lastCall == StubCall::noteOff);
+    CHECK_FALSE(a->isKeyDown(0));
 }

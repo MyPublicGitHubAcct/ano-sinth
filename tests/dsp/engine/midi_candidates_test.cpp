@@ -14,10 +14,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <vector>
 
@@ -407,7 +409,8 @@ TEST_CASE("MIDI: the switch at a key's sample: first plays no dry note, listed p
     CHECK(dryOns(asListed) == 2); // the dry note too, released at the switch
 }
 
-TEST_CASE("MIDI: channels: omni merges a key across channels, single ignores the others, omniCounted holds it",
+TEST_CASE("MIDI: channels: perChannel ends each channel's note on its own note-off; omni merges a key, single "
+          "ignores the others, omniCounted holds it",
           "[engine][engine-midi]")
 {
     auto s = setupFor(24000);
@@ -423,11 +426,22 @@ TEST_CASE("MIDI: channels: omni merges a key across channels, single ignores the
     {
         return engine::energy(renderMidi(c, s, arpOff(), script).out, 12000, 19000);
     };
+    Settings omni;
+    omni.channels = Channels::omni;
     Settings single;
     single.channels = Channels::single;
     Settings counted;
     counted.channels = Channels::omniCounted;
-    CHECK(heard(defaults) < 1e-6);         // channel 2's release ended both
+    // Per channel: each note ends at its own channel's note-off.
+    const auto r = renderMidi(defaults, s, arpOff(), script);
+    std::vector<Sent> offs;
+    std::ranges::copy_if(r.sent, std::back_inserter(offs),
+                         [](const Sent& e) { return e.event.kind == dsp::VoiceEventKind::noteOff; });
+    REQUIRE(offs.size() == 2);
+    CHECK((offs[0].at == 9600 && offs[0].event.channel == 1));
+    CHECK((offs[1].at == 19200 && offs[1].event.channel == 0));
+    CHECK(heard(defaults) > 1.0);
+    CHECK(heard(omni) < 1e-6);             // channel 2's release ended both
     CHECK(heard(single) > 1.0);            // channel 2 never reached it
     CHECK(heard(counted) > heard(single)); // both notes until channel 1's release
 }
@@ -550,4 +564,39 @@ TEST_CASE("MIDI: an empty block's keys take effect at the next block's first sam
     const auto reference = renderMidi(defaults, s, arpOff(), atZero);
     CHECK(engine::energy(out) > 1.0);
     CHECK(engine::sameBits(out, reference.out));
+}
+
+TEST_CASE("MIDI: Step Velocity set at its own sample stands as the split mode's at every block's end",
+          "[engine][engine-midi]")
+{
+    // Nothing reads the ramp inside a call until task 3, so the decided mode
+    // sets each value at its sample without splitting the voices; the ramp's
+    // state after each block must be the hand-off's (split) exactly.
+    auto s = setupFor(48000, engine::pad);
+    const auto script = busyScript(5, s.length, 12000);
+    Settings split;
+    split.stepVelocitySplits = true;
+    float last = -1.0f;
+    for (const std::size_t block : hostBlocks)
+    {
+        s.hostBlock = block;
+        const auto decided = renderMidi(defaults, s, arpOff(), script);
+        const auto reference = renderMidi(split, s, arpOff(), script);
+        REQUIRE(decided.rampAtEnds.size() == reference.rampAtEnds.size());
+        bool same = true;
+        for (std::size_t i = 0; i < decided.rampAtEnds.size(); ++i)
+        {
+            same = same && decided.rampAtEnds[i].at == reference.rampAtEnds[i].at &&
+                   std::bit_cast<std::uint32_t>(decided.rampAtEnds[i].value) ==
+                       std::bit_cast<std::uint32_t>(reference.rampAtEnds[i].value);
+        }
+        CHECK(same);
+        CHECK(sameLevels(decided.levels, reference.levels));
+        CHECK(decided.levels.size() > 20);
+        if (last >= 0.0f)
+        {
+            CHECK(std::bit_cast<std::uint32_t>(decided.rampAtEnds.back().value) == std::bit_cast<std::uint32_t>(last));
+        }
+        last = decided.rampAtEnds.back().value;
+    }
 }

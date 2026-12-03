@@ -28,6 +28,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace anoesis::test;
@@ -113,6 +114,11 @@ std::vector<Named> candidates()
     }
     {
         Settings s;
+        s.channels = Channels::omni;
+        c.push_back({.name = "omni", .settings = s});
+    }
+    {
+        Settings s;
         s.channels = Channels::omniCounted;
         c.push_back({.name = "omniCounted", .settings = s});
     }
@@ -149,6 +155,8 @@ const char* channelsName(Channels c)
 {
     switch (c)
     {
+    case Channels::perChannel:
+        return "perChannel";
     case Channels::omni:
         return "omni";
     case Channels::single:
@@ -199,8 +207,8 @@ struct ChannelResult
     double extendedMs = 0.0;
 };
 
-/// Each note's end in the allocator: the first note-off for its key after
-/// its own note-on (the allocator releases every voice on a key).
+/// Each note's end in the allocator: the first note-off for its note after
+/// its own note-on (with keys merged, its key; per channel, its channel's).
 ChannelResult channelAnalysis(const Settings& c, const std::vector<Note>& notes, std::size_t length)
 {
     std::vector<In> script;
@@ -220,7 +228,9 @@ ChannelResult channelAnalysis(const Settings& c, const std::vector<Note>& notes,
         std::uint64_t end = length;
         for (const auto& e : r.sent)
         {
-            if (e.event.value != n.key)
+            const bool otherChannel =
+                c.channels == Channels::perChannel && std::cmp_not_equal(e.event.channel, n.channel);
+            if (e.event.value != n.key || otherChannel)
             {
                 continue;
             }
@@ -628,7 +638,7 @@ TEST_CASE("MIDI report", "[.][engine-midi-report]")
     {
         const std::size_t length = std::size_t{48000} * 60;
         const auto notes = twoParts(21, length);
-        for (const auto ch : {Channels::omni, Channels::single, Channels::omniCounted})
+        for (const auto ch : {Channels::perChannel, Channels::omni, Channels::single, Channels::omniCounted})
         {
             Settings c;
             c.channels = ch;

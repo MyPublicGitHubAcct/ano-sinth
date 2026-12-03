@@ -45,6 +45,13 @@
 ///   any block length and any number of inputs work. An input's offset past
 ///   the block counts as its last sample.
 ///
+/// - **MIDI channels** (M1.8 task 2, docs/dsp/engine-midi.md): a dry note
+///   carries its key's channel to the allocator and ends only on that
+///   channel's note-off; switching on releases each dry note on its channel
+///   (in key order, then channel order). The arpeggiator's key is held while
+///   any channel holds it (or the latch), and its own notes are on channel 0.
+///   The pedal and the switch act on every channel.
+///
 /// The engine calls it in pieces of at most pieceSamples samples with
 /// pieceEvents of room, which holds the event bound for any step of 22
 /// samples or more under Swing 200 (recommendation 7). The outputs are the
@@ -70,6 +77,7 @@ struct RouterEvent
     bool on = true; ///< a key pressed, the pedal down, the arpeggiator on
     int key = 60;
     int velocity = 100;
+    int channel = 0; ///< a key's MIDI channel, 0-15 (clamped)
 };
 
 class ArpRouter
@@ -237,36 +245,48 @@ private:
             return;
         }
         const auto k = static_cast<std::size_t>(e.key);
+        const int channel = std::clamp(e.channel, 0, static_cast<int>(channelCount) - 1);
+        const auto bit = static_cast<std::uint16_t>(1U << static_cast<unsigned>(channel));
         if (e.on)
         {
             const int velocity = std::clamp(e.velocity, 1, 127);
             setLatched(k, false);
-            down[k] = true;
+            down[k] = static_cast<std::uint16_t>(down[k] | bit);
             pushKey({.offset = at, .on = true, .key = e.key, .velocity = velocity});
             if (!switchOn)
             {
-                direct({.offset = at, .kind = VoiceEventKind::noteOn, .value = e.key, .velocity = velocity});
-                setDry(k, true);
+                direct({
+                    .offset = at,
+                    .kind = VoiceEventKind::noteOn,
+                    .value = e.key,
+                    .velocity = velocity,
+                    .channel = channel,
+                });
+                setDry(k, bit, true);
             }
             return;
         }
-        if (!down[k])
+        if ((down[k] & bit) == 0)
         {
             return;
         }
-        down[k] = false;
-        if (pedalDown)
+        down[k] = static_cast<std::uint16_t>(static_cast<unsigned>(down[k]) & ~static_cast<unsigned>(bit));
+        if (down[k] == 0)
         {
-            setLatched(k, true);
+            // No channel holds the key: the arpeggiator's key is up.
+            if (pedalDown)
+            {
+                setLatched(k, true);
+            }
+            else
+            {
+                pushKey({.offset = at, .on = false, .key = e.key});
+            }
         }
-        else
+        if (!switchOn && (dry[k] & bit) != 0)
         {
-            pushKey({.offset = at, .on = false, .key = e.key});
-        }
-        if (!switchOn && dry[k])
-        {
-            direct({.offset = at, .kind = VoiceEventKind::noteOff, .value = e.key});
-            setDry(k, false);
+            direct({.offset = at, .kind = VoiceEventKind::noteOff, .value = e.key, .channel = channel});
+            setDry(k, bit, false);
         }
     }
 
@@ -309,11 +329,11 @@ private:
         }
     }
 
-    void setDry(std::size_t k, bool on) noexcept
+    void setDry(std::size_t k, std::uint16_t bit, bool on) noexcept
     {
-        if (dry[k] != on)
+        if (((dry[k] & bit) != 0) != on)
         {
-            dry[k] = on;
+            dry[k] = static_cast<std::uint16_t>(dry[k] ^ bit);
             dryCount = on ? dryCount + 1 : dryCount - 1;
         }
     }
@@ -342,10 +362,19 @@ private:
             }
             for (std::size_t k = 0; k < keyCount && dryCount > 0; ++k)
             {
-                if (dry[k])
+                for (std::size_t c = 0; c < channelCount && dry[k] != 0; ++c)
                 {
-                    emit({.offset = at, .kind = VoiceEventKind::noteOff, .value = static_cast<int>(k)});
-                    setDry(k, false);
+                    const auto bit = static_cast<std::uint16_t>(1U << c);
+                    if ((dry[k] & bit) != 0)
+                    {
+                        emit({
+                            .offset = at,
+                            .kind = VoiceEventKind::noteOff,
+                            .value = static_cast<int>(k),
+                            .channel = static_cast<int>(c),
+                        });
+                        setDry(k, bit, false);
+                    }
                 }
             }
             setActive(true);
@@ -531,9 +560,11 @@ private:
     bool switchOn = true;
     bool pedalDown = false;
     bool allocatorPedal = false;
-    std::array<bool, keyCount> down{};
-    std::array<bool, keyCount> latched{}; ///< released under the pedal, still held for the arpeggiator
-    std::array<bool, keyCount> dry{};     ///< sounding in the allocator as the key itself
+    static constexpr std::size_t channelCount = 16;
+    std::array<std::uint16_t, keyCount> down{}; ///< per key, a bit per channel holding it
+    std::array<bool, keyCount> latched{};       ///< released under the pedal, still held for the arpeggiator
+    std::array<std::uint16_t, keyCount> dry{};  ///< per key, a bit per channel sounding it dry
+
     std::size_t latchedCount = 0;
     std::size_t dryCount = 0;
     std::array<ArpKey, keyRoom> keys{};

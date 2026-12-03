@@ -6,7 +6,7 @@ M1.8 task 2. Task 1 built the engine's frame, which takes notes and parameters a
 - the prototype, built on task 1's library engine, and its candidates;
 - what they measured, and the recommendations.
 
-**Status:** stage 1 done (2026-12-03); decided by the project owner the same day ([the decision](#the-decision)): every recommendation, except that notes are kept per MIDI channel now.
+**Status:** stage 1 done (2026-12-03); decided by the project owner the same day ([the decision](#the-decision)): every recommendation, except that notes are kept per MIDI channel now, which the allocator and the router then gained. Stage 2 next.
 
 ## Theory
 
@@ -55,7 +55,7 @@ Read in `external/JUCE` (9.0.5):
 | **The router's pieces** | stream (pieces of at most 64 samples run ahead of the voices, their output joining the one list); splitVoices (each piece also a separate call to the voices); wholeBlock (one router call per host block, 2048 events of room) |
 | **Direct events at one sample** (bend, Polyphony, Mono Legato) | first (before the router's events); last |
 | **The switch at a key's sample** | first (as task 1's parameters, before the notes); listed (the router's own rule: the list's order) |
-| **Channels** | omni (keys merged, as the router and the allocator are); single (channel 1; the rest ignored); omniCounted (a key's off passed on only when no channel still holds it) |
+| **Channels** | perChannel (decided, added after the decision: a note is its channel and key in the router and the allocator); omni (keys merged, as the router and the allocator were); single (channel 1; the rest ignored); omniCounted (a key's off passed on only when no channel still holds it) |
 | **Velocity 0** | a note-off; velocity 1 (the router's lowest, what it does with 0 today) |
 | **All Notes Off (CC 123)** | released (decided in M1.6 task 5: the keys and the latch cleared, the arpeggiator's notes released at once, then the allocator's; the pedal stays down if it is); pedalHonoured (the keys released; the pedal's notes sound on to pedal-up); ignored |
 | **All Sound Off (CC 120)** | asAllNotesOff (each note through its release); cut (every voice stopped at the sample); ignored |
@@ -94,7 +94,7 @@ Two deliberate breaks of the prototype (the tempo always at the block's start; t
 
 **Table 2: the output against the same inputs in host blocks of 4096 (pad patch, the busy script: every input at random for 1.4 s, then 0.5 s with none, then a last key), 48 kHz, 2 s: the largest sample difference, and the events the allocator got**
 
-(Measured before the decision, when the default split the voices at Step Velocity's values; the row "Step Velocity split" was then "Step Velocity unsplit". Both are 0.000.)
+(The default is the decision: perChannel, no Step Velocity split. Stage 1 measured it before the decision, as omni with the split; the rows "omni" and "Step Velocity split" were added then. Every row was and is 0.000.)
 
 | Candidate | Host block 1 | 37 | 512 | Events the same at every block | Dropped |
 |---|---|---|---|---|---|
@@ -103,6 +103,7 @@ Two deliberate breaks of the prototype (the tempo always at the block's start; t
 | wholeBlock | 0.000 | 0.000 | 0.000 | yes | 0 |
 | direct last | 0.000 | 0.000 | 0.000 | yes | 0 |
 | switch listed | 0.000 | 0.000 | 0.000 | yes | 0 |
+| omni | 0.000 | 0.000 | 0.000 | yes | 0 |
 | omniCounted | 0.000 | 0.000 | 0.000 | yes | 0 |
 | Step Velocity split | 0.000 | 0.000 | 0.000 | yes | 0 |
 | tempo at block start | 1.875 | 1.926 | 1.811 | no | 0 |
@@ -148,13 +149,14 @@ Two deliberate breaks of the prototype (the tempo always at the block's start; t
 
 | Channels | Notes played | Ignored | Ended early | Mean early (ms) | Held late | Mean late (ms) |
 |---|---|---|---|---|---|---|
+| perChannel (decided, measured after the decision) | 1299 | 0 | 0 | 0 | 0 | 0 |
 | omni | 1299 | 0 | 91 | 36 | 0 | 0 |
 | single (1) | 650 | 649 | 0 | 0 | 0 | 0 |
 | omniCounted | 1299 | 0 | 0 | 0 | 93 | 37 |
 
 - **Omni ends 7% of the notes early** (91 of 1299, by 36 ms on average): a part's note-off releases the other part's note on the same key, because the allocator releases every voice on a key.
 - **One channel** plays its part exactly and loses the other.
-- **Counting the channels** never ends a note early, but holds about as many late, by as much: the first part's note runs on until the second lets go. Neither omni rule is right; only notes keyed by channel and key would be (an allocator change, below).
+- **Counting the channels** never ends a note early, but holds about as many late, by as much: the first part's note runs on until the second lets go. Neither omni rule is right; only notes keyed by channel and key would be (an allocator change). **Per channel**, as decided and then built in the allocator and the router, every note ends at its own note-off.
 
 **Table 6: a host's stop: a chord held, a note under the pedal, the bend at +2 semitones, the arpeggiator on or off; the host sends the messages at 0.2 s; a key (C4) plays at 1.0 s (pad patch, 0.3 s release, 48 kHz)**
 
@@ -245,16 +247,16 @@ Two deliberate breaks of the prototype (the tempo always at the block's start; t
 ## The decision
 
 Chosen by the project owner on 2026-12-03 (Decisions log). Every recommendation, with one change:
-- **Step Velocity (row 5) as recommended**: each value is set at its own sample, and the voices split there only once task 3 has a route reading it. This replaces M1.6 task 4's hand-off.
+- **Step Velocity (row 5) as recommended**: each value is set at its own sample, and the voices split there only once task 3 has a route reading it. This replaces M1.6 task 4's hand-off. *Found while building it:* stage 1's unsplit mode set each value at its call's start, not its sample; nothing read the ramp, so no table moved, but the ramp stood wrong between calls. Corrected in the prototype, and a test now requires the ramp at every block's end to equal the split mode's, to the bit, at host blocks 1/37/4096 (a deliberate break fails it).
 - **CC 120 (row 10) as recommended**: as All Notes Off, each note through its release.
 - **The channel (row 7): per-channel notes now**, not omni with keys merged. A note is its MIDI channel and its key, in the allocator and in the router:
   - **The allocator:** a note-off releases only the voices of its channel's note on that key; Mono Legato's stack holds (channel, key); Portamento's Normal mode glides while another note (another channel or key) is held. A note's channel is `VoiceEvent::channel`, 0 by default, so everything played on one channel renders as before, to the bit.
   - **The router:** a dry note carries its channel to the allocator and is released only by its own channel's note-off; switching the arpeggiator on releases each dry note on its channel. The arpeggiator's key is held while any channel holds it (and the latch), so its key set is the keys, as before. Its own notes are on channel 0: they never sound beside dry notes, since the switch releases one set before the other starts.
   - **Everything else stays omni:** every channel is played; the hold pedal, the bend, CC 120, 121 and 123 and the arpeggiator's switch act on every note, whatever channel they arrive on. Per-channel controllers are MPE's, in Phase 2.
-  - **Before stage 2**, the allocator and the router gain the channel (test-first; every existing test unchanged), and the prototype gains `Channels::perChannel`, measured in table 5 and then its default.
+  - **Built before stage 2** (2026-12-03): the allocator and the router gained the channel, test-first, with every earlier test unchanged ([voice-allocation.md](voice-allocation.md#later-midi-channels-m18-task-2), [arpeggiator-voices.md](arpeggiator-voices.md#later-midi-channels-m18-task-2)); the prototype gained `Channels::perChannel`, its default, measured in table 5 (every note ends at its own note-off) and table 2 (the same at any host block).
 - **Everything else as recommended** (rows 1–4, 6, 8, 9, 11–13).
 
-The prototype's `Settings{}` is the decision: stream, direct first, switch first, released, asAllNotesOff, rp15, atSample, no Step Velocity split, and (once the library has the channel) perChannel. EN4 stays open for what Sylenth1 does.
+The prototype's `Settings{}` is the decision: stream, direct first, switch first, released, asAllNotesOff, rp15, atSample, no Step Velocity split, perChannel. EN4 stays open for what Sylenth1 does.
 
 ## What the library needs (stage 2)
 
@@ -274,7 +276,7 @@ The prototype's `Settings{}` is the decision: stream, direct first, switch first
 
 ## Tests
 
-- [midi_candidates_test.cpp](../../tests/dsp/engine/midi_candidates_test.cpp): the 15 cases above (`[engine-midi]`).
+- [midi_candidates_test.cpp](../../tests/dsp/engine/midi_candidates_test.cpp): the cases above, and since the decision Step Velocity's ramp against the split mode's (16 cases, `[engine-midi]`).
 - [midi_report.cpp](../../tests/dsp/engine/midi_report.cpp): the tables (`"[engine-midi-report]"`, hidden).
 - [midi_benchmark.cpp](../../tests/dsp/benchmarks/midi_benchmark.cpp): CPU (`"[engine-midi]"`, a `[!benchmark]`).
 

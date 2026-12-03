@@ -6,6 +6,24 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-03: per-channel notes in VoiceAllocator and ArpRouter (M1.8 task 2)
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[voice-allocation]"` and `"[arp-voices]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([voice-allocation.md](../dsp/voice-allocation.md#later-midi-channels-m18-task-2), [arpeggiator-voices.md](../dsp/arpeggiator-voices.md#later-midi-channels-m18-task-2)): the allocator's bookkeeping on null voices, and the library router over a 512-sample block, after a note became its channel and key.
+
+| Benchmark | ns / block | as built before |
+|---|---:|---:|
+| allocator: 64 note events (32 steals) on null voices | 2,894 | 2,671 |
+| allocator: no events on null voices | 317 | 308 |
+| library router, arpeggiator on | 2,313 | 2,267 |
+| library router, arpeggiator off | 1,398 | 1,441 |
+
+### Observations
+
+- About 40 ns per note event against 37 before (a different session): the channel's bookkeeping costs a few ns at most. The router is unchanged within the runs' spread.
+
+---
+
 ## 2026-12-03: M1.8 task 2, MIDI in, stage 1
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-midi]"`, 100 samples per benchmark, three runs; the table gives each row's median.

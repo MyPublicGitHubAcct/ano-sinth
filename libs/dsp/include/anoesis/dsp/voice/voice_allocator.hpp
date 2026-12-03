@@ -75,6 +75,13 @@
 ///   stack follows the keys, the pedal holds the last note's gate, and a key
 ///   played while it does is legato.
 ///
+/// MIDI channels (M1.8 task 2, chosen by the project owner,
+/// docs/dsp/engine-midi.md): a note is its channel and key. A note-off
+/// releases only the voices of its channel's note on that key; Mono Legato's
+/// stack holds each channel's note; Normal portamento glides while another
+/// note is held, on any channel. The pedal, the bend, Polyphony and Mono
+/// Legato act on every note. Everything played on one channel is as before.
+///
 /// The arpeggiator's voices are M1.6's.
 /// Doc: docs/dsp/voice-allocation.md, docs/dsp/legato-portamento.md
 namespace anoesis::dsp
@@ -134,6 +141,7 @@ struct VoiceEvent
     VoiceEventKind kind = VoiceEventKind::noteOn;
     int value = 0;
     int velocity = 127; ///< a note-on's MIDI velocity, 1-127
+    int channel = 0;    ///< a note's MIDI channel, 0-15 (clamped)
 };
 
 template <AllocatableVoice V, std::size_t MaxVoices = 16>
@@ -326,7 +334,7 @@ public:
     }
 
     /// A voice's state: busy (playing a note, its key down or released), its
-    /// key (-1 when free), its key down.
+    /// key and its channel (-1 when free), its key down.
     [[nodiscard]] bool isBusy(std::size_t index) const noexcept
     {
         return records[index].busy;
@@ -334,6 +342,10 @@ public:
     [[nodiscard]] int noteOf(std::size_t index) const noexcept
     {
         return records[index].busy ? records[index].note : -1;
+    }
+    [[nodiscard]] int channelOf(std::size_t index) const noexcept
+    {
+        return records[index].busy ? records[index].channel : -1;
     }
     [[nodiscard]] bool isKeyDown(std::size_t index) const noexcept
     {
@@ -351,6 +363,9 @@ public:
         return ignoredCount;
     }
 
+    /// MIDI's channels; a note's channel is clamped to them.
+    static constexpr std::size_t channelCount = 16;
+
 private:
     static constexpr std::size_t keyCount = 128;
 
@@ -360,6 +375,7 @@ private:
         bool keyDown = false;
         bool sustained = false; ///< key up, held by the pedal
         int note = 0;
+        int channel = 0;
         std::uint64_t age = 0;      ///< note-on order
         std::size_t sinceCheck = 0; ///< samples since the last check point
     };
@@ -410,33 +426,36 @@ private:
     {
         freeFinished();
         const int key = std::clamp(event.value, 0, static_cast<int>(keyCount) - 1);
+        const int channel = std::clamp(event.channel, 0, static_cast<int>(channelCount) - 1);
+        const auto bit = static_cast<std::uint16_t>(1U << static_cast<unsigned>(channel));
+        auto& held = keys[static_cast<std::size_t>(key)];
         switch (event.kind)
         {
         case VoiceEventKind::noteOn:
         {
             const float velocity = static_cast<float>(std::clamp(event.velocity, 1, 127)) / 127.0f;
-            keys[static_cast<std::size_t>(key)] = true;
+            held = static_cast<std::uint16_t>(held | bit);
             if (mono)
             {
-                monoNoteOn(key, velocity, knobs);
+                monoNoteOn(key, channel, velocity, knobs);
             }
             else
             {
-                noteOn(key, velocity, knobs);
+                noteOn(key, channel, velocity, knobs);
             }
             lastKey = key;
             lastVelocity = velocity;
             break;
         }
         case VoiceEventKind::noteOff:
-            keys[static_cast<std::size_t>(key)] = false;
+            held = static_cast<std::uint16_t>(static_cast<unsigned>(held) & ~static_cast<unsigned>(bit));
             if (mono)
             {
-                monoNoteOff(key, knobs);
+                monoNoteOff(key, channel, knobs);
             }
             else
             {
-                noteOff(key);
+                noteOff(key, channel);
             }
             break;
         case VoiceEventKind::polyphony:
@@ -454,12 +473,18 @@ private:
         }
     }
 
-    /// Whether a key other than `key` is down (Normal's condition).
-    [[nodiscard]] bool otherKeyHeld(int key) const noexcept
+    /// Whether a note other than the channel's `key` is down (Normal's
+    /// condition): another key, or the same key on another channel.
+    [[nodiscard]] bool otherKeyHeld(int key, int channel) const noexcept
     {
+        const auto own = static_cast<std::uint16_t>(1U << static_cast<unsigned>(channel));
         for (std::size_t k = 0; k < keyCount; ++k)
         {
-            if (keys[k] && std::cmp_not_equal(k, key))
+            const auto others =
+                std::cmp_equal(k, key)
+                    ? static_cast<std::uint16_t>(static_cast<unsigned>(keys[k]) & ~static_cast<unsigned>(own))
+                    : keys[k];
+            if (others != 0)
             {
                 return true;
             }
@@ -469,7 +494,7 @@ private:
 
     // --- Poly ---
 
-    void noteOn(int key, float velocity, const Knobs& knobs) noexcept
+    void noteOn(int key, int channel, float velocity, const Knobs& knobs) noexcept
     {
         if (limit == 0)
         {
@@ -487,7 +512,7 @@ private:
             ++stealCount;
         }
         NoteStart start{.velocity = velocity};
-        const bool slides = mode == PortamentoMode::slide || otherKeyHeld(key);
+        const bool slides = mode == PortamentoMode::slide || otherKeyHeld(key, channel);
         if (slides && portamentoSeconds > 0.0f && lastKey >= 0)
         {
             // From the last note played: its voice's pitch and velocity now,
@@ -498,17 +523,24 @@ private:
             start.glideSeconds = portamentoSeconds;
             start.fromVelocity = sounding ? voices[newest].velocity() : lastVelocity;
         }
-        records[chosen] = {.busy = true, .keyDown = true, .sustained = false, .note = key, .age = ++counter};
+        records[chosen] = {
+            .busy = true,
+            .keyDown = true,
+            .sustained = false,
+            .note = key,
+            .channel = channel,
+            .age = ++counter,
+        };
         voices[chosen].noteOn(static_cast<float>(key), knobs, start);
         newest = chosen;
     }
 
-    void noteOff(int key) noexcept
+    void noteOff(int key, int channel) noexcept
     {
         for (std::size_t i = 0; i < MaxVoices; ++i)
         {
             auto& r = records[i];
-            if (r.busy && r.keyDown && r.note == key)
+            if (r.busy && r.keyDown && r.note == key && r.channel == channel)
             {
                 r.keyDown = false;
                 if (pedalDown)
@@ -607,16 +639,22 @@ private:
 
     // --- Mono Legato ---
 
-    void push(int key) noexcept
+    /// A held note in the stack: its channel and key in one number.
+    [[nodiscard]] static int noteId(int key, int channel) noexcept
     {
-        remove(key);
-        stack[stackSize] = key;
+        return (channel * static_cast<int>(keyCount)) + key;
+    }
+
+    void push(int id) noexcept
+    {
+        remove(id);
+        stack[stackSize] = id;
         ++stackSize;
     }
-    void remove(int key) noexcept
+    void remove(int id) noexcept
     {
         const auto held = std::span{stack}.first(stackSize);
-        const auto it = std::ranges::find(held, key);
+        const auto it = std::ranges::find(held, id);
         if (it != held.end())
         {
             std::copy(it + 1, held.end(), it);
@@ -628,7 +666,7 @@ private:
     /// else a new note (a retrigger in place, or from silence). It glides
     /// from the pitch the voice has reached: always in Slide; in Normal only
     /// as a legato note.
-    void monoPlay(int key, float velocity, bool legato, const Knobs& knobs) noexcept
+    void monoPlay(int key, int channel, float velocity, bool legato, const Knobs& knobs) noexcept
     {
         auto& v = voices[0];
         NoteStart start{.velocity = velocity, .fromVelocity = v.velocity()};
@@ -646,31 +684,38 @@ private:
         {
             v.noteOn(static_cast<float>(key), knobs, start);
         }
-        records[0] = {.busy = true, .keyDown = true, .sustained = false, .note = key, .age = ++counter};
+        records[0] = {
+            .busy = true,
+            .keyDown = true,
+            .sustained = false,
+            .note = key,
+            .channel = channel,
+            .age = ++counter,
+        };
         monoNote = key;
     }
 
-    void monoNoteOn(int key, float velocity, const Knobs& knobs) noexcept
+    void monoNoteOn(int key, int channel, float velocity, const Knobs& knobs) noexcept
     {
         // A note the pedal holds counts as held: a key played under it is
         // legato.
         const bool pedalHeld = records[0].busy && records[0].sustained && voices[0].isActive();
         const bool held = stackSize > 0 || pedalHeld;
-        push(key);
+        push(noteId(key, channel));
         if (!held)
         {
-            monoPlay(key, velocity, false, knobs);
+            monoPlay(key, channel, velocity, false, knobs);
             return;
         }
         if (key != monoNote || !records[0].busy)
         {
-            monoPlay(key, velocity, true, knobs);
+            monoPlay(key, channel, velocity, true, knobs);
         }
     }
 
-    void monoNoteOff(int key, const Knobs& knobs) noexcept
+    void monoNoteOff(int key, int channel, const Knobs& knobs) noexcept
     {
-        remove(key);
+        remove(noteId(key, channel));
         if (!records[0].busy)
         {
             return;
@@ -692,9 +737,15 @@ private:
             return;
         }
         const int next = stack[stackSize - 1];
-        if (next != monoNote)
+        const int nextKey = next % static_cast<int>(keyCount);
+        const int nextChannel = next / static_cast<int>(keyCount);
+        if (nextKey != monoNote)
         {
-            monoPlay(next, voices[0].velocity(), true, knobs);
+            monoPlay(nextKey, nextChannel, voices[0].velocity(), true, knobs);
+        }
+        else
+        {
+            records[0].channel = nextChannel; // the same key, held on another channel
         }
     }
 
@@ -729,9 +780,9 @@ private:
     PortamentoMode mode = PortamentoMode::normal;
     float portamentoSeconds = 0.0f;
     PitchBend bend;
-    std::uint64_t clock = 0; ///< samples since prepare() or reset()
-    std::array<bool, keyCount> keys{};
-    std::array<int, keyCount> stack{};
+    std::uint64_t clock = 0;                    ///< samples since prepare() or reset()
+    std::array<std::uint16_t, keyCount> keys{}; ///< per key, a bit per channel holding it
+    std::array<int, keyCount * channelCount> stack{};
     std::size_t stackSize = 0;
     int monoNote = -1;
     int lastKey = -1;

@@ -694,6 +694,10 @@ Chosen by the project owner on 2026-11-21: every recommendation, 1–21 (Decisio
 
 **Memory:** `dsp::Voice` gains two 32-float buffers and two glides, about 0.3 KB on 25 KB. `VoiceAllocator` gains the key map, the stack, the bend and a few words, about 0.7 KB on its 400 KB of voices.
 
+## Later: MIDI channels (M1.8 task 2)
+
+With per-channel notes ([voice-allocation.md](voice-allocation.md#later-midi-channels-m18-task-2)), Mono Legato's stack holds each note as its channel and key. Last-note priority is unchanged; a key held on two channels stays in the stack until both release it, and when the note returned to has the pitch already sounding, nothing is replayed (only the voice's recorded channel changes). Normal portamento's "another key held" means another note: another key, or the same key on another channel. One channel plays exactly as before.
+
 ## References
 
 - LennarDigital, *Sylenth1 User Manual*, v2.5, 2015, pp. 29 (Pitchbend, Mono Legato, Portamento) and 31 (the CC map). The [KVR product page](https://www.kvraudio.com/product/sylenth1-by-lennardigital) (the developer's description).

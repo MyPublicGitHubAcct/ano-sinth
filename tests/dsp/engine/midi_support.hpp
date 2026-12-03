@@ -122,6 +122,7 @@ struct MidiRender
     std::size_t busyAtEnd = 0;
     std::vector<Sent> sent;
     std::vector<Level> levels;
+    std::vector<Level> rampAtEnds; ///< Step Velocity's ramp at each block's end
 };
 
 /// The prototype, configured by `s`, `arp` and then `configure` (if any),
@@ -147,6 +148,7 @@ MidiRender renderMidi(const Settings& settings, const Setup& s, const Arp& arp, 
     const auto blocks = engine::intoBlocks(std::span<const In>{withTempo}, s.length, s.hostBlock);
     MidiRender r;
     r.out = Buffer{2, s.length};
+    r.rampAtEnds.reserve(blocks.size());
     const auto out = r.out.block();
     {
         const AllocationCounter counter;
@@ -154,6 +156,11 @@ MidiRender renderMidi(const Settings& settings, const Setup& s, const Arp& arp, 
         {
             const auto start = b * s.hostBlock;
             e->process(out.subBlock(start, std::min(s.hostBlock, s.length - start)), blocks[b]);
+            if (r.rampAtEnds.size() < r.rampAtEnds.capacity())
+            {
+                const auto now = e->engine().time();
+                r.rampAtEnds.push_back({.at = now, .value = e->stepVelocityAt(now)});
+            }
         }
         r.allocations = counter.count();
     }

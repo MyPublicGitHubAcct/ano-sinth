@@ -432,6 +432,14 @@ Everything is `noexcept`, with fixed sizes, no allocation, no exceptions, RTTI o
 - **The library router costs nothing measurable over the arpeggiator alone** (2,267 against 2,319, within the runs' spread). It does no work per onset: it doesn't scan the keys, and the overrun check reads only the notes sounding.
 - **Against the prototype** it saves about 2.3 µs a block at this rate, the 128-key scan per onset.
 
+### Later: MIDI channels (M1.8 task 2)
+
+With per-channel notes (the project owner, 2026-12-03, [engine-midi.md](engine-midi.md#the-decision)), `RouterEvent::channel` (0–15, clamped; 0 by default) is a key's MIDI channel:
+- **Dry notes** carry their channel to the allocator, and a note-off ends only its own channel's note. Switching on releases each dry note on its channel, in key order and then channel order.
+- **The arpeggiator's key is held while any channel holds it**: a second channel's note-on is a re-press, and only the last channel's note-off releases the key (or latches it under the pedal). Its own notes are on channel 0; they never sound beside dry notes, since the switch releases one set before the other starts.
+- **The pedal and the switch act on every channel.**
+- One channel is unchanged to the bit (every earlier case passes, the bit-for-bit comparison with the prototype included). The new cases in [arp_router_test.cpp](../../tests/dsp/sequencing/arp_router_test.cpp) (`[channels]`): dry notes on their channels and released on them at the switch; two channels on one key as one channel re-pressed; the latch once no channel holds a key. The router's cost is as before (2,313 ns a block with the arpeggiator on, 1,398 off; three runs, medians).
+
 ## Tests
 
 - [arp_voice_candidates_test.cpp](../../tests/dsp/sequencing/arp_voice_candidates_test.cpp): the 14 cases above (`[arp-voices]`).
