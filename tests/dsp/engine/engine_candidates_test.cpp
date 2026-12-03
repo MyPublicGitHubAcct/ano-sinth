@@ -122,8 +122,8 @@ TEST_CASE("Engine candidates: perStage and the caller-split form are everyEvent 
     s.length = 30000;
     s.hostBlock = 37;
     const auto events = busyScript(3, s.length, 4800);
-    const auto reference = renderCandidate(defaults, s, events);
-    CHECK(sameBits(renderCandidate(with(Split::perStage), s, events).out, reference.out));
+    const auto reference = renderCandidate(with(Split::everyEvent), s, events);
+    CHECK(sameBits(renderCandidate(defaults, s, events).out, reference.out));
     CHECK(sameBits(renderCallerSplit(s, events).out, reference.out));
 }
 

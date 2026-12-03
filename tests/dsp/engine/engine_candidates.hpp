@@ -93,7 +93,7 @@ enum class NoteRoom : std::uint8_t
 
 struct Settings
 {
-    Split split = Split::everyEvent;
+    Split split = Split::perStage; ///< the decision (2026-12-03)
     SameSample order = SameSample::parametersFirst;
     NoteRoom room = NoteRoom::splitWhenFull;
     std::size_t noteCapacity = 256; ///< notes per allocator call

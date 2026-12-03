@@ -6,7 +6,7 @@ M1.8 task 1. The frame is the engine without MIDI routing, modulation or effects
 - the prototype and its candidates;
 - what they measured, and the recommendations.
 
-**Status:** stage 1 done (2026-12-03). Awaiting the project owner's decision.
+**Status:** stage 1 done (2026-12-03); every recommendation chosen by the project owner (2026-12-03, [the decision](#the-decision)). Stage 2 next.
 
 ## Theory
 
@@ -246,6 +246,20 @@ Its tests ([engine_candidates_test.cpp](../../tests/dsp/engine/engine_candidates
 | Portamento, its mode, Bend range | The allocator's setters | At the next note or bend (M1.4 task 3) |
 | Polyphony, Mono Legato | `VoiceEvent`s to the allocator | At their sample (M1.4 tasks 2–3) |
 | Main Volume | `MainVolume` | Ramped over 10 ms (M1.4 task 4) |
+
+## The decision
+
+Chosen by the project owner on 2026-12-03: every recommendation and the hand-offs (Decisions log). The questions put to the owner went to the recommendations: no cap on splits, a split per stage, parameters before notes, and the JUCE offsets handed to M1.9 and M1.12. The prototype's `Settings{}` is the decision (perStage, parametersFirst, splitWhenFull at 256).
+
+- **The split:** every event at its sample. A parameter splits only the stages that read it: a voice knob the voices' call, Main Volume only the output stage (and, from task 4, an effect's knob only the chain). Notes split nothing; they reach the allocator with their offsets.
+- **No cap on splits:** every event splits, however dense the automation.
+- **The order at one sample:** every parameter there, then the notes there; events at one sample otherwise in the list's order.
+- **The events' form:** one list sorted by offset into `process()`; an `EngineEvent` is a note (a `VoiceEvent`) or a parameter (an `engine::Param`, a part or slot index, a float in library units). `setImmediately()` outside `process()` for a restored session.
+- **The note buffer:** 256 notes per allocator call; a full buffer ends the call at the note that didn't fit. Nothing is dropped.
+- **The clock:** 64-bit, in samples from `reset()`, passed to the voices as `VoiceKnobs::time`.
+- **The lifecycle:** `prepare()` allocates; `reset()` silences and zeroes the clock, the meter and the guard, keeping the knobs; a block longer than prepared is processed in chunks; a new sample rate is a new `prepare()`.
+- **The voice knobs** reach the voices as today (the table above).
+- **The hand-offs** as listed under [What this pushes on](#what-this-pushes-on), the JUCE offsets to M1.9 and M1.12 among them.
 
 ## What the library needs (stage 2)
 

@@ -6,7 +6,7 @@ This page is the map. Each task's write-up holds its theory, measurements and de
 
 | Task | Write-up | Status |
 |---|---|---|
-| 1. The frame: events, the block split, the mixer and the output stages | [engine-events.md](engine-events.md) | Stage 1 done (2026-12-03) |
+| 1. The frame: events, the block split, the mixer and the output stages | [engine-events.md](engine-events.md) | Decided (2026-12-03); stage 2 next |
 | 2. MIDI in: the arpeggiator router, the allocator's events, the tempo | — | Not started |
 | 3. The modulation state, and the modulation knobs as ramps | — | Not started |
 | 4. The master effects, the global destinations and the at-rest check | — | Not started |
