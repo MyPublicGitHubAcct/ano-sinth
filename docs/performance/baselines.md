@@ -6,6 +6,35 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-03: M1.8 task 1, the engine's frame, stage 1
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([engine-events.md](../dsp/engine-events.md#cpu)): the prototype frame (`EngineCandidate`: 16 `dsp::Voice`s through `VoiceAllocator`, the global ramps, `MainVolume`, the meter and the guard) holding a 16-note chord of the init saw at 48 kHz, in stereo blocks of 512, while one parameter moves every N samples; the assembly it replaces (`LibrarySoloEngine`) as the floor.
+
+| Benchmark | µs / block |
+|---|---:|
+| the assembly, no events | 1,046.0 |
+| the frame, no events | 1,049.2 |
+| cutoff every 32, everyEvent | 1,067.8 |
+| cutoff every 32, grid32 | 1,053.6 |
+| cutoff every 8, everyEvent | 1,221.3 |
+| cutoff every 8, grid32 | 964.7 |
+| cutoff every 1, everyEvent | 2,748.4 |
+| cutoff every 1, grid32 | 974.9 |
+| cutoff every 1, blockStart | 1,099.5 |
+| Main Volume every 1, everyEvent | 2,757.8 |
+| Main Volume every 1, perStage | 1,049.4 |
+| Osc A1 Volume (a setter on 16 voices) every 1 | 2,935.9 |
+
+### Observations
+
+- The frame costs what the assembly does (9.8% of a core for 16 voices of the init saw): the output stages at unity cost nothing measurable.
+- A split costs about 3.5 µs on 16 sounding voices (about 215 ns per voice): +1.3% at an event every 32 samples, +27% at every 8, +182% at every sample.
+- Splitting only the stages an event touches (perStage) keeps Main Volume's automation free at any density.
+- The full table is in the write-up.
+
+---
+
 ## 2026-12-03: M1.7 the chain, as built
 
 - **Machine, compiler, build:** as below (Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`). `tools/bench.sh "[chain]"`, 100 samples per benchmark, three runs; the table gives each row's median.

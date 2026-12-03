@@ -17,6 +17,7 @@ add_executable(anoesis_dsp_tests
     benchmarks/reverb_benchmark.cpp
     benchmarks/foundations_benchmark.cpp
     benchmarks/drift_benchmark.cpp
+    benchmarks/engine_benchmark.cpp
     benchmarks/envelope_benchmark.cpp
     benchmarks/filter_benchmark.cpp
     benchmarks/filter_control_benchmark.cpp
@@ -38,6 +39,8 @@ add_executable(anoesis_dsp_tests
     core/audio_block_test.cpp
     core/denormals_test.cpp
     core/processor_test.cpp
+    engine/engine_candidates_test.cpp
+    engine/engine_report.cpp
     effects/chain_candidates_test.cpp
     effects/chain_report.cpp
     effects/chorus_candidates_test.cpp

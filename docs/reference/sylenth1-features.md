@@ -1194,7 +1194,7 @@ Source: [official changelog](https://lennardigital.com/sylenth1/whatsnew.php). T
 - v3.029 and later: drag-and-drop preset loading. Option to load presets by file name.
 
 **Host and MIDI**
-- v3.008: sample-accurate automation.
+- v3.008: sample-accurate automation, "if the host supports it" (the developer, 2016). See [§16](#16-the-engine-m18) (EN1–EN3).
 - v3.008, v3.050, v3.063, v3.072: MIDI learn by Ctrl-click, a MIDI-learn auto-switch option, MIDI learn for bank and program select, and MIDI learn for pitch bend.
 - v3.050: better host automation of buttons and option controls.
 
@@ -1202,3 +1202,28 @@ Source: [official changelog](https://lennardigital.com/sylenth1/whatsnew.php). T
 - v3.000: resizable GUI, high-DPI and Retina support, and customizable skins.
 - v3.040: option to display cutoff in Hz.
 - v3.040: improved Shift-drag sensitivity.
+
+---
+
+## 16. The engine (M1.8)
+
+What Sylenth1's sources say about how the engine as a whole takes its events, and what the framework we build on delivers. The parts the engine wires have their own sections (§1–§15). The prototypes and measurements are in [engine-events.md](../dsp/engine-events.md) (task 1); the overview is [engine.md](../dsp/engine.md).
+
+### The engine's events: what is known
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| Automation | v3.008 (12 Nov 2015): "Sample accurate automation added" and "Clicks and pops during automation issue fixed". | [Official changelog](https://lennardigital.com/sylenth1/whatsnew.php) | High that, since v3.008, a host's automation point takes effect at its sample. Nothing on what the knob then does (a step or a ramp; E8). |
+| The host's part | The developer, answering whether v3.008's line meant audio-rate LFOs: "The LFO's already do modulate at audio rate!" "Sample accurate automation means that the host automation is sample accurate (if the host supports it)." | Lennard, KVR [p=6628301](https://www.kvraudio.com/forum/viewtopic.php?p=6628301), 28 Nov 2016 (thread "Blip ending sound trails [fixed]") | High that the claim is about host automation reaching the engine at its sample, where the host sends offsets (VST3 and AU carry one per point). Nothing on knob ramps. |
+| AU automation | v3.067 (15 Feb 2020): an automation issue in the AU version fixed. | Official changelog | High that AU automation once misbehaved; nothing on what. |
+| Buttons and options | v3.050: "better host automation of buttons and option controls". | Official changelog | High that switches and menus are automatable; the engine takes them as events like any knob. |
+| What JUCE 9.0.5 delivers (our framework, read in `external/JUCE`) | **VST3:** `processParameterChanges()` takes only each queue's **last point** (`getPoint(numPoints - 1)`) and sets the parameter before `processBlock()`; its sample offset is dropped. Only the MIDI-CC parameters (`JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS`) keep their offsets, as MIDI. **AU (v2):** `CanScheduleParameters()` returns false, so parameter events are applied before the render. **AUv3:** `AURenderEventParameter` and `…Ramp` set the parameter at once, ignoring `eventSampleTime`. **MIDI** keeps its sample offsets in all three. | `juce_audio_plugin_client_VST3.cpp` (`processParameterChanges`), `juce_audio_plugin_client_AU_1.mm` (`CanScheduleParameters`), `juce_audio_plugin_client_AUv3.mm` (`processEvents`); JUCE forum, ["Sample accurate parameter automation?"](https://forum.juce.com/t/sample-accurate-parameter-automation/50277) and [the feature request](https://forum.juce.com/t/fr-add-sample-accurate-parameters/58342) | High (the source). So with JUCE's parameter path, automation reaches the engine at block starts: the engine can be sample-accurate, but the plugin can't deliver it without its own path (M1.9, M1.12). |
+| Hosts' blocks | Some hosts call with more samples than they announced, and hosts vary their block sizes (processor-lifecycle.md). | [processor-lifecycle.md](../dsp/processor-lifecycle.md) | High. |
+
+### Questions
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| EN1 | Does an automation step take effect at its sample, at any buffer size? | Yes, in a host that sends offsets (v3.008). | In a DAW that sends sample-accurate VST3 automation (Reaper, Bitwig), step Main Volume from 0 to 10 at a known sample in the middle of a block, render at buffer sizes 64, 512 and 2048, and find the output's onset against the step's sample. The same in a host or format that sends block-start values (AU). |
+| EN2 | Is a stepped automation change ramped (v3.008's "Clicks and pops… fixed"), and over how long? | Every knob ramps over about 10 ms (E8, the knobs' 10 ms ramps). | The same render with a sustained saw and a Cutoff step: the time from the step's sample to 90% of the new response. |
+| EN3 | When a parameter changes at a note-on's sample, does the note start with the new value? | Yes. | Automate Attack from 0 to 5 at the note-on's sample (the DAW's automation point exactly on the note); render; compare the attack with the note played after the change. |
