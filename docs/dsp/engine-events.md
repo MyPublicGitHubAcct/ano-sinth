@@ -6,7 +6,7 @@ M1.8 task 1. The frame is the engine without MIDI routing, modulation or effects
 - the prototype and its candidates;
 - what they measured, and the recommendations.
 
-**Status:** stage 1 done (2026-12-03); every recommendation chosen by the project owner (2026-12-03, [the decision](#the-decision)). Stage 2 next.
+**Status:** done (2026-12-03). Stage 1 measured the candidates; the project owner chose every recommendation ([the decision](#the-decision)); stage 2 built `dsp::engine::Synth` ([as built](#as-built)).
 
 ## Theory
 
@@ -267,6 +267,61 @@ Chosen by the project owner on 2026-12-03: every recommendation and the hand-off
 - **The interface:** `Synth` (with the `MinBlepTable` it needs and a seed); `prepare(ProcessSpec)`, `reset()`, `process(const AudioBlock&, std::span<const EngineEvent>)`, `setImmediately(Param, float, index)`; `voices()` for configuration until the parameters cover it; `meter()`, `guardCount()`, `time()`. `EngineEvent`, `EventKind` and `Param` as decided.
 - **The rules:** as decided, with the prototype's float expressions; no `Settings`; the event list sliced per chunk without being copied.
 - **The tests** (`tests/dsp/engine/synth_test.cpp`): the prototype's default settings are the decision; bit for bit the prototype's decided setting at host blocks 1/37/4096, at 44.1, 48 and 96 kHz, over three patches, through the busy script with its long silence; the assembly to the bit; the order, the room, the chunks, `reset()`, no allocation, the guard at 0; the undecided candidates told apart (each differing from the library on a script where it can, while the decided setting matches); every case run against an inert `process()` first.
+
+## As built
+
+Stage 2 (2026-12-03) built the decision in `libs/dsp`, bit for bit the prototype's decided setting (`Settings{}` in [engine_candidates.hpp](../../tests/dsp/engine/engine_candidates.hpp)), with one flaw in that setting found and fixed in both.
+
+### The engine
+
+[synth.hpp](../../libs/dsp/include/anoesis/dsp/engine/synth.hpp) and [synth.cpp](../../libs/dsp/src/synth.cpp), namespace `anoesis::dsp::engine`:
+- **`Param`**, the 34 parameters in library units, in the prototype's order; `splitsVoices(Param)`, true for all but Main Volume.
+- **`EngineEvent`**: an offset, a kind (`note` or `parameter`), a `VoiceEvent`, a `Param`, an index and a value. A list is sorted by offset; an offset at or past the block's end takes effect after its last sample.
+- **`Synth`**: `prepare()`, `reset()`, `setImmediately()`, `process(out, events)`, and `voices()`, `meter()`, `guardCount()`, `time()`. It holds the `VoiceAllocator<Voice<>, 16>` (allocated at construction), the eight global 10 ms ramps, Keytrack, `PartSolo`, the four slots' tunings, `MainVolume`, `StereoPeakMeter`, `OutputGuard`, a `std::array` of 256 notes and the 64-bit clock.
+- **`process()`** opens with `ScopedFlushDenormals`, cuts a block longer than prepared into chunks of `maxBlockSize`, and in each chunk runs two passes over the same events:
+  - **the voices' pass**: at each sample where events fall, it applies the voice knobs there, then gathers the notes there; then it gathers the notes up to the next sample where a voice knob changes (or the buffer fills), and calls the allocator for that piece with the knobs as they stand. The ramps and the solo ramps skip the piece, and the clock moves on;
+  - **the output pass**: `MainVolume`, the meter and the guard over the summed voices, split only at Main Volume's events.
+- An empty block applies its events (they all fall at its one sample).
+
+### What differs from the prototype and why
+
+- **Parameters before notes, whatever the list's order: a flaw in the decided setting, found by the library's tests.** The prototype applied parametersFirst only where the voices' call began at the sample. Inside a piece, a note listed *before* a parameter at the same sample went into the piece before it, at the piece's last offset, and so was handed over first. With a parameter whose order shows (Filter Response, Drive), the output then depended on the host's blocks: the order test with the note listed first failed at host blocks of 37 and 4096 and passed at 1, where every sample begins a block. None of stage 1's scripts listed a note before such a parameter at one sample. The fix, in the prototype and the library alike: a piece ends at any sample where a knob it splits on changes, so every event there is handled at the piece's start, parameters first. The stage-1 report, re-run, prints the same tables ([below](#cpu-stage-2)).
+- **The note buffer** is one `std::array` of 256 the walk fills directly, where the prototype gathered a piece's notes into 4,096 and then fed the allocator 256 at a time. The allocator's output doesn't depend on its calls (table 5), so the output is the same, and nothing allocates, in `prepare()` or after.
+- **The events aren't copied.** The prototype copied each chunk's events into a buffer of 8,192 with offsets made relative to the chunk; the library reads each event's sample relative to the chunk as it goes. So there is no bound on events per block, nothing to drop, and no `dropped()`.
+- **No `Settings`**, no caller-split form, and only the decided candidates' code.
+
+**A change outside the engine:** `Voice::prepare()` and `VoiceAllocator::prepare()` now convert the sample rate to `double` explicitly (three calls). The library compiles with `-Wdouble-promotion`, which the tests don't, and `synth.cpp` is the first library source to instantiate the voice's templates. The conversion is the one that happened implicitly, so no output changes.
+
+### The tests
+
+[synth_test.cpp](../../tests/dsp/engine/synth_test.cpp), the library driven by the prototype's scripts through a conversion of its events (the `Param`s are in the same order; `static_assert`s and the every-parameter test pin it):
+- **bit for bit the prototype's decided setting at host blocks 1, 37 and 4096, at 44.1, 48 and 96 kHz**, over the init, two-part and pad patches, through the busy script (every parameter moving among notes, a long silence, a last note); no allocation, the guard at 0;
+- **every parameter** takes effect as the prototype's (a script setting all 34 among notes and bends, some listed after a note at their sample);
+- **the solo assembly to the bit**, on its script, three patches, blocks 1/37/4096;
+- **the order:** the parameters at a note-on's sample, listed before or after it, render as the same parameters a sample earlier, at blocks 1/37/4096; notesFirst and listOrder differ;
+- **the note buffer:** 3,003 note events in one block render as the prototype with room for 8,192; dropping when full differs;
+- **chunks:** a prepared size of 1,000 with host blocks of 4,096 renders as a prepared 4,096;
+- **an empty block** applies its events;
+- **`reset()`** keeps the knobs (moved by events, they are heard after it as a fresh engine with them set immediately) and zeroes the clock and the guard;
+- **the undecided candidates told apart:** grid32 and blockStart differ on the busy script; everyEvent gives the same output by design (table 1), and a test pins that.
+
+**Red first, and against an inert `process()`.** Against a `process()` that only clears its output, all 9 cases fail (47 of 140 assertions): every comparison the library makes with itself (the order, the chunks, an empty block, `reset()`) also requires the output to be heard. The prototype's order test gained the case with the note listed first, which failed 4 of its 10 assertions against the unfixed prototype.
+
+### CPU (stage 2)
+
+`tools/bench.sh "[engine]"`, three runs, each row's median: 16 voices of the init saw holding a chord at 48 kHz, a stereo block of 512, one parameter moving every N samples (stage 1's setup).
+
+| Benchmark | prototype (decided), µs | **library**, µs | library, % of a core |
+|---|---:|---:|---:|
+| no events | 1,012.1 | **1,008.8** | 9.46 |
+| Cutoff A every 32 samples | 1,018.6 | **1,009.7** | 9.47 |
+| Cutoff A every sample | 2,715.8 | **2,688.1** | 25.20 |
+| Main Volume every sample | 1,028.5 | **1,029.3** | 9.65 |
+| Osc A1 Volume (a setter on 16 voices) every sample | 2,855.3 | **2,897.8** | 27.17 |
+
+- **The library is the prototype**, within the runs' spread on every row (Osc A1 Volume, the widest: 2,813.5–3,084.8 against 2,846.5–2,873.7 µs). It makes the same calls in the same order; walking the events in place of copying them, and one note buffer in place of two, cost nothing measurable.
+- **The frame still costs what the assembly does** (1,020.0 µs in these runs), and Main Volume's automation stays free.
+- The stage-1 rows (the candidates), re-run in the same runs, came out 0–4% below stage 1's, as the floor did (the assembly 1,020.0 against 1,046.0 µs): the machine on the day, not the code. Their order and ratios are unchanged.
 
 ## What this pushes on
 

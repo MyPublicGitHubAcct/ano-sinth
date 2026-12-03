@@ -41,6 +41,7 @@ add_executable(anoesis_dsp_tests
     core/processor_test.cpp
     engine/engine_candidates_test.cpp
     engine/engine_report.cpp
+    engine/synth_test.cpp
     effects/chain_candidates_test.cpp
     effects/chain_report.cpp
     effects/chorus_candidates_test.cpp

@@ -739,6 +739,14 @@ private:
                     ++e; // the output stage's, in perStage's voice pass
                     continue;
                 }
+                // parametersFirst: a note listed before a parameter that
+                // splits at its sample waits for it (found in stage 2: the
+                // note went into the piece before, so its order showed).
+                if (settings.order == SameSample::parametersFirst && splitFollows(events, e, at, n, voicesOnly))
+                {
+                    to = at;
+                    break;
+                }
                 if (pendingCount == pending.size())
                 {
                     to = at; // the piece buffer is full: split here
@@ -762,6 +770,21 @@ private:
         {
             renderVoicesNoAudio(out, n, std::span{pending}.first(pendingCount));
         }
+    }
+
+    /// Whether a parameter that splits this pass comes at `at`, from `e` on.
+    [[nodiscard]] static bool splitFollows(std::span<const EngineEvent> events, std::size_t e, std::size_t at,
+                                           std::size_t n, bool voicesOnly) noexcept
+    {
+        for (; e < events.size() && std::min(events[e].offset, n) == at; ++e)
+        {
+            const auto& ev = events[e];
+            if (ev.kind == EventKind::parameter && (!voicesOnly || stageOf(ev.param) == Stage::voices))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// perStage's output pass: Main Volume's events split only the output

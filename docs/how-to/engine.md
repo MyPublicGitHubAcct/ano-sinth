@@ -2,7 +2,7 @@
 
 The engine (M1.8) wires parts that were already decided and built: the voices, the modulation state, the arpeggiator, the effects, the output stages. Integration has its own questions: how events reach each part at their samples, in what order, through which fixed buffers, and how to prove that the assembled whole renders exactly as the parts did on their own. This guide is the engine-specific part of the process. Read [the common process](component-process.md) first; this guide doesn't repeat it.
 
-Begun 2026-12-03 from M1.8 task 1's stage 1 ([engine-events.md](../dsp/engine-events.md)). Each later task adds to it.
+Begun 2026-12-03 from M1.8 task 1 ([engine-events.md](../dsp/engine-events.md)): its stage 1, and its stage 2, which built `dsp::engine::Synth`. Each later task adds to it.
 
 ## What is different about integration
 
@@ -34,11 +34,21 @@ Begun 2026-12-03 from M1.8 task 1's stage 1 ([engine-events.md](../dsp/engine-ev
 | Does a buffer lose anything? | A dense block against a large buffer, with small rooms | Table 5 |
 | What does a split cost? | One parameter every N samples on 16 sounding voices, N from 512 down to 1 | Table 6: about 3.5 µs per split |
 
+## Step 4 for the engine: building it
+
+The common process's step 4 holds (test first, an inert stub, bit for bit the prototype at host blocks 1/37/4096). What the engine adds:
+- **Drive the library with the prototype's own scripts.** The library's events are a different type (`dsp::engine::EngineEvent`); convert the prototype's (task 1's `toLibrary()` in [synth_test.cpp](../../tests/dsp/engine/synth_test.cpp)) and keep the enums in the same order, with `static_assert`s and a test that moves every parameter, so a misordered enumerator can't pass.
+- **Write the library's tests from the decision, not from the prototype's tests,** then require the prototype to pass them too. Task 1's decision said "parameters before notes at one sample"; the prototype's tests had only checked it with the parameters listed first. The library's test listed the note first, and the prototype failed it (below).
+- **A test that compares the library with itself also checks that something is heard.** Against a `process()` that only clears, "chunks give the same output" and "`reset()` gives a fresh engine's output" pass: silence equals silence. Each such case requires the output's energy.
+- **The library's own flags are stricter than the tests'.** `libs/dsp` compiles with `-Wdouble-promotion`; a header-only template first instantiated by a library source (task 1: `Voice<>` and `VoiceAllocator`, in `synth.cpp`) can fail there although every test compiled it. Fix the template (an explicit conversion changes no output) and say so in the write-up.
+- **Re-run the stage-1 report after fixing the prototype,** and diff its tables, to show what the fix moved (task 1: nothing).
+
 ## Things to watch out for
 
 - **A test can compare inside a ramp.** Task 1's first order test compared a note's first 480 samples with a reference whose cutoff ramp started a sample earlier, so it measured the ramp, not the order. Compare after every ramp in the script has ended, or leave ramped knobs out of an order test: a ramp starts at its sample in either order.
 - **An "order matters" test may find that it doesn't.** The voice already takes any change made before its first sample as if it had been set before the note. Only the parts that a note-on resets (the filter, which finishes its crossfade and drive ramp) depend on the order. Measure which parameters differ before writing the test, then test with those.
 - **Changes carried across blocks must be carried again.** grid32's prototype carried a change past one block only once, so at a host block of 1 sample a change 31 samples away took effect early. The block-size test at blocks of 1 found it.
+- **An order rule must hold whatever the list's order, inside a piece too.** A walk that gathers the notes up to the next split can carry a note into the piece *before* a parameter listed after it at the same sample. Test every order rule with the events listed both ways, at a host block that puts the sample inside a piece (37) and one that puts it at a block's start (1).
 - **A benchmark name needs ` x512`** for `tools/bench.sh` to give the per-sample column.
 - **Compare CPU rows at one density only.** A parameter that moves also changes what the parts cost (the filter's cost depends on the cutoff).
 
@@ -47,6 +57,9 @@ Begun 2026-12-03 from M1.8 task 1's stage 1 ([engine-events.md](../dsp/engine-ev
 | Pitfall | What went wrong | How it was found | The fix |
 |---|---|---|---|
 | **A carry that runs out** | grid32's moved changes were carried one block and then applied at the block's end, early. | The prototype's block-size test at blocks of 1 sample. | Carry again while the change is still past the block. |
+| **Parameters first only at a piece's start** | The prototype's decided walk carried a note listed before a parameter at its sample into the piece before, so the note went first; with Filter Response or Drive, the output depended on the host's blocks. | The library's order test, written from the decision, listed the note first; the prototype failed it at blocks of 37 and 4096 and passed at 1. | A piece ends at any sample where a knob it splits on changes, so every event there is handled at the next piece's start, parameters first. |
+| **A stub that passes by silence** | Self-comparisons (chunks, `reset()`, an empty block) pass when the output is silent. | Planned for: the inert-stub run. | Each such case also requires the output's energy; all 9 cases fail against the stub. |
+| **A template first instantiated under the library's flags** | `Voice<>::prepare()` passed a `float` rate to a `double` parameter; `-Wdouble-promotion` (library only) failed the build. | Building `synth.cpp`. | An explicit `static_cast<double>`: the same conversion. |
 | **An order test measuring a ramp** | The cutoff's ramp, a sample apart, read as a −17.6 dB "order" difference. | The test failed for the wrong reason; the numbers didn't match table 4. | Order tests use knobs that aren't ramped; compare after ramps end. |
 
 ## Checklist (stage 1)
@@ -57,3 +70,12 @@ Begun 2026-12-03 from M1.8 task 1's stage 1 ([engine-events.md](../dsp/engine-ev
 - [ ] The framework's delivery read in `external/JUCE`, if the task's input comes from the host.
 - [ ] The report's tables, the benchmark (three runs, ` x512`), the write-up in its house order.
 - [ ] The inventory's §16 questions; PLAN.md's status; the docs index; the baseline; this guide.
+
+## Checklist (stage 2)
+
+- [ ] The prototype's `Settings{}` is the decision; the decision commit says so.
+- [ ] The tests written from the decision (each rule both ways round), with the prototype's scripts converted; the prototype passes them too, or its flaw is fixed and the report re-run.
+- [ ] Every case fails against an inert `process()`; self-comparisons check the output is heard.
+- [ ] Bit for bit the prototype at 1/37/4096 and three rates, every parameter, the assembly; no allocation, the guard at 0; the undecided candidates told apart.
+- [ ] The header in `public_headers.cpp`, the source in `libs/dsp/CMakeLists.txt`; the library's flags pass.
+- [ ] The library's CPU beside the prototype's (three runs); the write-up's As built; PLAN.md's status; the baseline; this guide.

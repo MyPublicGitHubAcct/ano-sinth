@@ -373,8 +373,8 @@ public:
         }
         pitchDrift.prepare(spec);
         fadeSegments = modulation::routeCrossfadeSegments(spec.sampleRate);
-        glide.prepare(spec.sampleRate);
-        velocityRamp.prepare(spec.sampleRate);
+        glide.prepare(static_cast<double>(spec.sampleRate));
+        velocityRamp.prepare(static_cast<double>(spec.sampleRate));
         reset();
     }
 

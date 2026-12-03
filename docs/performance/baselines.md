@@ -6,6 +6,27 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-03: M1.8 task 1, the engine's frame, as built
+
+- **Machine, compiler, build:** as stage 1's: Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([engine-events.md](../dsp/engine-events.md#cpu-stage-2)): the library's `dsp::engine::Synth` beside the prototype's decided setting (perStage), in stage 1's setup: a 16-note chord of the init saw at 48 kHz, stereo blocks of 512, one parameter moving every N samples.
+
+| Benchmark | prototype (decided), µs / block | library, µs / block |
+|---|---:|---:|
+| no events | 1,012.1 | 1,008.8 |
+| Cutoff A every 32 | 1,018.6 | 1,009.7 |
+| Cutoff A every 1 | 2,715.8 | 2,688.1 |
+| Main Volume every 1 | 1,028.5 | 1,029.3 |
+| Osc A1 Volume (a setter on 16 voices) every 1 | 2,855.3 | 2,897.8 |
+| the assembly (LibrarySoloEngine), no events | 1,020.0 | |
+
+### Observations
+
+- The library costs what the prototype does on every row, within the runs' spread: 9.46% of a core for 16 voices of the init saw, the same as the assembly it replaces.
+- Main Volume automated at every sample stays free (split per stage); a voice knob at every sample still costs about +166%, the price of a split every sample, as stage 1 measured.
+
+---
+
 ## 2026-12-03: M1.8 task 1, the engine's frame, stage 1
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine]"`, 100 samples per benchmark, three runs; the table gives each row's median.

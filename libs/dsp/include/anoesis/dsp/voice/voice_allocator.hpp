@@ -185,7 +185,7 @@ public:
         {
             v.prepare(spec);
         }
-        bend.prepare(spec.sampleRate);
+        bend.prepare(static_cast<double>(spec.sampleRate));
         clear();
     }
 

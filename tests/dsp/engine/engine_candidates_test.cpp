@@ -182,6 +182,14 @@ TEST_CASE("Engine candidates: with parametersFirst a note starts with the parame
     const auto listed = renderCandidate(with(Split::everyEvent, SameSample::listOrder), s, noteListedFirst);
     CHECK(sameBits(listed.out, notes.out));
     CHECK(sameBits(renderCandidate(with(Split::everyEvent, SameSample::listOrder), s, together).out, first.out));
+    // parametersFirst whatever the list's order, at a sample inside a piece
+    // (1000 is inside a host block of 37) and at a block's start.
+    for (const std::size_t block : {std::size_t{1}, std::size_t{37}, std::size_t{4096}})
+    {
+        s.hostBlock = block;
+        CHECK(sameBits(renderCandidate(defaults, s, noteListedFirst).out, reference.out));
+        CHECK(sameBits(renderCandidate(with(Split::everyEvent), s, noteListedFirst).out, reference.out));
+    }
 }
 
 TEST_CASE("Engine candidates: a full note buffer splits the call (nothing lost) or drops and counts", "[engine]")

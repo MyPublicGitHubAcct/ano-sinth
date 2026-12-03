@@ -6,9 +6,12 @@
 // chord at 48 kHz in blocks of 512, while a parameter moves every N samples:
 // the cutoff (which the voices read, so every candidate but blockStart
 // splits them), or Main Volume (which only the output stage reads). The
-// assembly the frame replaces (LibrarySoloEngine) is the floor.
+// assembly the frame replaces (LibrarySoloEngine) is the floor. Stage 2: the
+// library's Synth against the prototype's decided setting.
 
 #include "../engine/engine_support.hpp"
+
+#include <anoesis/dsp/engine/synth.hpp>
 
 #include <anoesis/test/buffer.hpp>
 
@@ -114,6 +117,56 @@ private:
     Buffer out;
 };
 
+/// The library's engine, as Frame runs the prototype.
+class Library
+{
+public:
+    explicit Library(const std::vector<EngineEvent>& perBlock)
+        : engine(std::make_unique<anoesis::dsp::engine::Synth>(table())), out(2, blockSize)
+    {
+        events.reserve(perBlock.size());
+        for (const auto& e : perBlock)
+        {
+            events.push_back(converted(e));
+        }
+        engine->voices().forEachVoice([&](anoesis::dsp::engine::Synth::Voice& v) { apply(v, initPatch); });
+        engine->prepare({.sampleRate = rate, .maxBlockSize = blockSize, .numChannels = 2});
+        std::vector<anoesis::dsp::engine::EngineEvent> notes;
+        for (const auto& e : chord())
+        {
+            notes.push_back(converted(e));
+        }
+        engine->process(out.block(), notes);
+        for (int i = 0; i < 100; ++i)
+        {
+            run();
+        }
+    }
+    float run()
+    {
+        engine->process(out.block(), events);
+        return out.channel(0)[0];
+    }
+
+private:
+    static anoesis::dsp::engine::EngineEvent converted(const EngineEvent& e)
+    {
+        return {
+            .offset = e.offset,
+            .kind = e.kind == EventKind::note ? anoesis::dsp::engine::EventKind::note
+                                              : anoesis::dsp::engine::EventKind::parameter,
+            .note = e.note,
+            .param = static_cast<anoesis::dsp::engine::Param>(e.param),
+            .index = e.index,
+            .value = e.value,
+        };
+    }
+
+    std::unique_ptr<anoesis::dsp::engine::Synth> engine;
+    std::vector<anoesis::dsp::engine::EngineEvent> events;
+    Buffer out;
+};
+
 const char* label(Split split)
 {
     switch (split)
@@ -182,6 +235,40 @@ TEST_CASE("Engine frame: what splitting at events costs", "[!benchmark][engine]"
         BENCHMARK(name.c_str())
         {
             return frame.run();
+        };
+    }
+}
+
+TEST_CASE("Engine frame as built: the library against the prototype's decision", "[!benchmark][engine]")
+{
+    struct Row
+    {
+        const char* name;
+        Param p;
+        std::size_t every;
+        float a;
+        float b;
+    };
+    for (const auto& row : {
+             Row{.name = "no events", .p = Param::cutoff, .every = 0, .a = 0.0f, .b = 0.0f},
+             Row{.name = "cutoff every 32", .p = Param::cutoff, .every = 32, .a = 3.0f, .b = 7.0f},
+             Row{.name = "cutoff every 1", .p = Param::cutoff, .every = 1, .a = 3.0f, .b = 7.0f},
+             Row{.name = "Main Volume every 1", .p = Param::mainVolume, .every = 1, .a = 0.5f, .b = 1.0f},
+             Row{.name = "Osc A1 volume every 1", .p = Param::slotVolume, .every = 1, .a = 0.5f, .b = 1.0f},
+         })
+    {
+        const auto events = moving(row.p, row.every, row.a, row.b);
+        Frame prototype(defaults, events);
+        Library library(events);
+        const auto prototypeName = std::string{row.name} + ", prototype (decided) x512";
+        BENCHMARK(prototypeName.c_str())
+        {
+            return prototype.run();
+        };
+        const auto libraryName = std::string{row.name} + ", Synth (library) x512";
+        BENCHMARK(libraryName.c_str())
+        {
+            return library.run();
         };
     }
 }
