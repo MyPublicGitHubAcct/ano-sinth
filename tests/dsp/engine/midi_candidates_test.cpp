@@ -283,7 +283,7 @@ TEST_CASE("MIDI: every sample-accurate candidate is the same at host blocks 1, 3
         s.velocityZero = VelocityZero::velocityOne;
         s.allNotesOff = AllNotesOff::pedalHonoured;
         s.resetControllers = ResetControllers::ignored;
-        s.stepVelocitySplits = false;
+        s.stepVelocitySplits = true;
         candidates.push_back(s);
     }
     for (const auto* patch : {&engine::initPatch, &engine::pad})

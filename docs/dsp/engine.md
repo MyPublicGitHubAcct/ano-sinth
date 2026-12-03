@@ -7,7 +7,7 @@ This page is the map. Each task's write-up holds its theory, measurements and de
 | Task | Write-up | Status |
 |---|---|---|
 | 1. The frame: events, the block split, the mixer and the output stages | [engine-events.md](engine-events.md) | Done (2026-12-03): [`Synth`](../../libs/dsp/include/anoesis/dsp/engine/synth.hpp) |
-| 2. MIDI in: the arpeggiator router, the allocator's events, the tempo | [engine-midi.md](engine-midi.md) | Stage 1 done (2026-12-03): measured, recommendations awaiting the decision |
+| 2. MIDI in: the arpeggiator router, the allocator's events, the tempo | [engine-midi.md](engine-midi.md) | Stage 1 done and decided (2026-12-03): notes per MIDI channel, then stage 2 |
 | 3. The modulation state, and the modulation knobs as ramps | — | Not started |
 | 4. The master effects, the global destinations and the at-rest check | — | Not started |
 | 5. The v3 oversampling options | — | Not started |

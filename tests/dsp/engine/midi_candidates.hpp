@@ -61,8 +61,9 @@
 //   * blockStart: at the start of the next block, as the host reports a
 //     tempo with each block (JUCE 9.0.5's AudioPlayHead), unless it is at 0.
 // - stepVelocitySplits: Step Velocity's values split the Synth's call at
-//   their samples, so the ramp is set there (M1.6 task 4's hand-off), or are
-//   set at their call's start.
+//   their samples, so the ramp is set there (M1.6 task 4's hand-off), or each
+//   is set at its own sample without a split (decided: no voice reads the
+//   ramp until task 3 wires a route to it).
 //
 // The prototype emulates what the router can't do yet (All Notes Off) with
 // inputs it already takes: each held key's release, the pedal up, the switch
@@ -240,7 +241,7 @@ struct Settings
     AllSoundOff allSoundOff = AllSoundOff::asAllNotesOff;
     ResetControllers resetControllers = ResetControllers::rp15;
     Tempo tempo = Tempo::atSample;
-    bool stepVelocitySplits = true;
+    bool stepVelocitySplits = false;
     std::size_t routerRoom = seq::ArpRouter::pieceEvents; ///< events per router call
 };
 

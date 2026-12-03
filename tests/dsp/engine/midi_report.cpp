@@ -118,8 +118,8 @@ std::vector<Named> candidates()
     }
     {
         Settings s;
-        s.stepVelocitySplits = false;
-        c.push_back({.name = "Step Velocity unsplit", .settings = s});
+        s.stepVelocitySplits = true;
+        c.push_back({.name = "Step Velocity split", .settings = s});
     }
     {
         Settings s;
@@ -585,7 +585,7 @@ TEST_CASE("MIDI report", "[.][engine-midi-report]")
 
     // --- Table 4 ---
     std::cout << "\n**Table 4: the router's buffer: every key held in Chord at a 22-sample step under Swing 200, "
-                 "48 kHz, 2 s, 2048 events of room per router call**\n\n";
+                 "48 kHz, 2 s, 2048 events of room per router call, Step Velocity splitting the voices' call**\n\n";
     std::cout << "| Pieces | Host block | Events dropped | Synth calls per block |\n|---|---|---|---|\n";
     {
         Arp arp = arpOn();
@@ -607,6 +607,7 @@ TEST_CASE("MIDI report", "[.][engine-midi-report]")
                 s.hostBlock = block;
                 Settings c;
                 c.pieces = p;
+                c.stepVelocitySplits = true;
                 const auto r = renderMidi(c, s, arp, script);
                 // A call ends at each Step Velocity value and, for
                 // splitVoices, each piece.

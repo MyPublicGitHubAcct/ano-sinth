@@ -6,7 +6,7 @@ M1.8 task 2. Task 1 built the engine's frame, which takes notes and parameters a
 - the prototype, built on task 1's library engine, and its candidates;
 - what they measured, and the recommendations.
 
-**Status:** stage 1 done (2026-12-03): the candidates are measured, and the recommendations await the project owner's decision.
+**Status:** stage 1 done (2026-12-03); decided by the project owner the same day ([the decision](#the-decision)): every recommendation, except that notes are kept per MIDI channel now.
 
 ## Theory
 
@@ -94,6 +94,8 @@ Two deliberate breaks of the prototype (the tempo always at the block's start; t
 
 **Table 2: the output against the same inputs in host blocks of 4096 (pad patch, the busy script: every input at random for 1.4 s, then 0.5 s with none, then a last key), 48 kHz, 2 s: the largest sample difference, and the events the allocator got**
 
+(Measured before the decision, when the default split the voices at Step Velocity's values; the row "Step Velocity split" was then "Step Velocity unsplit". Both are 0.000.)
+
 | Candidate | Host block 1 | 37 | 512 | Events the same at every block | Dropped |
 |---|---|---|---|---|---|
 | stream (default) | 0.000 | 0.000 | 0.000 | yes | 0 |
@@ -102,7 +104,7 @@ Two deliberate breaks of the prototype (the tempo always at the block's start; t
 | direct last | 0.000 | 0.000 | 0.000 | yes | 0 |
 | switch listed | 0.000 | 0.000 | 0.000 | yes | 0 |
 | omniCounted | 0.000 | 0.000 | 0.000 | yes | 0 |
-| Step Velocity unsplit | 0.000 | 0.000 | 0.000 | yes | 0 |
+| Step Velocity split | 0.000 | 0.000 | 0.000 | yes | 0 |
 | tempo at block start | 1.875 | 1.926 | 1.811 | no | 0 |
 
 (The script: 337 inputs; the allocator got 132 events, 42 note-ons; Step Velocity 81 values.)
@@ -128,7 +130,7 @@ Two deliberate breaks of the prototype (the tempo always at the block's start; t
 - **The bend is the same in either order**, to the bit. `PitchBend` starts its 5 ms ramp at the event's sample, and a note reads the bend at its samples, so which comes first at one sample can't be heard.
 - **The switch after a key plays a note nobody meant.** Switched on, the key first sounds dry and is released at the switch: a 0-sample note that rings through its release (+2.4 dB over 100 ms). Switched off, the key first goes to the arpeggiator, whose notes the switch then releases, and the key, held, sounds only when pressed again: the key is lost. With the switch first, the key is arpeggiated, or sounds dry, as the switch says.
 
-**Table 4: the router's buffer: every key held in Chord at a 22-sample step under Swing 200, 48 kHz, 2 s, 2048 events of room per router call**
+**Table 4: the router's buffer: every key held in Chord at a 22-sample step under Swing 200, 48 kHz, 2 s, 2048 events of room per router call, Step Velocity splitting the voices' call**
 
 | Pieces | Host block | Events dropped | Synth calls per block |
 |---|---|---|---|
@@ -240,13 +242,28 @@ Two deliberate breaks of the prototype (the tempo always at the block's start; t
 | 12 | **The router's seed** | **Derived from the engine's one seed** (`voiceSeed(seed, maxVoices)`, one past the voices'), so a render is the same on every run. | The invariant: one seed. | A second constructor argument. | — |
 | 13 | **An empty block** | **Its MIDI takes effect at the next block's first sample**; its parameters as task 1 decided (at once). | The router can't run 0 samples; nothing is lost (tested). | Dropping it. | — |
 
-### What the library needs (stage 2)
+## The decision
+
+Chosen by the project owner on 2026-12-03 (Decisions log). Every recommendation, with one change:
+- **Step Velocity (row 5) as recommended**: each value is set at its own sample, and the voices split there only once task 3 has a route reading it. This replaces M1.6 task 4's hand-off.
+- **CC 120 (row 10) as recommended**: as All Notes Off, each note through its release.
+- **The channel (row 7): per-channel notes now**, not omni with keys merged. A note is its MIDI channel and its key, in the allocator and in the router:
+  - **The allocator:** a note-off releases only the voices of its channel's note on that key; Mono Legato's stack holds (channel, key); Portamento's Normal mode glides while another note (another channel or key) is held. A note's channel is `VoiceEvent::channel`, 0 by default, so everything played on one channel renders as before, to the bit.
+  - **The router:** a dry note carries its channel to the allocator and is released only by its own channel's note-off; switching the arpeggiator on releases each dry note on its channel. The arpeggiator's key is held while any channel holds it (and the latch), so its key set is the keys, as before. Its own notes are on channel 0: they never sound beside dry notes, since the switch releases one set before the other starts.
+  - **Everything else stays omni:** every channel is played; the hold pedal, the bend, CC 120, 121 and 123 and the arpeggiator's switch act on every note, whatever channel they arrive on. Per-channel controllers are MPE's, in Phase 2.
+  - **Before stage 2**, the allocator and the router gain the channel (test-first; every existing test unchanged), and the prototype gains `Channels::perChannel`, measured in table 5 and then its default.
+- **Everything else as recommended** (rows 1–4, 6, 8, 9, 11–13).
+
+The prototype's `Settings{}` is the decision: stream, direct first, switch first, released, asAllNotesOff, rp15, atSample, no Step Velocity split, and (once the library has the channel) perChannel. EN4 stays open for what Sylenth1 does.
+
+## What the library needs (stage 2)
 
 - **`engine::Synth`** ([synth.hpp](../../libs/dsp/include/anoesis/dsp/engine/synth.hpp)) gains: `EventKind::midi` and `EventKind::tempo`, a `MidiMessage` in `EngineEvent` and a `double` tempo; the `Param`s `polyphony`, `monoLegato`, `arpSwitch`, `arpMode`, `arpOctave`, `arpWrap`, `arpGate`, `arpSwing`, `arpTime` (an index into `syncNoteValues`), `arpTimeMilliseconds`, `arpSync`, `arpVelocity`, `stepVelocity`, `stepTranspose`, `stepHold` (index the step), appended after `mainVolume` so task 1's order is kept; an owned `ArpRouter` seeded from the engine's seed; the router run in 64-sample pieces as the voices' walk reaches them, its output merged at a sample after the parameters and the direct events; Step Velocity's `ControllerRamp` set at each value's sample with no split; the channel mode messages and velocity 0 as decided; an empty block's MIDI carried.
-- **`sequencing::ArpRouter`** gains `RouterInput::allNotesOff` with the rule decided in M1.6 task 5, in place of the prototype's emulation.
+- **`sequencing::ArpRouter`** gains `RouterInput::allNotesOff` with the rule decided in M1.6 task 5, in place of the prototype's emulation, and the channel (`RouterEvent::channel`, built before stage 2).
+- **`VoiceAllocator`** gains the channel (`VoiceEvent::channel`, built before stage 2).
 - **Tests first** (`tests/dsp/engine/synth_midi_test.cpp`): bit for bit the prototype's decided setting at host blocks 1/37/4096 and three rates over the busy script; with the arpeggiator off, task 1's renders; with it on, M1.6's harness; every new parameter; each rule both ways round (the order at a sample, the switch); the channel mode messages, velocity 0, the tempo, an empty block; the router's `allNotesOff` against the prototype's emulation; no allocation, the guard at 0, nothing dropped; every case run against an inert stub first.
 
-### What this pushes on
+## What this pushes on
 
 - **Task 3:** CC 1 and channel pressure to their `ControllerRamp`s, and CC 121 resetting them; `SourceContext::stepVelocity` pointed at the engine's ramp, and its values splitting the voices only while a route reads it.
 - **Task 4:** the phaser's LFO and the delay's times take the latest tempo once a block.
