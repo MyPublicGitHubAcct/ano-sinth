@@ -6,7 +6,7 @@ M1.8 task 3. M1.5 built the modulation system: a patch of 16 slots, the sources 
 - the prototype and its candidates;
 - what they measured, and the recommendations.
 
-**Status:** stage 1 done (2026-12-04). The recommendations await the project owner's decision. Nothing in `libs/dsp` has changed.
+**Status:** stage 1 done and decided by the project owner (2026-12-04; [the decision](#the-decision)): every recommendation.
 
 Read [modulation.md](modulation.md), [modulation-sources.md](modulation-sources.md#as-built), [tempo-sync.md](tempo-sync.md) and [engine-midi.md](engine-midi.md) first.
 
@@ -166,6 +166,15 @@ Per-channel controllers cost what global ones do. Skipping the splits while nobo
 | 7 | **What else follows the channel** | **Only the wheel, pressure and Step Velocity.** The patch, the knobs, the free LFOs and Sync stay global. | One preset, one set of knobs. The free LFOs are one instance because the notes move together. | — |
 
 Rows 1, 2 and 4 are put to the project owner. Rows 3, 5, 6 and 7 follow from the hand-offs or from the measurements.
+
+## The decision
+
+The project owner chose every recommendation on 2026-12-04 (Decisions log):
+- **The mod wheel and channel pressure (row 1): per MIDI channel, gliding.** A voice taken to another channel glides to its values over 5 ms.
+- **The modulation knobs (row 2): only LFO Gain and Offset are ramps.** The mod envelopes' knobs and LFO Rate stay steps. This replaces M1.5 task 3's hand-off, which made all of them ramps.
+- **The free LFOs (row 4): they stay in phase.** Each voice copies the global instance again after a Rate or waveform change. A voice whose LFO Rate a route has ever modulated keeps its own phase.
+
+Rows 3, 5, 6 and 7 follow from the hand-offs and the measurements. The prototype's default settings are the decision. EN10–EN12 stay open for what Sylenth1 does.
 
 ## What the library needs (stage 2)
 
