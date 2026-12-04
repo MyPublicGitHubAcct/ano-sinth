@@ -40,12 +40,14 @@
 
 #pragma once
 
+#include <anoesis/dsp/control/lfo.hpp>
 #include <anoesis/dsp/control/smoother.hpp>
 #include <anoesis/dsp/core/audio_block.hpp>
 #include <anoesis/dsp/core/denormals.hpp>
 #include <anoesis/dsp/core/process_spec.hpp>
 #include <anoesis/dsp/filters/ladder_filter.hpp>
 #include <anoesis/dsp/math/pitch.hpp>
+#include <anoesis/dsp/modulation/source_context.hpp>
 #include <anoesis/dsp/oscillators/min_blep.hpp>
 #include <anoesis/dsp/oscillators/waveform.hpp>
 #include <anoesis/dsp/output/main_volume.hpp>
@@ -210,11 +212,13 @@ struct EngineEvent
     };
 }
 
-/// The prototype engine.
-class EngineCandidate
+/// The prototype engine, over any voice built on dsp::Voice (EngineCandidate,
+/// below, is dsp::Voice itself).
+template <typename V>
+class BasicEngineCandidate
 {
 public:
-    using Voice = dsp::Voice<>;
+    using Voice = V;
     using Allocator = dsp::VoiceAllocator<Voice, 16>;
     static constexpr float rampSeconds = 0.01f;
     static constexpr std::size_t partCount = 2;
@@ -222,9 +226,9 @@ public:
     /// grid32's room for changes carried into the next block.
     static constexpr std::size_t carryRoom = 1024;
 
-    explicit EngineCandidate(const dsp::MinBlepTable& table) : EngineCandidate(table, Settings{}) {}
+    explicit BasicEngineCandidate(const dsp::MinBlepTable& table) : BasicEngineCandidate(table, Settings{}) {}
 
-    EngineCandidate(const dsp::MinBlepTable& table, const Settings& s, std::uint64_t seed = 1)
+    BasicEngineCandidate(const dsp::MinBlepTable& table, const Settings& s, std::uint64_t seed = 1)
         : settings(s), allocator(std::make_unique<Allocator>(seed, table))
     {
         for (auto* r : {cutoffs.data(), &cutoffs[1], &controlCutoffRamp})
@@ -263,6 +267,17 @@ public:
     [[nodiscard]] std::uint64_t time() const noexcept
     {
         return clock;
+    }
+
+    /// Task 3's seam: what the voices read of the modulation state, the free
+    /// LFOs' global instances, and its ramps, moved on with each piece the
+    /// voices render. Null (the default) is task 1's engine.
+    void setSources(const dsp::modulation::SourceContext* context, std::array<dsp::Lfo, 2>* globalLfos,
+                    std::span<dsp::LinearSmoother> ramps) noexcept
+    {
+        sources = context;
+        freeLfos = globalLfos;
+        stateRamps = ramps;
     }
 
     void prepare(const dsp::ProcessSpec& spec)
@@ -532,6 +547,7 @@ private:
         };
         k.solo = partSolo.gains();
         k.time = clock;
+        k.sources = sources;
         return k;
     }
 
@@ -588,6 +604,17 @@ private:
         }
         partSolo.skip(length);
         clock += length;
+        for (auto& r : stateRamps)
+        {
+            r.skip(length);
+        }
+        for (std::size_t done = 0; freeLfos != nullptr && done < length; done += lfoScratch.size())
+        {
+            for (auto& l : *freeLfos)
+            {
+                l.process(std::span{lfoScratch}.first(std::min(length - done, lfoScratch.size())));
+            }
+        }
     }
 
     void outputStage(const dsp::AudioBlock& piece) noexcept
@@ -957,6 +984,13 @@ private:
     std::size_t droppedCarry = 0;
     std::size_t maxBlock = 4096;
     std::uint64_t clock = 0;
+
+    const dsp::modulation::SourceContext* sources = nullptr;
+    std::array<dsp::Lfo, 2>* freeLfos = nullptr;
+    std::span<dsp::LinearSmoother> stateRamps;
+    std::array<float, 512> lfoScratch{};
 };
+
+using EngineCandidate = BasicEngineCandidate<dsp::Voice<>>;
 
 } // namespace anoesis::test::engine

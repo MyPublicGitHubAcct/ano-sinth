@@ -284,19 +284,23 @@ struct Level
 
 // --- The engine ----------------------------------------------------------------------------
 
-class MidiEngine
+/// Over any engine with the Synth's interface (MidiEngine, below, is the
+/// library's Synth; task 3's prototype puts its own there).
+template <typename Inner>
+class BasicMidiEngine
 {
 public:
-    using Voice = lib::Synth::Voice;
-    using Allocator = lib::Synth::Allocator;
+    using Voice = Inner::Voice;
+    using Allocator = Inner::Allocator;
     static constexpr std::size_t keyCount = 128;
     static constexpr std::size_t channelCount = 16;
     static constexpr std::size_t pieceSamples = seq::ArpRouter::pieceSamples;
 
-    explicit MidiEngine(const dsp::MinBlepTable& table) : MidiEngine(table, Settings{}) {}
-    MidiEngine(const dsp::MinBlepTable& table, const Settings& s, std::uint64_t seed = 1, std::uint64_t routerSeed = 1)
+    explicit BasicMidiEngine(const dsp::MinBlepTable& table) : BasicMidiEngine(table, Settings{}) {}
+    BasicMidiEngine(const dsp::MinBlepTable& table, const Settings& s, std::uint64_t seed = 1,
+                    std::uint64_t routerSeed = 1)
         : settings(s),
-          synth(std::make_unique<lib::Synth>(table, seed)),
+          synth(std::make_unique<Inner>(table, seed)),
           routerCount(s.channels == Channels::perChannel ? channelCount : 1)
     {
         for (std::size_t c = 0; c < channelCount; ++c)
@@ -311,7 +315,7 @@ public:
         }
     }
 
-    [[nodiscard]] lib::Synth& engine() noexcept
+    [[nodiscard]] Inner& engine() noexcept
     {
         return *synth;
     }
@@ -417,6 +421,17 @@ public:
     [[nodiscard]] float stepVelocityAt(std::uint64_t time, std::size_t channel = 0) const noexcept
     {
         return stepVelocity[channel % channelCount].valueAt(time);
+    }
+
+    /// A channel's Step Velocity ramp, and whether its values split the
+    /// engine's call (task 3's, while a route reads it).
+    [[nodiscard]] const mod::ControllerRamp& stepVelocityRamp(std::size_t channel) const noexcept
+    {
+        return stepVelocity[channel % channelCount];
+    }
+    void setStepVelocitySplits(bool splitsThere) noexcept
+    {
+        settings.stepVelocitySplits = splitsThere;
     }
 
     void process(const dsp::AudioBlock& out, std::span<const In> in)
@@ -1003,8 +1018,28 @@ private:
 
     // --- 4. The Synth's calls ---
 
+    /// The routers' values come channel by channel: in sample order, each
+    /// channel's kept in its own (an insertion sort, which allocates nothing).
+    void sortValues()
+    {
+        for (std::size_t i = 1; i < values.size(); ++i)
+        {
+            const auto v = values[i];
+            auto j = i;
+            for (; j > 0 && values[j - 1].offset > v.offset; --j)
+            {
+                values[j] = values[j - 1];
+            }
+            values[j] = v;
+        }
+    }
+
     void render(const dsp::AudioBlock& out, std::size_t n)
     {
+        if (settings.stepVelocitySplits)
+        {
+            sortValues();
+        }
         std::size_t a = 0;
         std::size_t e = 0;
         std::size_t v = 0;
@@ -1086,7 +1121,7 @@ private:
     }
 
     Settings settings;
-    std::unique_ptr<lib::Synth> synth;
+    std::unique_ptr<Inner> synth;
     std::array<std::unique_ptr<seq::ArpRouter>, channelCount> arpRouters;
     std::array<mod::ControllerRamp, channelCount> stepVelocity{};
     std::size_t routerCount = 1; ///< 16 per channel; router 0 alone otherwise
@@ -1124,5 +1159,7 @@ private:
     std::vector<Sent> sentLog;
     std::vector<Level> levelLog;
 };
+
+using MidiEngine = BasicMidiEngine<lib::Synth>;
 
 } // namespace anoesis::test::midi

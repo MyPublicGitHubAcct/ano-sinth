@@ -6,6 +6,34 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-04: M1.8 task 3, the modulation state, stage 1
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-state]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([engine-modulation.md](../dsp/engine-modulation.md#cpu)): the stage-1 prototype on 16 sounding voices, stereo 512-sample blocks, the init saw.
+
+| Benchmark | µs / block |
+|---|---:|
+| no modulation | 1,029.4 |
+| the wheel every 32 samples, unread | 1,044.4 |
+| the wheel every 32 samples, unread, splits always | 1,106.5 |
+| the wheel on Cutoff, still | 1,034.5 |
+| the wheel on Cutoff, every 32 samples | 1,164.4 |
+| 16 channels' wheels on Cutoff, each every 128 samples | 1,103.3 |
+| the same, one global wheel | 1,105.6 |
+| LFO 1 on Pitch, still | 1,097.1 |
+| LFO 1 on Pitch, Gain every 32 samples, ramp | 1,197.7 |
+| LFO 1 on Pitch, Gain every 32 samples, step | 1,190.4 |
+| LFO 1 on Pitch, Offset every 32 samples, ramp (prototype only) | 2,977.0 |
+| LFO 1 on Pitch, Offset every 32 samples, step | 1,189.9 |
+| LFO 1 on Pitch, synced (prototype, an upper bound) | 1,191.7 |
+
+### Observations
+
+- Per-channel controllers cost what global ones do.
+- The Offset ramp's 2,977 µs is the prototype rendering an LFO again per sample, not the cost of the idea.
+
+---
+
 ## 2026-12-04: M1.8 task 2, MIDI in, everything per channel
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-midi]"`, 100 samples per benchmark, three runs; the table gives each row's median.
