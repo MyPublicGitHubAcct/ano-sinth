@@ -6,6 +6,20 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-04: M1.8 task 5, the oversampling options, stage 1
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-oversampling]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([engine-oversampling.md](../dsp/engine-oversampling.md#cpu-and-memory)): the library's `Synth` at N× with the prototype's decimator, stereo 512-sample blocks at 48 kHz, µs a block.
+
+| | 1× | 2× | 4× | 8× | 16× |
+|---|---:|---:|---:|---:|---:|
+| 16 voices, every effect off | 1,073 | 2,000 | 3,527 | 6,653 | 13,126 |
+| no voice, every effect on, all at N× | 231 | 469 | 970 | 2,066 | 4,215 |
+| no voice, every effect on, the first three at N× | | 394 | 732 | 1,408 | 2,723 |
+| no voice, every effect on, at the host's rate | | 243 | 268 | 318 | 402 |
+
+---
+
 ## 2026-12-04: M1.8 task 4, the master effects in the engine, as built
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo` flags. `[engine-effects]`, 100 samples per benchmark, three runs; the table gives each row's median.

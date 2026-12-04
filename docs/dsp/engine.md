@@ -10,7 +10,7 @@ This page is the map. Each task's write-up holds its theory, measurements and de
 | 2. MIDI in: the arpeggiator router, the allocator's events, the tempo | [engine-midi.md](engine-midi.md) | Stage 1 done and decided (2026-12-03): notes per MIDI channel, then stage 2 |
 | 3. The modulation state, and the modulation knobs | [engine-modulation.md](engine-modulation.md) | Done (2026-12-04) |
 | 4. The master effects, the global destinations and the at-rest check | [engine-effects.md](engine-effects.md) | Done (2026-12-04) |
-| 5. The v3 oversampling options | — | Not started |
+| 5. The v3 oversampling options | [engine-oversampling.md](engine-oversampling.md) | Stage 1 done (2026-12-04) |
 | 6. The render tool and golden renders | — | Not started |
 | 7. The CPU baselines | — | Not started |
 
@@ -70,3 +70,4 @@ M1.8's invariants (PLAN.md):
 - [engine-midi.md](engine-midi.md): task 2.
 - [engine-modulation.md](engine-modulation.md): task 3.
 - [engine-effects.md](engine-effects.md): task 4.
+- [engine-oversampling.md](engine-oversampling.md): task 5.
