@@ -52,6 +52,7 @@ add_executable(anoesis_dsp_tests
     engine/state_candidates_test.cpp
     engine/state_report.cpp
     engine/voice_internals.cpp
+    engine/synth_effects_test.cpp
     engine/synth_midi_test.cpp
     engine/synth_modulation_test.cpp
     engine/synth_test.cpp

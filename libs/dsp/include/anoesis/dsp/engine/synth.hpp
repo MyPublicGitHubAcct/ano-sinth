@@ -8,6 +8,9 @@
 #include <anoesis/dsp/control/smoother.hpp>
 #include <anoesis/dsp/core/audio_block.hpp>
 #include <anoesis/dsp/core/process_spec.hpp>
+#include <anoesis/dsp/engine/effects_stage.hpp>
+#include <anoesis/dsp/engine/engine_event.hpp>
+#include <anoesis/dsp/engine/global_sources.hpp>
 #include <anoesis/dsp/math/pitch.hpp>
 #include <anoesis/dsp/modulation/controller_ramp.hpp>
 #include <anoesis/dsp/modulation/registry.hpp>
@@ -34,6 +37,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 /// The engine (M1.8; docs/dsp/engine.md). Task 1, the frame (decided
 /// 2026-12-03; docs/dsp/engine-events.md): the voices and their allocator,
@@ -44,169 +48,25 @@
 /// the arpeggiator's settings, and Step Velocity's ramp. Task 3, the
 /// modulation state (decided 2026-12-04; docs/dsp/engine-modulation.md): the
 /// routes, the mod envelopes' and LFOs' knobs, and each channel's mod wheel,
-/// channel pressure and Step Velocity.
+/// channel pressure and Step Velocity. Task 4, the master effects (decided
+/// 2026-12-04; docs/dsp/engine-effects.md): the chain, the global
+/// destinations and the at-rest check.
 namespace anoesis::dsp::engine
 {
 
-/// The engine's parameters, in library units (M1.9 maps host IDs and values
-/// to them). `index` selects the part (0, 1) or the oscillator slot (0-3)
-/// where a parameter has one; out of range, the last.
-enum class Param : std::uint8_t
-{
-    // Global ramps every voice reads (VoiceKnobs), 10 ms.
-    cutoff,           ///< part: Cutoff A/B, knob units 0-10
-    resonance,        ///< part: Resonance A/B, knob units 0-10
-    controlCutoff,    ///< the Filter Control's Cutoff, 0-10
-    controlResonance, ///< the Filter Control's Resonance, 0-10
-    mix,              ///< part: Mix A/B, internal units 0-15
-    keytrack,         ///< the Keytrack knob, 0-10 (a value, no ramp)
-    solo,             ///< Solo off (0) or on
-    partSelect,       ///< Part select: the part in `index`
-    // Setters on every voice, each behaving as its milestone decided.
-    slotVolume,     ///< slot: linear gain
-    slotPan,        ///< slot: -1 to 1
-    slotDetune,     ///< slot: semitones
-    slotVoices,     ///< slot: unison voices 0-8
-    slotWaveform,   ///< slot: dsp::Waveform as a number
-    slotOctave,     ///< slot: octaves
-    slotNote,       ///< slot: semitones
-    slotFine,       ///< slot: semitones
-    slotPhase,      ///< slot: degrees
-    slotRetrigger,  ///< slot: off (0) or on
-    slotInvert,     ///< slot: off (0) or on
-    slotStereo,     ///< slot: 0-1
-    ampAttack,      ///< part: seconds
-    ampDecay,       ///< part: seconds
-    ampSustain,     ///< part: 0-1
-    ampRelease,     ///< part: seconds
-    filterInput,    ///< part: dsp::FilterInput as a number
-    filterBypass,   ///< part: off (0) or on
-    filterResponse, ///< part: dsp::FilterResponse as a number
-    filterDrive,    ///< part: linear gain
-    warmDrive,      ///< off (0) or on
-    masterTune,     ///< A4 in Hz
-    // The allocator's settings.
-    portamento,     ///< seconds
-    portamentoMode, ///< 0 Normal, 1 Slide
-    bendRange,      ///< semitones
-    // The output stage.
-    mainVolume, ///< linear gain, ramped over 10 ms
-    // Task 2. The allocator's settings: events among the notes at their
-    // samples, after the voice knobs and before the arpeggiator's notes.
-    polyphony,  ///< 0-16 notes
-    monoLegato, ///< off (0) or on
-    // The arpeggiator's. The switch is the router's input, before every key
-    // at its sample; the settings end the router's pieces and nothing else.
-    arpSwitch,           ///< off (0) or on
-    arpMode,             ///< sequencing::ArpMode as a number
-    arpOctave,           ///< 1-4
-    arpWrap,             ///< 0-16
-    arpGate,             ///< 0-1
-    arpSwing,            ///< 0-200
-    arpTime,             ///< Time with Sync on: an index into syncNoteValues
-    arpTimeMilliseconds, ///< Time with Sync off, ms
-    arpSync,             ///< Sync off (0) or on
-    arpVelocity,         ///< sequencing::VelocityMode as a number
-    stepVelocity,        ///< step `index`: 0-127
-    stepTranspose,       ///< step `index`: semitones
-    stepHold,            ///< step `index`: off (0) or on
-    // Task 3: the modulation state. What the voices read, at their samples.
-    modAttack,   ///< mod envelope `index` (0, 1): seconds
-    modDecay,    ///< mod envelope: seconds
-    modSustain,  ///< mod envelope: 0-1
-    modRelease,  ///< mod envelope: seconds
-    lfoWaveform, ///< LFO `index` (0, 1): dsp::LfoWaveform as a number
-    lfoRate,     ///< LFO: knob units 0-10 (modulation::lfoRateHz())
-    lfoGain,     ///< LFO: 0-10, ramped over 10 ms
-    lfoOffset,   ///< LFO: -10 to 10, ramped over 10 ms
-    lfoFree,     ///< LFO: off (0) or on
-    lfoSyncTime, ///< LFO: its Rate with Sync on, an index into syncNoteValues
-    lfoSync,     ///< Sync, for both LFOs: off (0) or on
-    // Modulation slot `index` (0-15).
-    routeSource,      ///< modulation::Source as a number
-    routeDestination, ///< modulation::Destination as a number
-    routeAmount,      ///< -10 to 10 knob units
-    count,
-};
-
-/// Whether a parameter is read by the voices, and so splits their call at
-/// its sample. Main Volume splits only the output stage; task 2's split
-/// nothing (the arpeggiator's settings end the router's pieces).
-[[nodiscard]] constexpr bool splitsVoices(Param p) noexcept
-{
-    return p < Param::mainVolume || (p >= Param::modAttack && p < Param::count);
-}
-
-/// The arpeggiator's settings (not its switch).
-[[nodiscard]] constexpr bool isArpSetting(Param p) noexcept
-{
-    return p >= Param::arpMode && p <= Param::stepHold;
-}
-
-enum class EventKind : std::uint8_t
-{
-    note,      ///< a VoiceEvent straight to the allocator, as a direct event (task 1's)
-    parameter, ///< a Param at its sample
-    midi,      ///< a parsed MIDI message (task 2)
-    tempo,     ///< the host's tempo from its sample, `bpm` (task 2)
-};
-
-/// A parsed MIDI message's kind (the plugin parses the bytes).
-enum class MidiKind : std::uint8_t
-{
-    noteOn,          ///< number: the key; value: the velocity (0: a note-off)
-    noteOff,         ///< number: the key
-    controller,      ///< number: the CC; value: 0-127
-    pitchBend,       ///< value: 0-16383
-    channelPressure, ///< value: 0-127
-    polyPressure,    ///< number: the key; value: 0-127 (ignored)
-    programChange,   ///< number: the program (M1.10's)
-};
-
-/// A parsed MIDI message. The engine reads the notes, CC 64 (the pedal),
-/// CC 1 (the mod wheel), channel pressure, CC 120 and 123 (All Sound Off and
-/// All Notes Off: every note released, the pedal's state kept), CC 121 (Reset
-/// All Controllers: the bend centred, the pedal up, the wheel and pressure at
-/// 0) and the bend. Every other CC is the parameter layer's (M1.9). Every
-/// channel is played; a note is its channel and key, and everything above is
-/// its channel's.
-struct MidiMessage
-{
-    MidiKind kind = MidiKind::noteOn;
-    std::uint8_t channel = 0; ///< 0-15
-    int number = 60;
-    int value = 100;
-};
-
-/// An event at a sample offset within the block it is passed with. A list
-/// is sorted by offset. An offset at or past the block's end takes effect
-/// after its last sample; notes, the pedal, the bend, the arpeggiator's tempo
-/// and task 2's parameters at its last sample. `note.offset` is ignored:
-/// `offset` is the event's.
-struct EngineEvent
-{
-    std::size_t offset = 0;
-    EventKind kind = EventKind::note;
-    VoiceEvent note{};
-    Param param = Param::cutoff;
-    std::uint8_t index = 0;
-    float value = 0.0f;
-    MidiMessage midi{};
-    double bpm = 120.0;
-};
-
-/// The engine. Every event takes effect at its sample, and a parameter
-/// splits only the stages that read it: a voice knob the voices' call, Main
-/// Volume the output stage. At one sample the voice knobs come first, then
-/// the direct events in the list's order (a VoiceEvent, Polyphony, Mono
-/// Legato, the bend, CC 121's centred bend), then the router's (the keys'
-/// notes, the arpeggiator's). The router runs ahead of the voices in pieces
-/// of at most routerPieceSamples, ending at each arpeggiator setting, and
-/// splits nothing; at one sample its inputs are the switches first, then the
-/// rest in the list's order. The mod wheel, channel pressure and Step
-/// Velocity split the voices' call only while a voice may read them, and the
-/// tempo only while an LFO is synced, with the voice knobs at their sample. An empty block's MIDI and tempo take effect
-/// at the next block's first sample. The output doesn't depend on the host's blocks.
+/// The engine. Every event takes effect at its sample, and a parameter splits
+/// only the stages that read it: a voice knob the voices' call, a master
+/// effect's knob that effect, Main Volume the output stage. At one sample the
+/// voice knobs come first, then the direct events in the list's order (a
+/// VoiceEvent, Polyphony, Mono Legato, the bend, CC 121's centred bend), then
+/// the router's (the keys' notes, the arpeggiator's). The router runs ahead of
+/// the voices in pieces of at most routerPieceSamples, ending at each
+/// arpeggiator setting, and splits nothing; at one sample its inputs are the
+/// switches first, then the rest in the list's order. The mod wheel, channel
+/// pressure and Step Velocity split the voices' call only while a voice may
+/// read them, and the tempo only while an LFO is synced, with the voice knobs
+/// at their sample. An empty block's MIDI and tempo take effect at the next
+/// block's first sample. The output doesn't depend on the host's blocks.
 class Synth
 {
 public:
@@ -241,9 +101,9 @@ public:
     void configureArp(const sequencing::PatternSettings& pattern, const sequencing::ArpSteps& steps,
                       const sequencing::ArpClockSettings& clock) noexcept;
 
-    /// Call before processing, and again for a new sample rate. Nothing
-    /// allocates here or after: the voices were allocated at construction.
-    void prepare(const ProcessSpec& spec) noexcept;
+    /// Call before processing, and again for a new sample rate. Allocates the
+    /// effects' buffers; nothing allocates after it.
+    void prepare(const ProcessSpec& spec);
     /// Silence: every voice stopped, every ramp at its target, the clock,
     /// the meter and the guard at 0. The knobs are kept.
     void reset() noexcept;
@@ -263,6 +123,16 @@ public:
     {
         return *allocator;
     }
+    /// The master effects, for their meters and their state.
+    [[nodiscard]] const effects::MasterEffects& masterEffects() const noexcept
+    {
+        return effectsStage->effects();
+    }
+    /// Whether silence would go on for ever with no further event: no voice
+    /// sounds, no note is to come (the arpeggiator plays held keys; an empty
+    /// block's keys wait for the next), and no effect has anything left. Exact,
+    /// so an echo that can't be heard still counts.
+    [[nodiscard]] bool isAtRest() const noexcept;
     [[nodiscard]] const StereoPeakMeter& meter() const noexcept
     {
         return peakMeter;
@@ -343,6 +213,7 @@ private:
     void setRoute(Param p, float value, std::uint8_t index) noexcept;
     void restartModulation() noexcept;
     void updateSync() noexcept;
+    void updateReaders() noexcept;
     [[nodiscard]] bool mayRead(modulation::Source source) noexcept;
     [[nodiscard]] bool splitsNow(const EngineEvent& e) noexcept;
     void applyController(const EngineEvent& e, std::uint64_t at) noexcept;
@@ -410,8 +281,10 @@ private:
 
     // Task 3.
     std::unique_ptr<ModulationState> state;
-    modulation::RouteCompiler routes{modulation::Scope::voice};
-    /// Until when a voice may still crossfade off a source no route reads.
+    /// The sources a voice's route or a global one reads, for the patch's version.
+    std::array<bool, modulation::sourceCount> readers{};
+    std::uint32_t readersVersion = 0;
+    /// Until when a source no route reads may still be crossfaded off.
     std::array<std::uint64_t, modulation::sourceCount> heldUntil{};
     std::uint64_t fadeSamples = 1024;
     HostTempo hostTempo;
@@ -420,6 +293,12 @@ private:
     double sampleRate = 48000.0;
     std::size_t stepValueCount = 0;
     std::size_t stepValueNext = 0;
+
+    // Task 4.
+    std::unique_ptr<GlobalSources> globals;
+    std::unique_ptr<EffectsStage> effectsStage;
+    std::vector<GlobalSums> globalSums; ///< the chunk's grid points'
+    std::size_t globalSumCount = 0;
 
     // The stream over one chunk.
     std::span<const EngineEvent> stream;

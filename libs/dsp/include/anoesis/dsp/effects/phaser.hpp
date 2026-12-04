@@ -42,6 +42,14 @@ inline constexpr float phaserLfoUnitsAtFullGain = 5.0f;
 inline constexpr float phaserMaxFeedback = 0.9f;
 /// The one-pole highpass inside the feedback loop (PH10).
 inline constexpr float phaserLoopHighpassHz = 30.0f;
+/// What a state is flushed below, 2^-100 (-602 dB). FLT_MIN isn't enough: with
+/// denormals flushed (ScopedFlushDenormals), a state stops decaying where its
+/// next step is a denormal, up to FLT_MIN over the smallest g, about 2^-106.
+inline constexpr float phaserQuiet = 0x1p-100f;
+[[nodiscard]] inline float flushPhaserState(float x) noexcept
+{
+    return x > -phaserQuiet && x < phaserQuiet ? 0.0f : x;
+}
 /// The centre's limits: tan(pi f / fs) stays finite.
 inline constexpr float phaserLowestHz = 5.0f;
 inline constexpr float phaserHighestFraction = 0.45f; ///< of the oversampled rate
@@ -82,7 +90,7 @@ inline constexpr float phaserHighestFraction = 0.45f; ///< of the oversampled ra
 ///   g = tan(pi f / fs) by coefficients(g).
 /// - gain(c), offset(c): the linear form, without advancing.
 /// - process(c, u): the output, the state advanced.
-/// - flush(): the state flushed below FLT_MIN; atRest(): the state exactly 0.
+/// - flush(): the state flushed below phaserQuiet; atRest(): the state exactly 0.
 ///
 /// A Phase 2 stage is a type meeting this and one explicit instantiation of
 /// BasicPhaser in phaser.cpp.
@@ -132,7 +140,7 @@ public:
 
     void flush() noexcept
     {
-        state = flushDenormal(state);
+        state = flushPhaserState(state);
     }
 
     [[nodiscard]] bool atRest() const noexcept
@@ -172,7 +180,7 @@ static_assert(PhaserStage<FirstOrderAllpass>);
 /// - The switch is a 10 ms crossfade between the input and the effect;
 ///   faded out, the phaser stops and is reset (the LFO runs on from where it
 ///   was when switched on again, as a free LFO).
-/// - Every state is flushed below FLT_MIN every 64 host samples counted from
+/// - Every state is flushed below phaserQuiet every 64 host samples counted from
 ///   the start (flushGridSamples), so a decay doesn't depend on the blocks.
 ///
 /// prepare() allocates; nothing else does. Satisfies BlockProcessor.
@@ -189,6 +197,9 @@ public:
     /// CenterFreq, 0-10 (clamped): the knob plus its modulation.
     void setCenter(float units) noexcept;
     void setCenterImmediately(float units) noexcept;
+    /// CenterFreq over `samples` samples in place of the 10 ms ramp: a
+    /// modulated CenterFreq, following the engine's grid.
+    void rampCenter(float units, std::size_t samples) noexcept;
     /// Spread, 0-10 (clamped).
     void setSpread(float units) noexcept;
     void setSpreadImmediately(float units) noexcept;

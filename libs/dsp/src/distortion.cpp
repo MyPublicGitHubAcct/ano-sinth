@@ -36,6 +36,11 @@ void Distortion::setAmountImmediately(float value) noexcept
     amount.setCurrentAndTarget(std::clamp(value, 0.0f, 10.0f));
 }
 
+void Distortion::rampAmount(float value, std::size_t samples) noexcept
+{
+    amount.setTargetOver(std::clamp(value, 0.0f, 10.0f), samples);
+}
+
 void Distortion::setDryWet(float value) noexcept
 {
     dryWet.setTarget(std::clamp(value, 0.0f, 1.0f));

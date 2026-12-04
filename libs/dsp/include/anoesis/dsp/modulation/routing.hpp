@@ -166,6 +166,41 @@ namespace detail
     return detail::compileRoutes(slots, false, scope);
 }
 
+/// What the engine compiles for the master effects (M1.8 task 4, decided
+/// 2026-12-04): the live global routes, and those to the Rate or Gain of an
+/// LFO that one of them reads, in slot order. Nothing while no global route
+/// is live.
+[[nodiscard]] constexpr CompiledRoutes compileGlobal(const Slots& slots) noexcept
+{
+    const auto global = compile(slots, Scope::global);
+    if (global.empty())
+    {
+        return global;
+    }
+    const auto all = compile(slots);
+    auto kept = global;
+    // Twice: an LFO on an LFO on an effect.
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        CompiledRoutes next;
+        for (const auto& r : all.live())
+        {
+            const bool toLfo = r.target == Target::lfoRate || r.target == Target::lfoGain;
+            const bool read =
+                (includes(r.parts, 0) && kept.uses(Source::lfo1)) || (includes(r.parts, 1) && kept.uses(Source::lfo2));
+            if (global.routesTo(r.target, 0) || (toLfo && read))
+            {
+                next.routes[next.count] = r;
+                ++next.count;
+                next.routed[static_cast<std::size_t>(r.target)] |= static_cast<std::uint8_t>(r.parts);
+                next.used[static_cast<std::size_t>(r.source)] = true;
+            }
+        }
+        kept = next;
+    }
+    return kept;
+}
+
 /// True if a and b are the same routes: in the same order, each amount to
 /// the bit (routed and used follow from the routes). A recompile that gives
 /// the same routes is no change of the routes (M1.5 task 5): a slot set to
@@ -227,6 +262,21 @@ constexpr void accumulate(const CompiledRoutes& routes, const SourceValues& valu
     for (const auto& r : routes.live())
     {
         sums.add(r.target, r.parts, r.amount * values[static_cast<std::size_t>(r.source)]);
+    }
+}
+
+/// A crossfade between two sets of routes: each sum from the old routes'
+/// value to the new ones' by weight w, each product in a statement of its own.
+constexpr void blend(Sums& sums, const Sums& old, float w) noexcept
+{
+    for (std::size_t t = 0; t < targetCount; ++t)
+    {
+        for (std::size_t p = 0; p < partCount; ++p)
+        {
+            const float d = sums.values[t][p] - old.values[t][p];
+            const float dw = d * w;
+            sums.values[t][p] = old.values[t][p] + dw;
+        }
     }
 }
 

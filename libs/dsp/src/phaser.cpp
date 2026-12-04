@@ -57,6 +57,12 @@ void BasicPhaser<Stage>::setCenterImmediately(float units) noexcept
 }
 
 template <PhaserStage Stage>
+void BasicPhaser<Stage>::rampCenter(float units, std::size_t samples) noexcept
+{
+    center.setTargetOver(std::clamp(units, 0.0f, 10.0f), samples);
+}
+
+template <PhaserStage Stage>
 void BasicPhaser<Stage>::setSpread(float units) noexcept
 {
     spread.setTarget(std::clamp(units, 0.0f, 10.0f));
@@ -393,7 +399,7 @@ void BasicPhaser<Stage>::processInner(const AudioBlock& inner, std::size_t numSa
             flushCount = 0;
             for (auto& ch : channels)
             {
-                ch.highpass = flushDenormal(ch.highpass);
+                ch.highpass = flushPhaserState(ch.highpass);
                 for (auto& s : ch.stages)
                 {
                     s.flush();

@@ -27,6 +27,8 @@
 namespace anoesis::dsp::engine
 {
 
+static_assert(GlobalSources::channelCount == Synth::channelCount);
+
 namespace
 {
 
@@ -38,13 +40,6 @@ namespace
 [[nodiscard]] std::size_t slotOf(std::uint8_t index) noexcept
 {
     return std::min<std::size_t>(index, Synth::slotCount - 1);
-}
-
-/// An event's sample in the chunk that starts at `base` and is `n` long:
-/// one before the chunk at its start, one past it at its end.
-[[nodiscard]] std::size_t sampleOf(const EngineEvent& e, std::size_t base, std::size_t n) noexcept
-{
-    return std::min(e.offset - std::min(e.offset, base), n);
 }
 
 [[nodiscard]] bool on(float value) noexcept
@@ -60,7 +55,8 @@ constexpr int resetControllers = 121;
 [[nodiscard]] bool atLastSampleAtLatest(const EngineEvent& e) noexcept
 {
     return e.kind == EventKind::midi || e.kind == EventKind::tempo ||
-           (e.kind == EventKind::parameter && e.param > Param::mainVolume && !splitsVoices(e.param));
+           (e.kind == EventKind::parameter && e.param > Param::mainVolume && !splitsVoices(e.param) &&
+            !isEffectParam(e.param));
 }
 
 [[nodiscard]] bool isController(const EngineEvent& e, int number) noexcept
@@ -210,7 +206,9 @@ template <typename E>
 Synth::Synth(const MinBlepTable& table, std::uint64_t seed)
     : allocator(std::make_unique<Allocator>(seed, table)),
       scratch(std::make_unique<RouterScratch>()),
-      state(std::make_unique<ModulationState>())
+      state(std::make_unique<ModulationState>()),
+      globals(std::make_unique<GlobalSources>(seed)),
+      effectsStage(std::make_unique<EffectsStage>())
 {
     for (std::size_t c = 0; c < channelCount; ++c)
     {
@@ -252,7 +250,7 @@ Synth::Synth(const MinBlepTable& table, std::uint64_t seed)
     }
 }
 
-void Synth::prepare(const ProcessSpec& spec) noexcept
+void Synth::prepare(const ProcessSpec& spec)
 {
     maxBlock = std::max<std::size_t>(spec.maxBlockSize, 1);
     const ProcessSpec stereo{.sampleRate = spec.sampleRate, .maxBlockSize = maxBlock, .numChannels = 2};
@@ -277,6 +275,9 @@ void Synth::prepare(const ProcessSpec& spec) noexcept
     {
         l.prepare(stereo);
     }
+    globals->prepare(stereo);
+    effectsStage->prepare(stereo);
+    globalSums.assign(GlobalSources::gridPoints(0, maxBlock) + 1, GlobalSums{});
     sampleRate = static_cast<double>(spec.sampleRate);
     fadeSamples = Voice::gridSamples * ((2 * modulation::routeCrossfadeSegments(spec.sampleRate)) + 2);
     restartModulation();
@@ -325,6 +326,8 @@ void Synth::reset() noexcept
     {
         l.reset();
     }
+    (*globals).reset();
+    (*effectsStage).reset();
     restartModulation();
     noteCount = 0;
     clock = 0;
@@ -335,6 +338,11 @@ void Synth::reset() noexcept
 
 void Synth::setImmediately(Param p, float value, std::uint8_t index) noexcept
 {
+    if (isEffectParam(p))
+    {
+        effectsStage->setImmediately(p, value, index);
+        return;
+    }
     switch (p)
     {
     case Param::cutoff:
@@ -480,15 +488,19 @@ void Synth::set(Param p, float value, std::uint8_t index) noexcept
         break;
     case Param::masterTune:
         forEachVoice([&](Voice& v) { v.setMasterTune(value); });
+        globals->setMasterTune(allocator->voice(0).masterTune());
         break;
     case Param::portamento:
         allocator->setPortamento(value);
+        globals->setPortamento(value);
         break;
     case Param::portamentoMode:
         allocator->setPortamentoMode(on(value) ? PortamentoMode::slide : PortamentoMode::normal);
+        globals->setSlide(on(value));
         break;
     case Param::bendRange:
         allocator->setBendRange(value);
+        globals->setBendRange(value);
         break;
     case Param::mainVolume:
         mainVolume.setGain(value);
@@ -500,6 +512,7 @@ void Synth::set(Param p, float value, std::uint8_t index) noexcept
         break;
     case Param::monoLegato:
         allocator->setMonoLegato(on(value));
+        globals->setMonoLegato(on(value));
         break;
     case Param::arpSwitch:
         for (auto& r : arpRouters)
@@ -539,7 +552,7 @@ void Synth::set(Param p, float value, std::uint8_t index) noexcept
     case Param::routeAmount:
         setRoute(p, value, index);
         break;
-    case Param::count:
+    default: // the master effects' (effectsStage)
         break;
     }
 }
@@ -581,6 +594,10 @@ void Synth::setModulation(Param p, float value, std::uint8_t index) noexcept
         m.offsets[k].setTarget(value);
         break;
     case Param::lfoFree:
+        if (lfo.free && !on(value))
+        {
+            globals->leaveFree(k, m.freeLfos[k]);
+        }
         lfo.free = on(value);
         updateSync();
         break;
@@ -620,9 +637,9 @@ void Synth::restartModulation() noexcept
 {
     hostTempo.reset();
     updateSync();
-    routes.reset();
-    routes.update(state->patch);
+    updateReaders();
     heldUntil = {};
+    globalSumCount = 0;
     stepValueCount = 0;
     stepValueNext = 0;
 }
@@ -638,21 +655,32 @@ void Synth::updateSync() noexcept
     }
 }
 
-bool Synth::mayRead(modulation::Source source) noexcept
+void Synth::updateReaders() noexcept
 {
-    const auto before = routes.routes();
-    if (routes.update(state->patch))
+    const auto& patch = state->patch;
+    readersVersion = patch.version();
+    const auto before = readers;
+    const auto voice = modulation::compile(patch.slots(), modulation::Scope::voice);
+    const auto global = modulation::compileGlobal(patch.slots());
+    for (std::size_t i = 0; i < readers.size(); ++i)
     {
-        // A voice may still crossfade off what no route reads any more.
-        for (std::size_t i = 0; i < heldUntil.size(); ++i)
+        readers[i] = voice.used[i] || global.used[i];
+        if (before[i] && !readers[i])
         {
-            if (before.used[i] && !routes.routes().used[i])
-            {
-                heldUntil[i] = clock + fadeSamples;
-            }
+            // A voice, or a master effect, may still crossfade off it.
+            heldUntil[i] = clock + fadeSamples;
         }
     }
-    return routes.routes().uses(source) || clock < heldUntil[static_cast<std::size_t>(source)];
+}
+
+bool Synth::mayRead(modulation::Source source) noexcept
+{
+    if (readersVersion != state->patch.version())
+    {
+        updateReaders();
+    }
+    const auto i = static_cast<std::size_t>(source);
+    return readers[i] || clock < heldUntil[i];
 }
 
 bool Synth::splitsNow(const EngineEvent& e) noexcept
@@ -753,6 +781,13 @@ void Synth::applyArp(Param p, float value, std::uint8_t index) noexcept
     }
 }
 
+bool Synth::isAtRest() const noexcept
+{
+    return allocator->activeNotes() == 0 && carriedCount == 0 &&
+           std::ranges::none_of(arpRouters, [](const auto& r) { return r->arpeggiator().playing(); }) &&
+           effectsStage->effects().isAtRest();
+}
+
 std::array<LinearSmoother*, 12> Synth::ramps() noexcept
 {
     auto& m = *state;
@@ -806,29 +841,31 @@ void Synth::process(const AudioBlock& out, std::span<const EngineEvent> events) 
 void Synth::processChunk(const AudioBlock& out, std::span<const EngineEvent> events, std::size_t base) noexcept
 {
     out.clear();
+    globalSumCount = 0;
     renderVoices(out, events, base);
+    effectsStage->process(out, events, base, streamTime, std::span{globalSums}.first(globalSumCount));
     renderOutput(out, events, base);
 }
 
 void Synth::handOver(const AudioBlock& out, std::size_t from, std::size_t to) noexcept
 {
-    allocator->process(out.subBlock(from, to - from), std::span<const VoiceEvent>{notes}.first(noteCount), knobs());
+    const auto pending = std::span<const VoiceEvent>{notes}.first(noteCount);
+    allocator->process(out.subBlock(from, to - from), pending, knobs());
+    // The global copies read the state at the piece's start, as the voices do,
+    // and move the free LFOs on over it.
+    const GlobalSources::State read{
+        .context = &state->context,
+        .controllers = state->controllers,
+        .ampEnvelopes = {&allocator->voice(0).envelope(0), &allocator->voice(0).envelope(1)},
+        .freeLfos = &state->freeLfos,
+    };
+    globalSumCount += globals->process(read, clock, to - from, pending, std::span{globalSums}.subspan(globalSumCount));
     noteCount = 0;
     for (auto* r : ramps())
     {
         r->skip(to - from);
     }
     partSolo.skip(to - from);
-    std::array<float, 64> unheard{};
-    for (auto left = to - from; left > 0;)
-    {
-        const auto m = std::min(left, unheard.size());
-        for (auto& l : state->freeLfos)
-        {
-            l.process(std::span{unheard}.first(m));
-        }
-        left -= m;
-    }
     clock += to - from;
 }
 
@@ -893,7 +930,7 @@ void Synth::beginStream(std::span<const EngineEvent> events, std::size_t base, s
 
 std::size_t Synth::sampleIn(const EngineEvent& e) const noexcept
 {
-    const auto at = sampleOf(e, streamBase, streamLength);
+    const auto at = eventSample(e, streamBase, streamLength);
     return atLastSampleAtLatest(e) ? std::min(at, std::max<std::size_t>(streamLength, 1) - 1) : at;
 }
 
@@ -907,7 +944,7 @@ std::size_t Synth::nextKnobSample() noexcept
         {
             continue;
         }
-        const auto at = sampleOf(e, streamBase, streamLength);
+        const auto at = eventSample(e, streamBase, streamLength);
         if (splitsNow(e))
         {
             return at;
@@ -924,7 +961,7 @@ std::size_t Synth::nextRouteChange() noexcept
     {
         ++routeCursor;
     }
-    return routeCursor < stream.size() ? sampleOf(stream[routeCursor], streamBase, streamLength) : none;
+    return routeCursor < stream.size() ? eventSample(stream[routeCursor], streamBase, streamLength) : none;
 }
 
 std::size_t Synth::nextStepValue() const noexcept
@@ -1310,7 +1347,7 @@ void Synth::renderOutput(const AudioBlock& out, std::span<const EngineEvent> eve
         {
             continue;
         }
-        const auto at = sampleOf(ev, base, n);
+        const auto at = eventSample(ev, base, n);
         if (at > from)
         {
             outputStage(out.subBlock(from, at - from));

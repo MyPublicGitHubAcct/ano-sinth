@@ -6,7 +6,7 @@ M1.8 task 4. M1.7 built the seven master effects and their chain. This task puts
 - the prototype and its candidates;
 - what they measured, and the recommendations.
 
-**Status:** stage 1 done and decided by the project owner (2026-12-04; [the decision](#the-decision)): every recommendation.
+**Status:** done (2026-12-04). The project owner chose every recommendation ([the decision](#the-decision)), and stage 2 built it in `libs/dsp` ([as built](#as-built)).
 
 Read [effects-chain.md](effects-chain.md), [modulation.md](modulation.md), [modulation-sources.md](modulation-sources.md) and [engine-modulation.md](engine-modulation.md) first.
 
@@ -122,7 +122,7 @@ Seconds from a note's end (release 0) until the output stays below a level, and 
 |---|---|---|---|
 | nothing | 0.00 | 0.00 | 0.02 |
 | distortion | 0.01 | 0.01 | 0.04 |
-| phaser | 0.04 | 0.06 | **never** |
+| phaser | 0.04 | 0.06 | **never** (0.58 since stage 2) |
 | chorus | 0.10 | 0.13 | 0.74 |
 | EQ | 0.01 | 0.02 | 0.12 |
 | reverb, Size 0.4 | 2.74 | 3.62 | 5.28 |
@@ -131,7 +131,7 @@ Seconds from a note's end (release 0) until the output stays below a level, and 
 | every effect but the phaser | 2.68 | 3.62 | 9.44 |
 | the longest reverb and delay (4 s, Feedback 100%) | 376 | 500 | 792 |
 
-**A flaw in the phaser.** It never rests in the engine. With denormals flushed to zero, as they are on the audio thread, its allpass and highpass states stop decaying just above the threshold they are flushed at: each step toward 0 is itself a denormal, so it is lost. M1.7's tests ran with denormals on, where the decay goes on. Nothing is audible (about −700 dB). Stage 2 fixes it, with a test that runs with denormals flushed.
+**A flaw in the phaser.** It never rests in the engine. With denormals flushed to zero, as they are on the audio thread, its allpass and highpass states stop decaying just above the threshold they are flushed at: each step toward 0 is itself a denormal, so it is lost. M1.7's tests ran with denormals on, where the decay goes on. Nothing is audible (about −700 dB). Stage 2 fixed it ([as built](#the-phaser-at-rest)).
 
 ### 7. Asleep at rest
 
@@ -199,6 +199,64 @@ The project owner chose every recommendation on 2026-12-04 (Decisions log):
 
 Rows 1–6 follow from the measurements and earlier decisions. The prototype's default settings are the decision. EN13–EN16 stay open for what Sylenth1 does.
 
+## As built
+
+Stage 2 (2026-12-04) built the decision in `libs/dsp`. It is bit for bit the prototype's default settings at host blocks of 1, 37 and 4,096 and at 44.1, 48 and 96 kHz.
+
+### The engine
+
+- **[engine_event.hpp](../../libs/dsp/include/anoesis/dsp/engine/engine_event.hpp)** holds the engine's events and `Param`s, which were in synth.hpp. It gains 50 `Param`s for the effects, in the chain's order. `effectOf()` gives a parameter's effect.
+- **[`GlobalSources`](../../libs/dsp/include/anoesis/dsp/engine/global_sources.hpp)** is the sources' global copies. It sees the notes exactly as the voices' allocator gets them, the arpeggiator's included. For each absolute 32-sample grid point it writes the two destinations' sums. With no global route it only follows the notes and moves the free LFOs on, which the engine did before.
+- **[`EffectsStage`](../../libs/dsp/include/anoesis/dsp/engine/effects_stage.hpp)** runs `MasterEffects` one effect at a time over the block. Each effect's block is cut at its own events and, while one of its knobs is modulated, at the grid.
+- **`Synth`** runs the voices, then the effects, then Main Volume. `isAtRest()` is true when no voice sounds, no note is to come (the arpeggiator holding keys, or an empty block's keys), and no effect has anything left.
+- **The controllers** now also cut the voices' block while only a global route reads them, so the copies read them at the right sample.
+- **`prepare()` now allocates**, for the effects' buffers. Nothing allocates after it.
+
+Smaller additions:
+- `LinearSmoother::setTargetOver()`, a ramp with its own length. `Distortion::rampAmount()` and `Phaser::rampCenter()` use it.
+- `modulation::compileGlobal()`, the routes the engine evaluates, and `modulation::blend()`, the routes' crossfade, which the voice now shares.
+
+### The phaser at rest
+
+With denormals flushed to zero, a decaying state stops where its next step would be a denormal. That is above the smallest normal number by a factor of 1/g, where g is the filter's coefficient, up to about 2^-106 in the phaser. The phaser now sets its states to 0 below 2^-100 (−602 dB). It rests 0.58 s after a note, and every effect together after 9.2 s.
+
+### CPU and memory
+
+The same setup as stage 1's table, µs a block of 512, the median of three runs.
+
+| | prototype | library |
+|---|---:|---:|
+| every effect off | 6.8 | 4.7 |
+| every effect on | 229.5 | 229.7 |
+| + a chorus knob every 32 samples | 233.7 | 231.5 |
+| + LFO 1 on CenterFreq | 232.8 | 230.0 |
+| + four global routes | 233.7 | 231.9 |
+| at rest, all but the phaser on | 160.2 | 156.7 |
+
+With 16 voices sounding and every effect off, the engine costs about what it did before this task (1,068 against 1,058 µs, one run).
+
+**Memory:** 1,448 KiB as constructed (before: 1,434), and 2,523 KiB more at `prepare()` for blocks of 512 at 48 kHz. Those are the effects' buffers.
+
+### The tests
+
+[synth_effects_test.cpp](../../tests/dsp/engine/synth_effects_test.cpp) (`[engine][synth][effects]`), driven by the prototype's scripts:
+- **bit for bit the prototype** on busy scripts with a silence, with no allocation, nothing dropped and the guard at 0;
+- **each rule on its own:** every source on a global destination; Mono Legato; the arpeggiator; the LFOs free, synced and modulated; a route that comes and goes while its wheel moves; `setImmediately()`, `reset()`, and the at-rest check.
+
+The phaser's rest, the new ramp and the routing helpers have tests beside their own.
+
+**Red against an inert stage:** with the effects stage doing nothing, 8 of the 10 `Synth` cases failed. The other two don't need it: one has every effect off, and one is the arpeggiator's and an empty block's part of the at-rest check.
+
+**28 deliberate breaks.** Two survived at first. One was a gap in the at-rest test, now closed. The other showed a line with no effect, now removed.
+
+**The prototype changed first in one place:** a new note on another channel moves only the controllers a route reads over 5 ms. Stage 1's report, re-run, prints the same tables but for the phaser's rest.
+
+## What this pushes on
+
+- **M1.9:** the 50 effect `Param`s mapped from their host parameters, in library units.
+- **M1.12:** `isAtRest()` is exact, so it comes about 9 s after typical tails and minutes after the longest. The tail length reported to the host is that milestone's question.
+- **Phase 3:** the effects cost 2.2% of a core in silence. An exact skip has to move their clocks on in closed form.
+
 ## Trade-offs and alternatives considered
 
 - **A copy of the sources against the newest voice's.** Copies need their own envelopes and LFOs, but they run only while a global route reads them.
@@ -208,6 +266,7 @@ Rows 1–6 follow from the measurements and earlier decisions. The prototype's d
 ## Tests
 
 - [`effects_candidates_test.cpp`](../../tests/dsp/engine/effects_candidates_test.cpp): the prototype, as listed above.
+- [`synth_effects_test.cpp`](../../tests/dsp/engine/synth_effects_test.cpp): the engine [as built](#the-tests).
 
 ## References
 

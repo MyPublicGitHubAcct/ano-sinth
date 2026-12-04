@@ -330,6 +330,12 @@ public:
         return written;
     }
 
+    /// Whether it plays notes: a sequence runs and the arpeggiator is on.
+    [[nodiscard]] bool playing() const noexcept
+    {
+        return running && steps.enabled;
+    }
+
 private:
     static constexpr std::uint64_t never = std::numeric_limits<std::uint64_t>::max();
 
@@ -346,12 +352,6 @@ private:
     [[nodiscard]] bool external() const noexcept
     {
         return clockSettings.source == ArpTimeSource::external;
-    }
-
-    /// Whether this step plays notes: a sequence runs and the arpeggiator is on.
-    [[nodiscard]] bool playing() const noexcept
-    {
-        return running && steps.enabled;
     }
 
     [[nodiscard]] std::uint64_t nextOnset() const noexcept

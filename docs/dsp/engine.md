@@ -9,7 +9,7 @@ This page is the map. Each task's write-up holds its theory, measurements and de
 | 1. The frame: events, the block split, the mixer and the output stages | [engine-events.md](engine-events.md) | Done (2026-12-03): [`Synth`](../../libs/dsp/include/anoesis/dsp/engine/synth.hpp) |
 | 2. MIDI in: the arpeggiator router, the allocator's events, the tempo | [engine-midi.md](engine-midi.md) | Stage 1 done and decided (2026-12-03): notes per MIDI channel, then stage 2 |
 | 3. The modulation state, and the modulation knobs | [engine-modulation.md](engine-modulation.md) | Done (2026-12-04) |
-| 4. The master effects, the global destinations and the at-rest check | [engine-effects.md](engine-effects.md) | Decided (2026-12-04); stage 2 in progress |
+| 4. The master effects, the global destinations and the at-rest check | [engine-effects.md](engine-effects.md) | Done (2026-12-04) |
 | 5. The v3 oversampling options | — | Not started |
 | 6. The render tool and golden renders | — | Not started |
 | 7. The CPU baselines | — | Not started |
@@ -39,10 +39,10 @@ The signal flows top to bottom; the control (events and ramps) comes in from the
            └──────┬───────┘       wheel, pressure, free LFOs; task 3)        │
                   │ summed stereo bus                                        │
                   ▼  ─ ─ ─ (task 5: the voices at N×, one decimator here)   │
-           ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐◄──────────────────┘                       │
-             MasterEffects            global destinations on the absolute    │
+           ┌─────────────────────┐◄──────────────────┘                       │
+           │ MasterEffects       │    global destinations on the absolute    │
            │ (task 4: 7 effects) │    32-sample grid (task 4)                │
-            ─ ─ ─ ─ ─ ┬ ─ ─ ─ ─ ─                                            │
+           └──────────┬──────────┘                                           │
                       ▼                                                      │
                ┌────────────┐◄────────────────────────────────────────────────┘
                │ MainVolume │

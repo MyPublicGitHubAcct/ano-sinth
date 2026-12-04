@@ -14,6 +14,7 @@
 #include "../support/allocation_counter.hpp"
 
 #include <anoesis/dsp/control/note_value.hpp>
+#include <anoesis/dsp/core/denormals.hpp>
 #include <anoesis/dsp/core/processor.hpp>
 #include <anoesis/dsp/effects/phaser.hpp>
 #include <anoesis/dsp/math/random.hpp>
@@ -395,6 +396,50 @@ TEST_CASE("Phaser: silence gives silence, and the phaser comes to rest", "[phase
             CHECK_THAT(out.channel(c)[out.numSamples() - 1], WithinULP(0.0f, 0));
         }
     }
+}
+
+TEST_CASE("Phaser: at rest with denormals flushed, as on the audio thread", "[phaser]")
+{
+    // The slowest states it has: CenterFreq, Spread and LR Offset at their
+    // ends and a high rate. They stop decaying above FLT_MIN, where their
+    // next step is a denormal.
+    const anoesis::dsp::ScopedFlushDenormals noDenormals;
+    fx::Phaser p;
+    p.setCenterImmediately(0.0f);
+    p.setSpreadImmediately(10.0f);
+    p.setOffsetImmediately(-10.0f);
+    p.setFeedbackImmediately(0.5f);
+    p.setDryWetImmediately(0.5f);
+    p.prepare({.sampleRate = 192000.0f, .maxBlockSize = 4096, .numChannels = 2});
+    auto block = probe(4096);
+    p.process(block.block());
+    Buffer silence{2, 4096};
+    std::size_t blocks = 0;
+    for (; blocks < 2000 && !p.isAtRest(); ++blocks)
+    {
+        silence = Buffer{2, 4096};
+        p.process(silence.block());
+    }
+    CAPTURE(blocks);
+    CHECK(p.isAtRest());
+}
+
+TEST_CASE("Phaser: a ramp of its own length is the 10 ms ramp's, in its samples", "[phaser]")
+{
+    const auto play = [](const auto& move, float sampleRate)
+    {
+        fx::Phaser p;
+        p.setCenterImmediately(2.0f);
+        p.setDryWetImmediately(0.5f);
+        p.prepare({.sampleRate = sampleRate, .maxBlockSize = 512, .numChannels = 2});
+        move(p);
+        auto b = probe(512);
+        p.process(b.block());
+        return b;
+    };
+    const auto own = play([](fx::Phaser& p) { p.rampCenter(14.0f, 480); }, rate); // held to 10
+    CHECK(bitIdentical(own, play([](fx::Phaser& p) { p.setCenter(10.0f); }, rate)));
+    CHECK_FALSE(bitIdentical(own, play([](fx::Phaser& p) { p.rampCenter(10.0f, 32); }, rate)));
 }
 
 TEST_CASE("Phaser: the knobs clamp to their ranges, and the latency is the oversampler's", "[phaser]")

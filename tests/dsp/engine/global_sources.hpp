@@ -670,7 +670,9 @@ private:
         const float oldPitch = pitchNow();
         for (std::size_t i = 0; i < 3; ++i)
         {
+            // Only a controller a route reads moves from where it stood.
             heldControllers[i] = controllerNow(i);
+            controllerMoves[i] = wanted(controllerSources[i]);
         }
         fromVelocity = oldVelocity;
         fromPitch = oldPitch;
@@ -720,7 +722,8 @@ private:
         case Wheel::lastNote:
             break;
         }
-        return moved(heldControllers[i], controllers[lastChannel][i].valueAt(now), controllerLength);
+        const float value = controllers[lastChannel][i].valueAt(now);
+        return controllerMoves[i] ? moved(heldControllers[i], value, controllerLength) : value;
     }
 
     // --- The sources -----------------------------------------------------------------------
@@ -782,12 +785,13 @@ private:
         evaluated = true;
     }
 
+    [[nodiscard]] bool wanted(mod::Source s) const
+    {
+        return routes.uses(s) || (fading && fadeFrom.uses(s));
+    }
+
     void startAndStop()
     {
-        const auto wanted = [this](mod::Source s)
-        {
-            return routes.uses(s) || (fading && fadeFrom.uses(s));
-        };
         for (std::size_t e = 0; e < envelopes.size(); ++e)
         {
             const auto s = envelopeSources[e];
@@ -917,6 +921,7 @@ private:
     float fromVelocity = 1.0f;
     float fromPitch = 69.0f;
     std::array<float, 3> heldControllers{};
+    std::array<bool, 3> controllerMoves{};
 
     // Flags and bytes.
     bool changed = true;

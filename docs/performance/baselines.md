@@ -6,6 +6,27 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-04: M1.8 task 4, the master effects in the engine, as built
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo` flags. `[engine-effects]`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([engine-effects.md](../dsp/engine-effects.md#cpu-and-memory)): stage 1's setup on the library's `Synth`, beside the prototype in the same runs.
+
+| Benchmark | prototype, µs / block | library, µs / block |
+|---|---:|---:|
+| idle, every effect off | 6.8 | 4.7 |
+| idle, every effect on | 229.5 | 229.7 |
+| idle, every effect on, a knob every 32 samples | 233.7 | 231.5 |
+| idle, every effect on, LFO 1 on CenterFreq | 232.8 | 230.0 |
+| idle, every effect on, four global routes | 233.7 | 231.9 |
+| at rest, all but the phaser on | 160.2 | 156.7 |
+
+### Observations
+
+- `"[engine-state]"`, one run: the `Synth` with 16 voices and every effect off costs 1,068.0 µs (task 3: 1,058.0). Its other rows moved by 0 to −1.8%.
+- Memory: 1,448 KiB as constructed (task 3: 1,434), and 2,523 KiB at `prepare()` for the effects' buffers (blocks of 512 at 48 kHz).
+
+---
+
 ## 2026-12-04: M1.8 task 4, the master effects in the engine, stage 1
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-effects]"`, 100 samples per benchmark, three runs; the table gives each row's median.

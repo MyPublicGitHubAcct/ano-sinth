@@ -596,3 +596,37 @@ TEST_CASE("Modulation routing: compiling, accumulating and bounding allocate not
     CHECK(allocations == 0);
     CHECK(std::isfinite(keep));
 }
+
+TEST_CASE("Modulation routing: the engine's routes are the global ones and their LFOs'", "[modulation]")
+{
+    using mod::Destination;
+    using mod::Source;
+    mod::Slots slots{};
+    slots[0] = {.source = Source::velocity, .destination = Destination::cutoffA, .amount = 3.0f};
+    slots[1] = {.source = Source::modWheel, .destination = Destination::lfo2Gain, .amount = 4.0f};
+    slots[2] = {.source = Source::lfo2, .destination = Destination::lfo1Rate, .amount = 5.0f};
+    CHECK(mod::compileGlobal(slots).empty()); // nothing reads the LFOs' copies
+
+    slots[5] = {.source = Source::lfo1, .destination = Destination::phaserFrequency, .amount = 2.0f};
+    const auto c = mod::compileGlobal(slots);
+    REQUIRE(c.count == 3); // LFO 1, its Rate by LFO 2, and that one's Gain by the wheel
+    CHECK(c.routes[0].source == Source::modWheel);
+    CHECK(c.routes[1].source == Source::lfo2);
+    CHECK(c.routes[2].source == Source::lfo1);
+    CHECK(c.routesTo(mod::Target::phaserFrequency, 0));
+    CHECK_FALSE(c.uses(Source::velocity)); // a voice's
+
+    slots[5].source = Source::aftertouch;
+    CHECK(mod::compileGlobal(slots).count == 1);
+}
+
+TEST_CASE("Modulation routing: blend() goes from the old sums to the new", "[modulation]")
+{
+    mod::Sums old{};
+    mod::Sums sums{};
+    old.add(mod::Target::mix, mod::Parts::ab, 2.0f);
+    sums.add(mod::Target::mix, mod::Parts::a, 6.0f);
+    mod::blend(sums, old, 0.25f);
+    CHECK(sameBits(sums.at(mod::Target::mix, 0), 3.0f));
+    CHECK(sameBits(sums.at(mod::Target::mix, 1), 1.5f));
+}

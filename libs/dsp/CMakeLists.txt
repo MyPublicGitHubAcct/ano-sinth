@@ -11,7 +11,9 @@ add_library(anoesis_dsp STATIC
     src/compressor.cpp
     src/delay.cpp
     src/distortion.cpp
+    src/effects_stage.cpp
     src/eq.cpp
+    src/global_sources.cpp
     src/phaser.cpp
     src/reverb.cpp
     src/synth.cpp

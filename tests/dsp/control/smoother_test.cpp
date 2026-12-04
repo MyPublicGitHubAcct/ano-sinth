@@ -149,6 +149,28 @@ TEST_CASE("Setting the same target again does not restart the ramp", "[dsp][smoo
     CHECK_THAT(smoother.currentValue(), WithinULP(1.0f, 0));
 }
 
+TEST_CASE("LinearSmoother: setTargetOver() is setTarget() with a ramp time of its own", "[dsp][smoothing]")
+{
+    auto over = makeSmoother<LinearSmoother>(spec1k, 0.01f, 0.5f);
+    auto timed = makeSmoother<LinearSmoother>(spec1k, 0.032f, 0.5f);
+    over.setTargetOver(0.9f, 32);
+    timed.setTarget(0.9f);
+    const auto a = take(over, 40);
+    const auto b = take(timed, 40);
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        CHECK_THAT(a[i], WithinULP(b[i], 0));
+    }
+    over.setTarget(0.0f); // the ramp time is still its own
+    CHECK(over.rampLengthSamples() == 10);
+    static_cast<void>(take(over, 9));
+    CHECK(over.isSmoothing());
+    static_cast<void>(take(over, 1));
+    CHECK_FALSE(over.isSmoothing());
+    over.setTargetOver(0.3f, 0); // at once
+    CHECK_THAT(over.currentValue(), WithinULP(0.3f, 0));
+}
+
 TEST_CASE("Zero ramp time, setCurrentAndTarget, and reset() all jump immediately", "[dsp][smoothing]")
 {
     SECTION("zero ramp time")

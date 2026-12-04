@@ -438,6 +438,8 @@ Chosen by the project owner on 2026-11-28: every recommendation and the hand-off
 
 *Amended 2026-12-03 (M1.7 task 8, [effects-chain.md](effects-chain.md#as-built)): The stages' states, and the `Oversampler`'s, are flushed every 64 host samples counted from the start (`flushGridSamples`), not once a block. Once a block, a decay to silence depended on the host's blocks below FLT_MIN; the chain's stage-1 test found it. The prototype changed with the library, so the bit-for-bit tests still hold; table 10's flushed rows moved by at most 55 ms and are re-measured.*
 
+*Amended 2026-12-04 (M1.8 task 4, [engine-effects.md](engine-effects.md#the-phaser-at-rest)): the states are flushed below 2^-100 (`phaserQuiet`), not FLT_MIN. With denormals flushed, as on the audio thread, they stopped decaying above FLT_MIN and the phaser never rested.*
+
 Stage 2 (2026-11-28) built the decision in `libs/dsp`, bit for bit the prototype's decided settings (`Settings{}` in [phaser_candidates.hpp](../../tests/dsp/effects/phaser_candidates.hpp)).
 
 ### The structure

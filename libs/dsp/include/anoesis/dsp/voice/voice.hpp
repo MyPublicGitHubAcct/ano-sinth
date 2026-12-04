@@ -883,21 +883,6 @@ private:
         return static_cast<float>((fadeIndex * gridSamples) + position + 1) / n;
     }
 
-    /// Each sum from the old routes' value to the new ones' by weight w,
-    /// each product in a statement of its own.
-    static void blend(modulation::Sums& sums, const modulation::Sums& old, float w) noexcept
-    {
-        for (std::size_t t = 0; t < modulation::targetCount; ++t)
-        {
-            for (std::size_t p = 0; p < partCount; ++p)
-            {
-                const float d = sums.values[t][p] - old.values[t][p];
-                const float dw = d * w;
-                sums.values[t][p] = old.values[t][p] + dw;
-            }
-        }
-    }
-
     /// At a note-on from silence: each part's Phase sum as the sources stand
     /// there, for its slots' onsets.
     void phaseOffsetsAtNoteOn(const VoiceKnobs& knobs) noexcept
@@ -1188,7 +1173,7 @@ private:
         {
             modulation::Sums old{};
             modulation::accumulate(fadeFrom, now, old);
-            blend(sums, old, static_cast<float>(fadeIndex + 1) / static_cast<float>(fadeSegments));
+            modulation::blend(sums, old, static_cast<float>(fadeIndex + 1) / static_cast<float>(fadeSegments));
         }
         for (std::size_t k = 0; k < lfoCount; ++k)
         {

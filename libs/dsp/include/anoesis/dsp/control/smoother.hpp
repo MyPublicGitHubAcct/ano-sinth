@@ -37,6 +37,7 @@ enum class SmoothingShape : std::uint8_t
 ///   reset()               finishes any ramp: current value = target
 ///   setRampTime(seconds)  applies from the next setTarget()
 ///   setTarget(value)      starts a new ramp from the current value
+///   setTargetOver(v, n)   (linear) the same, over n samples
 ///   next()                advances one sample and returns the new value
 ///   valueAfter(n)         (linear) the value n samples ahead, not advancing
 ///
@@ -79,29 +80,16 @@ public:
     /// every block does not restart the ramp.
     void setTarget(float value) noexcept
     {
-        if (value <= target && value >= target) // equal without -Wfloat-equal; false for NaN
-        {
-            return;
-        }
-        target = value;
-        if (rampLength == 0)
-        {
-            current = target;
-            remainingSteps = 0;
-            return;
-        }
+        startRamp(value, rampLength);
+    }
 
-        start = current;
-        activeLength = rampLength;
-        remainingSteps = rampLength;
-        if constexpr (Shape == SmoothingShape::linear)
-        {
-            step = (target - start) / static_cast<float>(activeLength);
-        }
-        else
-        {
-            distance = target - start;
-        }
+    /// As setTarget(value), over `samples` samples in place of the ramp time
+    /// (a value that follows a grid, its ramps as long as the grid's step).
+    /// Linear only.
+    void setTargetOver(float value, std::size_t samples) noexcept
+        requires(Shape == SmoothingShape::linear)
+    {
+        startRamp(value, std::min(samples, maxRampLength));
     }
 
     /// Jumps to `value` immediately, with no ramp.
@@ -213,6 +201,33 @@ public:
     }
 
 private:
+    void startRamp(float value, std::size_t length) noexcept
+    {
+        if (value <= target && value >= target) // equal without -Wfloat-equal; false for NaN
+        {
+            return;
+        }
+        target = value;
+        if (length == 0)
+        {
+            current = target;
+            remainingSteps = 0;
+            return;
+        }
+
+        start = current;
+        activeLength = length;
+        remainingSteps = length;
+        if constexpr (Shape == SmoothingShape::linear)
+        {
+            step = (target - start) / static_cast<float>(activeLength);
+        }
+        else
+        {
+            distance = target - start;
+        }
+    }
+
     void updateRampLength() noexcept
     {
         const auto samples = std::min(rampSeconds * sampleRate, static_cast<float>(maxRampLength));

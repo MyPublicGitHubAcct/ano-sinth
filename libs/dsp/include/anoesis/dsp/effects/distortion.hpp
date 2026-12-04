@@ -153,6 +153,9 @@ public:
     /// Amount, 0-10 (clamped): ramped over 10 ms from the next sample.
     void setAmount(float value) noexcept;
     void setAmountImmediately(float value) noexcept;
+    /// Amount over `samples` samples in place of the 10 ms ramp: a modulated
+    /// Amount, following the engine's grid.
+    void rampAmount(float value, std::size_t samples) noexcept;
 
     /// Dry/Wet as a fraction, 0 (dry) to 1 (wet) (clamped), ramped.
     void setDryWet(float value) noexcept;

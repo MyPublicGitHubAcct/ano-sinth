@@ -27,6 +27,9 @@
 #include <anoesis/dsp/effects/phaser.hpp>
 #include <anoesis/dsp/effects/reverb.hpp>
 #include <anoesis/dsp/effects/waveshapers.hpp>
+#include <anoesis/dsp/engine/effects_stage.hpp>
+#include <anoesis/dsp/engine/engine_event.hpp>
+#include <anoesis/dsp/engine/global_sources.hpp>
 #include <anoesis/dsp/engine/synth.hpp>
 #include <anoesis/dsp/filters/filter_control.hpp>
 #include <anoesis/dsp/filters/keytrack.hpp>
