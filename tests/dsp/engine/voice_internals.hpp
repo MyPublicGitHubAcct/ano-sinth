@@ -12,6 +12,7 @@
 
 #include <anoesis/dsp/control/lfo.hpp>
 #include <anoesis/dsp/modulation/registry.hpp>
+#include <anoesis/dsp/modulation/route_compiler.hpp>
 #include <anoesis/dsp/modulation/routing.hpp>
 #include <anoesis/dsp/voice/voice.hpp>
 
@@ -29,8 +30,12 @@ struct VoiceInternals // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-m
     std::array<dsp::Lfo, 2>& lfos;
     std::array<dsp::Lfo, 2>& lfoAtSegmentStart;
     std::array<std::array<float, 32>, 2>& lfoWave;
+    std::array<float, 2>& lfoOffsetBefore;
     std::array<float, 2>& lfoOffsetNow;
     dsp::modulation::Sums& gridSums;
+    dsp::modulation::RouteCompiler& compiler;
+    dsp::modulation::CompiledRoutes& fadeFrom;
+    bool& fading;
     std::array<bool, dsp::modulation::sourceCount>& live; ///< a mod envelope or LFO running
 }; // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 

@@ -8,11 +8,18 @@ include(Catch)
 # Registers a test executable's Catch2 test cases with CTest. Discovery runs
 # when the tests run (PRE_TEST), not at build time, so a cross-compiled or
 # universal binary never has to run during the build.
+#
+# The time limit catches a hang. The sanitizers slow the tests down about three
+# times, so their build gets three times as long.
 function(anoesis_register_tests target)
+    set(timeout 120)
+    if(BRUTALIS_SANITIZERS)
+        set(timeout 360)
+    endif()
     catch_discover_tests(${target}
         DISCOVERY_MODE PRE_TEST
         TEST_PREFIX "${target}:"
-        PROPERTIES TIMEOUT 120)
+        PROPERTIES TIMEOUT ${timeout})
 endfunction()
 
 add_subdirectory(support)

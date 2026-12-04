@@ -44,7 +44,7 @@
 //   * listed: the sum moves along the note values.
 // - FreeRate, a free LFO's voices after a Rate or Waveform change:
 //   * recopied: copied from the global instance again at the voice's next
-//     grid point, unless a route modulates the LFO's Rate;
+//     grid point, unless a route has modulated the LFO's Rate;
 //   * own: the voice's copy takes the knob at its grid point (today).
 
 #pragma once
@@ -243,6 +243,19 @@ public:
         }
         const bool sounding = isActive();
         Base::noteOn(note, view(*state, knobs, 0), start);
+        const auto inside = internalsOf(*this);
+        for (std::size_t k = 0; k < 2; ++k)
+        {
+            if (!sounding)
+            {
+                inStep[k] = state->lfos[k].free;
+                keepInStep(*state, inside, k);
+            }
+            else if (isLive(inside, k) && !state->lfos[k].free)
+            {
+                inStep[k] = false; // retriggered
+            }
+        }
         if (!sounding)
         {
             freeSeen = state->freeVersion;
@@ -279,9 +292,9 @@ public:
         {
             const auto position = inside.gridPosition;
             auto length = std::min(out.numSamples() - done, segment - position);
-            if (position == 0 && bridging && knobs.time + done >= bridgedAt + bridges[0].rampSamples())
+            if (position == 0 && knobs.time + done >= bridgedAt + bridges[0].rampSamples())
             {
-                bridging = false;
+                bridging = {};
             }
             const auto here = view(*state, knobs, done);
             if (position == 0)
@@ -299,9 +312,15 @@ public:
                 setOffsets(inside, position);
             }
             const bool begins = position == 0 && !inside.segmentBegun;
+            const std::array wasLive{isLive(inside, 0), isLive(inside, 1)};
             Base::process(out.subBlock(done, length), here);
             if (begins)
             {
+                for (std::size_t k = 0; k < 2; ++k)
+                {
+                    inStep[k] = wasLive[k] || !isLive(inside, k) ? inStep[k] : state->lfos[k].free; // a late start
+                    keepInStep(*state, inside, k);
+                }
                 syncLfos(*state);
             }
             done += length;
@@ -391,28 +410,30 @@ private:
                 &s.pressures[lastController],
                 s.stepVelocities[lastChannel],
             };
+            const auto inside = internalsOf(*this);
             for (std::size_t i = 0; i < bridges.size(); ++i)
             {
-                const float from = bridging ? bridges[i].valueAt(time) : before[i]->valueAt(time);
+                const auto source =
+                    std::array{mod::Source::modWheel, mod::Source::aftertouch, mod::Source::stepVelocity}[i];
+                const bool read = inside.compiler.routes().uses(source) ||
+                                  (inside.fading && inside.fadeFrom.uses(source)); // only what the voice reads glides
+                const float from = bridging[i] ? bridges[i].valueAt(time) : before[i]->valueAt(time);
+                bridging[i] = read;
                 bridges[i].prepare(s.sampleRate);
                 bridges[i].set(0, from);
                 bridges[i].set(time, now[i]->valueAt(time));
             }
-            bridging = true;
             bridgedAt = time;
         }
         else if (!isActive())
         {
-            bridging = false;
+            bridging = {};
         }
         lastChannel = channel;
         lastController = c;
-        if (bridging)
-        {
-            own.modWheel = bridges.data();
-            own.aftertouch = &bridges[1];
-            own.stepVelocity = &bridges[2];
-        }
+        own.modWheel = bridging[0] ? bridges.data() : own.modWheel;
+        own.aftertouch = bridging[1] ? &bridges[1] : own.aftertouch;
+        own.stepVelocity = bridging[2] ? &bridges[2] : own.stepVelocity;
     }
 
     /// Offset's ends over the segment that starts here.
@@ -442,6 +463,7 @@ private:
         for (std::size_t w = 0; w < 2 && position > 0; ++w)
         {
             inside.lfoOffsetNow[w] = offsetBefore[w] + ((offsetEnd[w] - offsetBefore[w]) * t);
+            inside.lfoOffsetBefore[w] = inside.lfoOffsetNow[w];
         }
     }
 
@@ -494,6 +516,14 @@ public:
     }
 
 private:
+    /// A rate of its own (modulated), or no longer Free: the phase is the
+    /// voice's own from then on (M1.5).
+    void keepInStep(const StateContext& s, const VoiceInternals& inside, std::size_t k) noexcept
+    {
+        const float sum = inside.gridSums.at(mod::Target::lfoRate, k);
+        inStep[k] = inStep[k] && s.lfos[k].free && !mod::movesTarget(sum);
+    }
+
     /// recopied: a free LFO whose global instance's knobs changed is copied
     /// from it again at the grid point.
     void recopyFree(const StateContext& s, const dsp::VoiceKnobs& knobs, std::size_t done,
@@ -506,9 +536,8 @@ private:
                 continue;
             }
             freeSeen[k] = s.freeVersion[k];
-            const float sum = inside.gridSums.at(mod::Target::lfoRate, k);
-            if (s.settings.freeRate == FreeRate::own || !s.lfos[k].free || !isLive(inside, k) || sum > 0.0f ||
-                sum < 0.0f || inside.segmentBegun)
+            if (s.settings.freeRate == FreeRate::own || !s.lfos[k].free || !isLive(inside, k) || !inStep[k] ||
+                inside.segmentBegun)
             {
                 continue;
             }
@@ -531,7 +560,8 @@ private:
     std::uint64_t bridgedAt = 0;
     std::size_t lastChannel = 0;
     std::size_t lastController = 0;
-    bool bridging = false;
+    std::array<bool, 3> bridging{};
+    std::array<bool, 2> inStep{}; ///< a copy of the global instance, in phase with it
 };
 
 inline const engine::Settings frameSettings{};
@@ -763,12 +793,6 @@ public:
 private:
     void clear() noexcept
     {
-        for (std::size_t k = 0; k < 2; ++k)
-        {
-            freeLfos[k].setWaveform(context.lfos[k].waveform);
-            freeLfos[k].setFrequency(mod::lfoRateHz(context.lfos[k].rate));
-            freeLfos[k].restart();
-        }
         tempo.reset();
         takeTempo();
         heldUntil = {};

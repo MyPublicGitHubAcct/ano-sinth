@@ -442,11 +442,16 @@ private:
         return static_cast<std::size_t>(std::clamp(channel, 0, static_cast<int>(channelCount) - 1));
     }
 
-    /// The knobs with `channel`'s bend.
+    /// The knobs with `channel`'s bend and controllers.
     [[nodiscard]] Knobs onChannel(const Knobs& knobs, int channel) const noexcept
     {
         Knobs k = knobs;
-        k.bend = &bends[channelIndex(channel)];
+        const auto c = channelIndex(channel);
+        k.bend = &bends[c];
+        if (c < knobs.channels.size())
+        {
+            k.controllers = &knobs.channels[c];
+        }
         return k;
     }
 

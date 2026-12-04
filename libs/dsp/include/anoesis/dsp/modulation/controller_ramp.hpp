@@ -85,6 +85,16 @@ public:
         start = time;
     }
 
+    /// A ramp at the absolute sample `time` from one value to another: a
+    /// voice taken to another MIDI channel moves from the old channel's value
+    /// to the new one's (M1.8 task 3).
+    void glide(std::uint64_t time, float before, float after) noexcept
+    {
+        from = before;
+        to = after;
+        start = time;
+    }
+
     /// A 7-bit MIDI value (0-127; others clamped) as value / 127.
     void setMidi(std::uint64_t time, int value) noexcept
     {
@@ -126,6 +136,15 @@ private:
     float from = 0.0f;
     float to = 0.0f;
     std::uint64_t start = 0;
+};
+
+/// One MIDI channel's controllers (M1.8 task 3, decided 2026-12-04: per
+/// channel). A voice reads its note's channel's.
+struct ChannelControllers
+{
+    ControllerRamp modWheel;                                   ///< CC 1
+    ControllerRamp aftertouch;                                 ///< channel pressure
+    ControllerRamp stepVelocity{stepVelocityRampMilliseconds}; ///< its arpeggiator's
 };
 
 } // namespace anoesis::dsp::modulation

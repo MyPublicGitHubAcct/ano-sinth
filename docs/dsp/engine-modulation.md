@@ -1,12 +1,12 @@
 # The modulation state, and the modulation knobs
 
-M1.8 task 3. M1.5 built the modulation system: a patch of 16 slots, the sources and destinations, and a `SourceContext` that each voice reads. The engine doesn't pass one yet. This task gives the engine the state the voices read, and settles how it changes over time. This page covers:
+M1.8 task 3. M1.5 built the modulation system: a patch of 16 slots, the sources and destinations, and a `SourceContext` that each voice reads. This task gives the engine the state the voices read, and settles how it changes over time. This page covers:
 - what has to be at a sample, and what can be taken later;
 - what the sources say about Sylenth1 (very little);
 - the prototype and its candidates;
 - what they measured, and the recommendations.
 
-**Status:** stage 1 done and decided by the project owner (2026-12-04; [the decision](#the-decision)): every recommendation.
+**Status:** done (2026-12-04). The project owner chose every recommendation ([the decision](#the-decision)), and stage 2 built it in `libs/dsp` ([as built](#as-built)).
 
 Read [modulation.md](modulation.md), [modulation-sources.md](modulation-sources.md#as-built), [tempo-sync.md](tempo-sync.md) and [engine-midi.md](engine-midi.md) first.
 
@@ -188,14 +188,81 @@ Rows 3, 5, 6 and 7 follow from the hand-offs and the measurements. The prototype
 - **`Synth`:** the state itself, and `Param`s for the mod envelopes, the LFOs, Sync and the 16 slots (source, destination and amount each). CC 1, channel pressure and CC 121 go to their channel's ramps.
 - **Merge Step Velocity's values by sample.** The routers return them channel by channel. Splitting the voices at each in turn applies a later channel's values late. The prototype had this fault; the block-size test caught it.
 
+## As built
+
+Stage 2 (2026-12-04) built the decision in `libs/dsp`. It is bit for bit the prototype's default settings at host blocks of 1, 37 and 4,096 and at 44.1, 48 and 96 kHz.
+
+### The engine
+
+[synth.hpp](../../libs/dsp/include/anoesis/dsp/engine/synth.hpp) and [synth.cpp](../../libs/dsp/src/synth.cpp) gain:
+- **14 `Param`s**, after task 2's:
+  - the mod envelopes' Attack, Decay, Sustain and Release;
+  - the LFOs' Waveform, Rate, Gain, Offset, Free and synced Rate, and Sync for both;
+  - a slot's source, destination and amount. A preset is its 48 slot `Param`s at one sample. Outside `process()`, `setPatch()` sets all 16 slots.
+- **The modulation state**, allocated with the engine: the patch, the `SourceContext`, 16 `ChannelControllers` (wheel, pressure, Step Velocity), the two free LFOs, and Gain's and Offset's ramps.
+- **Controllers that split only while they are read.** CC 1, channel pressure and CC 121 end the voices' call at their sample while a route reads the source, and for as long after a route is removed as a voice may still be crossfading off it. Otherwise each is set at its own sample without ending the call. The tempo does the same while an LFO is synced.
+- **Step Velocity** works the same way. While it is read, a router piece's values wait, sorted by sample, and each ends the voices' call at its sample. The router doesn't run on while any waits, nor past a change of the routes, which decides whether they wait.
+- **An event past the block's end:** the wheel, pressure and the LFOs' tempo take effect after the last sample, as the voice knobs do. Notes, the pedal, the bend and the arpeggiator's tempo keep task 2's rule (at the last sample).
+
+### The voice
+
+[voice.hpp](../../libs/dsp/include/anoesis/dsp/voice/voice.hpp), where a caller that passes no channel controllers, ramps or Sync renders as before, to the bit:
+- **Its channel's controllers** come through `VoiceKnobs::controllers`, which the allocator sets from the note's channel, as it does the bend.
+- **A change of channel while it sounds** starts a 5 ms `ControllerRamp::glide()` for each controller it reads. The glide ends at the first grid point after it.
+- **Offset runs linearly between grid points**, as Gain does, and the skip test's bound covers both ends.
+- **A synced LFO** takes `LfoSettings::syncIncrement`, scaled by `syncedLfoIncrement()`.
+- **A free LFO** copies the global instance again when `SourceContext::freeChanges` moved, while its copy is still in step.
+
+### CPU and memory (stage 2)
+
+The same setup as stage 1's table: medians of three runs of `tools/bench.sh "[engine-state]"`, µs a block of 512, 16 voices sounding.
+
+| Case | prototype | library |
+|---|---:|---:|
+| no modulation | 1,058 | 1,058 |
+| the wheel every 32 samples, no route reading it | 1,065 | 1,058 |
+| the wheel on Cutoff, still | 1,073 | 1,064 |
+| the wheel on Cutoff, every 32 samples | 1,203 | 1,179 |
+| 16 channels' wheels on Cutoff, each every 128 samples | 1,143 | 1,133 |
+| LFO 1 on Pitch, still | 1,142 | 1,139 |
+| the same, Gain every 32 samples | 1,241 | 1,215 |
+| the same, Offset every 32 samples | 3,163 | **1,213** |
+| the same, synced | 1,242 | **1,134** |
+
+Task 2's benchmark of the library, against the commit before: 1,105 µs with the keys through (before: 1,100) and 458 with a busy arpeggiator (before: 452). That is 0.5% and 1.3% more with no modulation in use.
+
+**Memory:** the engine, voices included, goes from 1,397 to 1,434 KiB. Of the 37 KiB added, 32 is the room for 1,024 waiting Step Velocity values, 2 is the 16 voices' new state, and 1.5 is the 48 controller ramps (16 of which task 2 already had).
+
+### What differs from the prototype, and why
+
+- **The prototype changed first in two places.** A voice that changes channel glides only the controllers it reads, and a free LFO's copy counts as in step until its Rate is modulated, it is retriggered, or Free goes off. Stage 1's report, re-run, prints the same tables.
+- **A part that an Offset ramp lifts from silence starts one sample earlier in the library.** The prototype renders a moving Offset a sample at a time, so its skip test sees only the first sample, where the part is still silent. The library sees the whole segment. That one test checks the output itself, not the prototype.
+
+### The tests
+
+[synth_modulation_test.cpp](../../tests/dsp/engine/synth_modulation_test.cpp) (`[engine][synth][modulation]`), driven by the prototype's scripts converted to the library's events ([state_events.hpp](../../tests/dsp/engine/state_events.hpp)):
+- **bit for bit the prototype** on the busy script, with a long silence, at host blocks 1, 37 and 4,096 and at three rates; no allocation, nothing dropped, the output guard at 0;
+- **each rule on its own**, on channels other than 0 and mostly at 44.1 kHz: the wheel, pressure and CC 121 per channel; the glide between channels; Step Velocity (two arpeggiators, 16 at one sample, a 1.5 ms step); a removed route still read; sync and the tempo; the free LFOs; a preset at one sample; `setImmediately()`, `setPatch()`, `reset()` and an empty block;
+- the two new helpers, `ControllerRamp::glide()` and `syncedLfoIncrement()`.
+
+**Red first:** all 11 `Synth` cases written before the code failed against parameters that did nothing. The prototype runs none of the `Synth`'s code, so the stub couldn't silence it.
+
+**54 deliberate breaks.** The first run caught 35, and one break's pattern didn't match the code (caught once fixed). 18 survived:
+- **13 were gaps in the tests**, now closed. Most needed a value to arrive while an older ramp was still moving, a rate above 48 kHz, or an event exactly on a voice's grid point.
+- **4 showed code with no effect**, now removed: a second restart of the free LFOs, a channel check in the legato path, an early mark on a free copy, and Step Velocity applied before a hand-over that can't hear it.
+- **1 changes nothing:** `reset()` clearing a flag that every LFO start sets.
+
+Three of the caught breaks never finished and were stopped by a time limit.
+
 ## What this pushes on
 
 - **Task 4:** a global destination (Distortion Amount, Phaser CenterFreq) driven by the wheel needs one wheel out of 16 channels. Which one is task 4's to ask. The latest event on any channel is the simplest rule.
 - **M1.9:** the new `Param`s mapped from their host parameters. CC 1 and channel pressure are left to the engine.
-- **M1.10:** a preset load is one `Patch::set(all)` at one sample.
+- **M1.10:** a preset load is its slots' 48 `Param`s at one sample, or `setPatch()` outside `process()`.
+- **Phase 3:** the free LFOs run even when neither is Free, so that one switched to Free is in phase.
 - **MPE (Phase 2):** per-channel wheels and pressure are most of what MPE needs; its master channel, which acts on every note, is not.
 
-## Tests
+## Stage 1's tests
 
 - [state_candidates_test.cpp](../../tests/dsp/engine/state_candidates_test.cpp): 8 cases, `[engine-state]`. The wiring against the `Synth` and `LibraryEngine`; the host's blocks, allocation and the output guard; per-channel controllers on channels other than 0; CC 121; the split rule; sync; the free LFOs' phase.
 - [state_report.cpp](../../tests/dsp/engine/state_report.cpp): the tables (hidden).

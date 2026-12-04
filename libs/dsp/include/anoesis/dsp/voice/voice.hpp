@@ -373,6 +373,10 @@ public:
         }
         pitchDrift.prepare(spec);
         fadeSegments = modulation::routeCrossfadeSegments(spec.sampleRate);
+        for (auto& c : controllerGlides)
+        {
+            c.prepare(static_cast<double>(spec.sampleRate));
+        }
         glide.prepare(static_cast<double>(spec.sampleRate));
         velocityRamp.prepare(static_cast<double>(spec.sampleRate));
         reset();
@@ -417,8 +421,14 @@ public:
         gridSums = {};
         lfoGainBefore = {};
         lfoGainNow = {};
+        lfoOffsetBefore = {};
         lfoOffsetNow = {};
         lfoLast = {};
+        freeSeen = {};
+        inStep = {};
+        channelNow = nullptr;
+        controllerGliding = {};
+        glidedAt = 0;
         segmentBegun = false;
         keyHeld = false;
         fading = false;
@@ -452,6 +462,7 @@ public:
     void noteOn(float note, const VoiceKnobs& knobs, const NoteStart& start = {}) noexcept
     {
         const bool sounding = isActive();
+        followChannel(knobs);
         startPitch(note, start);
         if (glide.isGliding())
         {
@@ -658,8 +669,11 @@ public:
         const auto n = out.numSamples();
         std::size_t done = 0;
         bool callStart = true;
+        endControllerGlide(knobs.time);
+        followChannel(knobs);
         while (done < n)
         {
+            endControllerGlide(knobs.time + done);
             if (gridPosition == 0)
             {
                 if (!segmentBegun)
@@ -707,6 +721,9 @@ private:
     using Source = modulation::Source;
     using Target = modulation::Target;
     using SourceContext = modulation::SourceContext;
+    using ControllerRamp = modulation::ControllerRamp;
+    static constexpr std::array controllerSources{Source::modWheel, Source::aftertouch, Source::stepVelocity};
+    static constexpr std::size_t controllerCount = controllerSources.size();
     static constexpr std::size_t sourceCount = modulation::sourceCount;
     static constexpr std::size_t lfoCount = modulation::lfoCount;
     static constexpr std::size_t modEnvelopeCount = modulation::modEnvelopeCount;
@@ -734,6 +751,78 @@ private:
     {
         static constexpr modulation::Patch empty{};
         return context.patch != nullptr ? *context.patch : empty;
+    }
+
+    /// The mod wheel, channel pressure or Step Velocity this voice reads: its
+    /// channel's (the context's, with none), or the glide to it.
+    [[nodiscard]] const ControllerRamp* controllerOf(Source s, const VoiceKnobs& knobs,
+                                                     const SourceContext& context) const noexcept
+    {
+        const std::size_t c = controllerIndex(s);
+        if (controllerGliding[c])
+        {
+            return &controllerGlides[c];
+        }
+        if (knobs.controllers != nullptr)
+        {
+            return &controllerIn(*knobs.controllers, c);
+        }
+        return std::array{context.modWheel, context.aftertouch, context.stepVelocity}[c];
+    }
+    [[nodiscard]] static constexpr std::size_t controllerIndex(Source s) noexcept
+    {
+        if (s == Source::modWheel)
+        {
+            return 0;
+        }
+        return s == Source::aftertouch ? 1 : 2;
+    }
+    [[nodiscard]] static const ControllerRamp& controllerIn(const modulation::ChannelControllers& from,
+                                                            std::size_t c) noexcept
+    {
+        if (c == 0)
+        {
+            return from.modWheel;
+        }
+        return c == 1 ? from.aftertouch : from.stepVelocity;
+    }
+
+    /// Its note's channel changed while it sounds (a steal, a legato note, or
+    /// Mono Legato returning to a key held on another channel): each
+    /// controller a route reads glides from where the old channel's stands to
+    /// the new one's over 5 ms (M1.8 task 3). Before any gate.
+    void followChannel(const VoiceKnobs& knobs) noexcept
+    {
+        if (!isActive())
+        {
+            controllerGliding = {};
+        }
+        else if (knobs.controllers != nullptr && channelNow != nullptr && knobs.controllers != channelNow)
+        {
+            for (std::size_t c = 0; c < controllerCount; ++c)
+            {
+                if (!wanted(controllerSources[c]))
+                {
+                    controllerGliding[c] = false;
+                    continue;
+                }
+                const auto& before = controllerGliding[c] ? controllerGlides[c] : controllerIn(*channelNow, c);
+                controllerGlides[c].glide(knobs.time, before.valueAt(knobs.time),
+                                          controllerIn(*knobs.controllers, c).valueAt(knobs.time));
+                controllerGliding[c] = true;
+            }
+            glidedAt = knobs.time;
+        }
+        channelNow = knobs.controllers;
+    }
+
+    /// At the first grid point after the glide, the channel's own controllers.
+    void endControllerGlide(std::uint64_t time) noexcept
+    {
+        if (gridPosition == 0 && time >= glidedAt + controllerGlides[0].rampSamples())
+        {
+            controllerGliding = {};
+        }
     }
 
     [[nodiscard]] const modulation::CompiledRoutes& compiled() const noexcept
@@ -918,6 +1007,7 @@ private:
             return;
         }
         lfos[k] = (*context.freeLfos)[k];
+        inStep[k] = true;
         Chunk scratch{};
         while (ahead > 0)
         {
@@ -927,11 +1017,31 @@ private:
         }
     }
 
+    /// The global instance changed its Rate or waveform, which each voice
+    /// takes at its own grid point: one still in step with it copies it again
+    /// there, or the notes would drift apart (M1.8 task 3).
+    void refreshFreeCopies(const SourceContext& context, std::size_t ahead) noexcept
+    {
+        for (std::size_t k = 0; k < lfoCount; ++k)
+        {
+            if (freeSeen[k] == context.freeChanges[k])
+            {
+                continue;
+            }
+            freeSeen[k] = context.freeChanges[k];
+            if (live[index(lfoSource(k))] && inStep[k] && context.lfos[k].free)
+            {
+                copyFree(k, context, ahead);
+            }
+        }
+    }
+
     /// A note-on on a sounding voice: the cycle restarts, slewed. Mid-segment
     /// the rest of the segment is rendered again from the copy taken at the
     /// grid point, moved on to here.
     void retriggerLfo(std::size_t k) noexcept
     {
+        inStep[k] = false;
         if (!segmentBegun)
         {
             lfos[k].retrigger();
@@ -980,21 +1090,24 @@ private:
     {
         lfos[k].setWaveform(context.lfos[k].waveform);
         lfos[k].restart();
+        inStep[k] = false;
     }
 
-    [[nodiscard]] static float lfoOffsetOf(const modulation::LfoSettings& l) noexcept
+    [[nodiscard]] static float lfoOffsetOf(float units) noexcept
     {
-        return std::clamp(l.offset, -10.0f, 10.0f) / 10.0f;
+        return std::clamp(units, -10.0f, 10.0f) / 10.0f;
     }
 
     /// LFO k as a source at the segment's sample `position`: the gain ramped
-    /// from the previous grid point's value to this one's (t < 1, so it stays
-    /// between them).
+    /// from the previous grid point's value to this one's, and the offset
+    /// from this one's to the segment's end (t < 1, so each stays between
+    /// its ends).
     [[nodiscard]] float lfoValueAt(std::size_t k, std::size_t position) const noexcept
     {
         const float t = static_cast<float>(position) / static_cast<float>(gridSamples);
         const float g = lfoGainBefore[k] + ((lfoGainNow[k] - lfoGainBefore[k]) * t);
-        return modulation::lfoSourceValue(lfoWave[k][position], g, lfoOffsetNow[k]);
+        const float o = lfoOffsetBefore[k] + ((lfoOffsetNow[k] - lfoOffsetBefore[k]) * t);
+        return modulation::lfoSourceValue(lfoWave[k][position], g, o);
     }
 
     /// Each source as it stands at the block's sample `done` (the envelopes
@@ -1015,9 +1128,11 @@ private:
             v[l] = live[l] ? lfoLast[k] : 0.0f;
         }
         const auto t = knobs.time + done;
-        v[index(Source::modWheel)] = context.modWheel != nullptr ? context.modWheel->valueAt(t) : 0.0f;
-        v[index(Source::aftertouch)] = context.aftertouch != nullptr ? context.aftertouch->valueAt(t) : 0.0f;
-        v[index(Source::stepVelocity)] = context.stepVelocity != nullptr ? context.stepVelocity->valueAt(t) : 0.0f;
+        for (const auto s : controllerSources)
+        {
+            const auto* ramp = controllerOf(s, knobs, context);
+            v[index(s)] = ramp != nullptr ? ramp->valueAt(t) : 0.0f;
+        }
     }
 
     /// At a grid point (or a note-on from silence, `atNoteOn`): recompile if
@@ -1027,6 +1142,7 @@ private:
     void beginSegment(const VoiceKnobs& knobs, std::size_t done, bool atNoteOn) noexcept
     {
         const auto& context = contextOf(knobs);
+        refreshFreeCopies(context, knobs.offset + done);
         updateRoutesAt(context, atNoteOn);
         for (std::size_t k = 0; k < modEnvelopeCount; ++k)
         {
@@ -1081,12 +1197,28 @@ private:
                 continue;
             }
             const auto& l = context.lfos[k];
+            const float rate = sums.at(Target::lfoRate, k);
             lfos[k].setWaveform(l.waveform);
-            lfos[k].setFrequency(modulation::lfoRateHz(l.rate + sums.at(Target::lfoRate, k)));
-            const float g = std::clamp(l.gain + sums.at(Target::lfoGain, k), 0.0f, 10.0f) / 10.0f;
+            if (l.syncIncrement != 0)
+            {
+                lfos[k].setPhaseIncrement(modulation::syncedLfoIncrement(l.syncIncrement, rate));
+            }
+            else
+            {
+                lfos[k].setFrequency(modulation::lfoRateHz(l.rate + rate));
+            }
+            // A rate of its own, or no longer Free: the phase is the voice's
+            // own from here (M1.5).
+            inStep[k] = inStep[k] && l.free && !modulation::movesTarget(rate);
+            const auto at = knobs.offset + done;
+            const float gain =
+                context.lfoGains[k] != nullptr ? context.lfoGains[k]->valueAfter(at + gridSamples) : l.gain;
+            const float g = std::clamp(gain + sums.at(Target::lfoGain, k), 0.0f, 10.0f) / 10.0f;
             lfoGainBefore[k] = atNoteOn || lfoGainNow[k] < 0.0f ? g : lfoGainNow[k];
             lfoGainNow[k] = g;
-            lfoOffsetNow[k] = lfoOffsetOf(l);
+            const auto* offsets = context.lfoOffsets[k];
+            lfoOffsetBefore[k] = lfoOffsetOf(offsets != nullptr ? offsets->valueAfter(at) : l.offset);
+            lfoOffsetNow[k] = lfoOffsetOf(offsets != nullptr ? offsets->valueAfter(at + gridSamples) : l.offset);
             lfoAtSegmentStart[k] = lfos[k];
             lfos[k].process(lfoWave[k]);
         }
@@ -1174,11 +1306,12 @@ private:
             return live[index(s)] ? lfoValueAt(k, gridPosition + i) : 0.0f;
         }
         case Source::modWheel:
-            return context.modWheel != nullptr ? context.modWheel->valueAt(knobs.time + done + i) : 0.0f;
         case Source::aftertouch:
-            return context.aftertouch != nullptr ? context.aftertouch->valueAt(knobs.time + done + i) : 0.0f;
         case Source::stepVelocity:
-            return context.stepVelocity != nullptr ? context.stepVelocity->valueAt(knobs.time + done + i) : 0.0f;
+        {
+            const auto* ramp = controllerOf(s, knobs, context);
+            return ramp != nullptr ? ramp->valueAt(knobs.time + done + i) : 0.0f;
+        }
         case Source::none:
         case Source::count:
             break;
@@ -1201,11 +1334,12 @@ private:
         case Source::keytrack:
             return !glide.isGliding() && (knobs.bend == nullptr || knobs.bend->isSteadyFrom(t));
         case Source::modWheel:
-            return context.modWheel == nullptr || context.modWheel->isSteadyFrom(t);
         case Source::aftertouch:
-            return context.aftertouch == nullptr || context.aftertouch->isSteadyFrom(t);
         case Source::stepVelocity:
-            return context.stepVelocity == nullptr || context.stepVelocity->isSteadyFrom(t);
+        {
+            const auto* ramp = controllerOf(s, knobs, context);
+            return ramp == nullptr || ramp->isSteadyFrom(t);
+        }
         default:
             return false;
         }
@@ -1418,8 +1552,8 @@ private:
                 const auto wave =
                     modulation::waveBound(std::span<const float>{lfoWave[k]}.subspan(gridPosition, length));
                 const auto gain = modulation::linearBound(lfoGainBefore[k], lfoGainNow[k]);
-                const float o = lfoOffsetNow[k];
-                in.lfo = modulation::lfoBound(wave, gain, {.lo = o, .hi = o});
+                const auto offset = modulation::linearBound(lfoOffsetBefore[k], lfoOffsetNow[k]);
+                in.lfo = modulation::lfoBound(wave, gain, offset);
             }
             break;
         }
@@ -2214,7 +2348,13 @@ private:
     std::array<Chunk, lfoCount> lfoWave{}; ///< each LFO's wave for the segment, rendered ahead
     std::array<float, lfoCount> lfoGainBefore{};
     std::array<float, lfoCount> lfoGainNow{}; ///< -1: started at this grid point
+    std::array<float, lfoCount> lfoOffsetBefore{};
     std::array<float, lfoCount> lfoOffsetNow{};
+    std::array<std::uint32_t, lfoCount> freeSeen{}; ///< the global instance's changes taken
+    // The controllers of the note's channel (M1.8 task 3), and the glide when it changes.
+    const modulation::ChannelControllers* channelNow = nullptr;
+    std::array<ControllerRamp, controllerCount> controllerGlides{};
+    std::uint64_t glidedAt = 0;
     std::array<float, lfoCount> lfoLast{}; ///< each LFO's latest value as a source
     std::array<bool, sourceCount> live{};  ///< a mod envelope or LFO running
     std::array<bool, sourceCount> perSample{};
@@ -2225,6 +2365,8 @@ private:
     modulation::Sums gridSums{};                    ///< the sums at the grid point
     bool segmentBegun = false;
     bool keyHeld = false;
+    std::array<bool, controllerCount> controllerGliding{};
+    std::array<bool, lfoCount> inStep{}; ///< a copy of the global instance, still in phase
     modulation::SourceObserver* observer = nullptr;
 
     // The per-voice destinations (M1.5 task 4).

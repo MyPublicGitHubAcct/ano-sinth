@@ -40,10 +40,30 @@ struct LfoWave
     using Type = std::array<std::array<float, 32>, 2> V::*;
     friend Type reach(LfoWave member) noexcept;
 };
+struct LfoOffsetBefore
+{
+    using Type = std::array<float, 2> V::*;
+    friend Type reach(LfoOffsetBefore member) noexcept;
+};
 struct LfoOffset
 {
     using Type = std::array<float, 2> V::*;
     friend Type reach(LfoOffset member) noexcept;
+};
+struct Compiler
+{
+    using Type = dsp::modulation::RouteCompiler V::*;
+    friend Type reach(Compiler member) noexcept;
+};
+struct FadeFrom
+{
+    using Type = dsp::modulation::CompiledRoutes V::*;
+    friend Type reach(FadeFrom member) noexcept;
+};
+struct Fading
+{
+    using Type = bool V::*;
+    friend Type reach(Fading member) noexcept;
 };
 struct GridSums
 {
@@ -70,7 +90,11 @@ template struct Expose<SegmentBegun, &V::segmentBegun>;
 template struct Expose<Lfos, &V::lfos>;
 template struct Expose<LfosAtStart, &V::lfoAtSegmentStart>;
 template struct Expose<LfoWave, &V::lfoWave>;
+template struct Expose<LfoOffsetBefore, &V::lfoOffsetBefore>;
 template struct Expose<LfoOffset, &V::lfoOffsetNow>;
+template struct Expose<Compiler, &V::compiler>;
+template struct Expose<FadeFrom, &V::fadeFrom>;
+template struct Expose<Fading, &V::fading>;
 template struct Expose<GridSums, &V::gridSums>;
 template struct Expose<Live, &V::live>;
 
@@ -84,8 +108,12 @@ VoiceInternals internalsOf(dsp::Voice<>& voice) noexcept
         .lfos = voice.*reach(Lfos{}),
         .lfoAtSegmentStart = voice.*reach(LfosAtStart{}),
         .lfoWave = voice.*reach(LfoWave{}),
+        .lfoOffsetBefore = voice.*reach(LfoOffsetBefore{}),
         .lfoOffsetNow = voice.*reach(LfoOffset{}),
         .gridSums = voice.*reach(GridSums{}),
+        .compiler = voice.*reach(Compiler{}),
+        .fadeFrom = voice.*reach(FadeFrom{}),
+        .fading = voice.*reach(Fading{}),
         .live = voice.*reach(Live{}),
     };
 }

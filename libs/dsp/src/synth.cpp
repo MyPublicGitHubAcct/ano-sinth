@@ -3,13 +3,20 @@
 
 #include <anoesis/dsp/engine/synth.hpp>
 
+#include <anoesis/dsp/control/lfo.hpp>
 #include <anoesis/dsp/control/note_value.hpp>
+#include <anoesis/dsp/control/smoother.hpp>
 #include <anoesis/dsp/core/denormals.hpp>
 #include <anoesis/dsp/filters/ladder_filter.hpp>
+#include <anoesis/dsp/modulation/registry.hpp>
+#include <anoesis/dsp/modulation/route_compiler.hpp>
+#include <anoesis/dsp/modulation/routing.hpp>
+#include <anoesis/dsp/modulation/source_context.hpp>
 #include <anoesis/dsp/oscillators/waveform.hpp>
 #include <anoesis/dsp/sequencing/arp_modes.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -40,29 +47,54 @@ namespace
     return std::min(e.offset - std::min(e.offset, base), n);
 }
 
-[[nodiscard]] bool splitsTheVoices(const EngineEvent& e) noexcept
-{
-    return e.kind == EventKind::parameter && splitsVoices(e.param);
-}
-
 [[nodiscard]] bool on(float value) noexcept
 {
     return value > 0.5f;
 }
 
 constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+constexpr int modWheelController = 1;
 constexpr int resetControllers = 121;
 
 /// Task 2's events take effect at the block's last sample at the latest.
 [[nodiscard]] bool atLastSampleAtLatest(const EngineEvent& e) noexcept
 {
     return e.kind == EventKind::midi || e.kind == EventKind::tempo ||
-           (e.kind == EventKind::parameter && e.param > Param::mainVolume);
+           (e.kind == EventKind::parameter && e.param > Param::mainVolume && !splitsVoices(e.param));
 }
 
 [[nodiscard]] bool isController(const EngineEvent& e, int number) noexcept
 {
     return e.kind == EventKind::midi && e.midi.kind == MidiKind::controller && e.midi.number == number;
+}
+
+[[nodiscard]] bool isRouteChange(const EngineEvent& e) noexcept
+{
+    return e.kind == EventKind::parameter && e.param >= Param::routeSource && e.param <= Param::routeAmount;
+}
+
+/// What the voices read at samples of their own: the voice knobs, and the
+/// controllers and the tempo of the modulation state.
+[[nodiscard]] bool isVoiceState(const EngineEvent& e) noexcept
+{
+    if (e.kind == EventKind::parameter)
+    {
+        return splitsVoices(e.param);
+    }
+    return e.kind == EventKind::tempo || isController(e, modWheelController) || isController(e, resetControllers) ||
+           (e.kind == EventKind::midi && e.midi.kind == MidiKind::channelPressure);
+}
+
+/// A parameter's value as an enum with `count` values, held to them.
+template <typename E>
+[[nodiscard]] E enumOf(float value, std::size_t count) noexcept
+{
+    return static_cast<E>(std::clamp(static_cast<int>(value), 0, static_cast<int>(count) - 1));
+}
+
+[[nodiscard]] std::size_t noteValueIndex(float value) noexcept
+{
+    return std::min<std::size_t>(static_cast<std::size_t>(std::max(value, 0.0f)), syncNoteValues.size() - 1);
 }
 
 /// Task 2's events straight to the allocator: Polyphony, Mono Legato, the
@@ -162,7 +194,7 @@ constexpr int resetControllers = 121;
             in = {.offset = offset, .kind = RouterInput::pedal, .on = false, .channel = channel};
             return true;
         default:
-            return false; // the wheel: task 3; a knob's CC: M1.9's map
+            return false; // the wheel is the voices' state; a knob's CC: M1.9's map
         }
     case MidiKind::pitchBend:
     case MidiKind::channelPressure:
@@ -176,7 +208,9 @@ constexpr int resetControllers = 121;
 } // namespace
 
 Synth::Synth(const MinBlepTable& table, std::uint64_t seed)
-    : allocator(std::make_unique<Allocator>(seed, table)), scratch(std::make_unique<RouterScratch>())
+    : allocator(std::make_unique<Allocator>(seed, table)),
+      scratch(std::make_unique<RouterScratch>()),
+      state(std::make_unique<ModulationState>())
 {
     for (std::size_t c = 0; c < channelCount; ++c)
     {
@@ -186,7 +220,6 @@ Synth::Synth(const MinBlepTable& table, std::uint64_t seed)
         r->setSteps(steps);
         r->setClock(clockSettings);
         r->setSwitchAtReset(false);
-        stepVelocityRamps[c] = modulation::ControllerRamp{modulation::stepVelocityRampMilliseconds};
     }
     for (auto* r : {cutoffs.data(), &cutoffs[1], &controlCutoff})
     {
@@ -202,6 +235,20 @@ Synth::Synth(const MinBlepTable& table, std::uint64_t seed)
     {
         r.setRampTime(rampSeconds);
         r.setCurrentAndTarget(10.0f);
+    }
+    auto& m = *state;
+    m.context.patch = &m.patch;
+    m.context.freeLfos = &m.freeLfos;
+    for (std::size_t k = 0; k < modulation::lfoCount; ++k)
+    {
+        m.freeLfos[k].setSeed(seed ^ (0xBB67AE8584CAA73BU * (k + 1)));
+        m.freeLfos[k].setFrequency(modulation::lfoRateHz(m.context.lfos[k].rate));
+        m.gains[k].setRampTime(rampSeconds);
+        m.gains[k].setCurrentAndTarget(10.0f);
+        m.offsets[k].setRampTime(rampSeconds);
+        m.offsets[k].setCurrentAndTarget(0.0f);
+        m.context.lfoGains[k] = &m.gains[k];
+        m.context.lfoOffsets[k] = &m.offsets[k];
     }
 }
 
@@ -221,8 +268,18 @@ void Synth::prepare(const ProcessSpec& spec) noexcept
     for (std::size_t c = 0; c < channelCount; ++c)
     {
         arpRouters[c]->prepare(static_cast<double>(spec.sampleRate));
-        stepVelocityRamps[c].prepare(static_cast<double>(spec.sampleRate));
+        auto& controllers = state->controllers[c];
+        controllers.modWheel.prepare(static_cast<double>(spec.sampleRate));
+        controllers.aftertouch.prepare(static_cast<double>(spec.sampleRate));
+        controllers.stepVelocity.prepare(static_cast<double>(spec.sampleRate));
     }
+    for (auto& l : state->freeLfos)
+    {
+        l.prepare(stereo);
+    }
+    sampleRate = static_cast<double>(spec.sampleRate);
+    fadeSamples = Voice::gridSamples * ((2 * modulation::routeCrossfadeSegments(spec.sampleRate)) + 2);
+    restartModulation();
     noteCount = 0;
     clock = 0;
     carriedCount = 0;
@@ -259,8 +316,16 @@ void Synth::reset() noexcept
     for (std::size_t c = 0; c < channelCount; ++c)
     {
         (*arpRouters[c]).reset();
-        stepVelocityRamps[c].reset();
+        auto& controllers = state->controllers[c];
+        controllers.modWheel.reset();
+        controllers.aftertouch.reset();
+        controllers.stepVelocity.reset();
     }
+    for (auto& l : state->freeLfos)
+    {
+        l.reset();
+    }
+    restartModulation();
     noteCount = 0;
     clock = 0;
     carriedCount = 0;
@@ -298,10 +363,21 @@ void Synth::setImmediately(Param p, float value, std::uint8_t index) noexcept
     case Param::mainVolume:
         mainVolume.setGainImmediately(value);
         break;
+    case Param::lfoGain:
+        state->gains[partOf(index)].setCurrentAndTarget(value);
+        break;
+    case Param::lfoOffset:
+        state->offsets[partOf(index)].setCurrentAndTarget(value);
+        break;
     default:
         set(p, value, index);
         break;
     }
+}
+
+void Synth::setPatch(const modulation::Slots& slots) noexcept
+{
+    state->patch.set(slots);
 }
 
 void Synth::set(Param p, float value, std::uint8_t index) noexcept
@@ -445,8 +521,182 @@ void Synth::set(Param p, float value, std::uint8_t index) noexcept
     case Param::stepHold:
         applyArp(p, value, index);
         break;
+    case Param::modAttack:
+    case Param::modDecay:
+    case Param::modSustain:
+    case Param::modRelease:
+    case Param::lfoWaveform:
+    case Param::lfoRate:
+    case Param::lfoGain:
+    case Param::lfoOffset:
+    case Param::lfoFree:
+    case Param::lfoSyncTime:
+    case Param::lfoSync:
+        setModulation(p, value, index);
+        break;
+    case Param::routeSource:
+    case Param::routeDestination:
+    case Param::routeAmount:
+        setRoute(p, value, index);
+        break;
     case Param::count:
         break;
+    }
+}
+
+void Synth::setModulation(Param p, float value, std::uint8_t index) noexcept
+{
+    auto& m = *state;
+    const auto k = partOf(index); // two envelopes, two LFOs
+    auto& envelope = m.context.modEnvelopes[k];
+    auto& lfo = m.context.lfos[k];
+    switch (p)
+    {
+    case Param::modAttack:
+        envelope.attack = value;
+        break;
+    case Param::modDecay:
+        envelope.decay = value;
+        break;
+    case Param::modSustain:
+        envelope.sustain = value;
+        break;
+    case Param::modRelease:
+        envelope.release = value;
+        break;
+    case Param::lfoWaveform:
+        lfo.waveform = enumOf<LfoWaveform>(value, lfoWaveformCount);
+        m.freeLfos[k].setWaveform(lfo.waveform);
+        ++m.context.freeChanges[k];
+        break;
+    case Param::lfoRate:
+        lfo.rate = value;
+        m.freeLfos[k].setFrequency(modulation::lfoRateHz(value));
+        ++m.context.freeChanges[k];
+        break;
+    case Param::lfoGain:
+        m.gains[k].setTarget(value);
+        break;
+    case Param::lfoOffset:
+        m.offsets[k].setTarget(value);
+        break;
+    case Param::lfoFree:
+        lfo.free = on(value);
+        updateSync();
+        break;
+    case Param::lfoSyncTime:
+        lfoSyncTimes[k] = noteValueIndex(value);
+        updateSync();
+        break;
+    case Param::lfoSync:
+        lfoSync = on(value);
+        updateSync();
+        break;
+    default:
+        break;
+    }
+}
+
+void Synth::setRoute(Param p, float value, std::uint8_t index) noexcept
+{
+    const auto i = std::min<std::size_t>(index, modulation::slotCount - 1);
+    auto slot = state->patch.slots()[i];
+    if (p == Param::routeSource)
+    {
+        slot.source = enumOf<modulation::Source>(value, modulation::sourceCount);
+    }
+    else if (p == Param::routeDestination)
+    {
+        slot.destination = enumOf<modulation::Destination>(value, modulation::destinationCount);
+    }
+    else
+    {
+        slot.amount = value;
+    }
+    state->patch.set(i, slot);
+}
+
+void Synth::restartModulation() noexcept
+{
+    hostTempo.reset();
+    updateSync();
+    routes.reset();
+    routes.update(state->patch);
+    heldUntil = {};
+    stepValueCount = 0;
+    stepValueNext = 0;
+}
+
+void Synth::updateSync() noexcept
+{
+    for (std::size_t k = 0; k < modulation::lfoCount; ++k)
+    {
+        auto& lfo = state->context.lfos[k];
+        const bool synced = lfoSync && !lfo.free; // Free ignores Sync
+        lfo.syncIncrement =
+            synced ? notePhaseIncrement(syncNoteValues[lfoSyncTimes[k]], hostTempo.bpm(), sampleRate) : 0;
+    }
+}
+
+bool Synth::mayRead(modulation::Source source) noexcept
+{
+    const auto before = routes.routes();
+    if (routes.update(state->patch))
+    {
+        // A voice may still crossfade off what no route reads any more.
+        for (std::size_t i = 0; i < heldUntil.size(); ++i)
+        {
+            if (before.used[i] && !routes.routes().used[i])
+            {
+                heldUntil[i] = clock + fadeSamples;
+            }
+        }
+    }
+    return routes.routes().uses(source) || clock < heldUntil[static_cast<std::size_t>(source)];
+}
+
+bool Synth::splitsNow(const EngineEvent& e) noexcept
+{
+    using modulation::Source;
+    if (e.kind == EventKind::parameter)
+    {
+        return true;
+    }
+    if (e.kind == EventKind::tempo)
+    {
+        return std::ranges::any_of(state->context.lfos, [](const auto& l) { return l.syncIncrement != 0; });
+    }
+    const bool wheel = e.midi.kind == MidiKind::controller;
+    const bool pressure = !wheel || e.midi.number == resetControllers;
+    return (wheel && mayRead(Source::modWheel)) || (pressure && mayRead(Source::aftertouch));
+}
+
+void Synth::applyController(const EngineEvent& e, std::uint64_t at) noexcept
+{
+    if (e.kind == EventKind::parameter)
+    {
+        set(e.param, e.value, e.index);
+        return;
+    }
+    if (e.kind == EventKind::tempo)
+    {
+        hostTempo.report(e.bpm);
+        updateSync();
+        return;
+    }
+    auto& c = state->controllers[e.midi.channel % channelCount];
+    if (e.midi.kind == MidiKind::channelPressure)
+    {
+        c.aftertouch.setMidi(at, e.midi.value);
+    }
+    else if (e.midi.number == modWheelController)
+    {
+        c.modWheel.setMidi(at, e.midi.value);
+    }
+    else // CC 121
+    {
+        c.modWheel.setMidi(at, 0);
+        c.aftertouch.setMidi(at, 0);
     }
 }
 
@@ -484,8 +734,7 @@ void Synth::applyArp(Param p, float value, std::uint8_t index) noexcept
         clockSettings.swing = std::clamp(static_cast<double>(value), 0.0, 200.0);
         break;
     case Param::arpTime:
-        clockSettings.value = syncNoteValues[std::min<std::size_t>(static_cast<std::size_t>(std::max(value, 0.0f)),
-                                                                   syncNoteValues.size() - 1)];
+        clockSettings.value = syncNoteValues[noteValueIndex(value)];
         break;
     case Param::arpTimeMilliseconds:
         clockSettings.milliseconds = std::max(static_cast<double>(value), 0.0);
@@ -504,11 +753,12 @@ void Synth::applyArp(Param p, float value, std::uint8_t index) noexcept
     }
 }
 
-std::array<LinearSmoother*, 8> Synth::ramps() noexcept
+std::array<LinearSmoother*, 12> Synth::ramps() noexcept
 {
+    auto& m = *state;
     return {
-        cutoffs.data(), &cutoffs[1],       resonances.data(), &resonances[1],
-        &controlCutoff, &controlResonance, mixes.data(),      &mixes[1],
+        cutoffs.data(), &cutoffs[1], resonances.data(), &resonances[1], &controlCutoff,   &controlResonance,
+        mixes.data(),   &mixes[1],   m.gains.data(),    &m.gains[1],    m.offsets.data(), &m.offsets[1],
     };
 }
 
@@ -523,6 +773,8 @@ VoiceKnobs Synth::knobs() const noexcept
     k.mix = {mixes.data(), &mixes[1]};
     k.solo = partSolo.gains();
     k.time = clock;
+    k.sources = &state->context;
+    k.channels = state->controllers;
     return k;
 }
 
@@ -567,6 +819,16 @@ void Synth::handOver(const AudioBlock& out, std::size_t from, std::size_t to) no
         r->skip(to - from);
     }
     partSolo.skip(to - from);
+    std::array<float, 64> unheard{};
+    for (auto left = to - from; left > 0;)
+    {
+        const auto m = std::min(left, unheard.size());
+        for (auto& l : state->freeLfos)
+        {
+            l.process(std::span{unheard}.first(m));
+        }
+        left -= m;
+    }
     clock += to - from;
 }
 
@@ -582,10 +844,9 @@ void Synth::renderVoices(const AudioBlock& out, std::span<const EngineEvent> eve
     while (true)
     {
         // At `from`: the voice knobs, then the direct events, then the router's.
-        while (nextKnobSample() == from)
+        while (nextKnobSample() <= from)
         {
-            const auto& k = stream[knobCursor];
-            set(k.param, k.value, k.index);
+            applyController(stream[knobCursor], clock);
             ++knobCursor;
         }
         pushNotesAt(out, from);
@@ -593,17 +854,16 @@ void Synth::renderVoices(const AudioBlock& out, std::span<const EngineEvent> eve
         {
             break;
         }
-        // The notes up to the next voice knob, or to where the buffer is full.
-        auto to = std::min(nextKnobSample(), n);
-        for (auto at = nextNoteSample(); at < to; at = nextNoteSample())
+        // The notes up to the next voice knob or Step Velocity value, or to
+        // where the buffer is full. Finding a note may run the router, and so
+        // bring a value.
+        const auto knob = std::min(nextKnobSample(), n);
+        auto at = nextNoteSample();
+        for (; at < std::min(knob, nextStepValue()) && noteCount < noteCapacity; at = nextNoteSample())
         {
-            if (noteCount == noteCapacity)
-            {
-                to = at;
-                break;
-            }
             pushNextNote(at - from);
         }
+        const auto to = std::min({at, knob, nextStepValue()});
         handOver(out, from, to);
         from = to;
     }
@@ -620,6 +880,7 @@ void Synth::beginStream(std::span<const EngineEvent> events, std::size_t base, s
     streamLength = n;
     streamTime = clock;
     knobCursor = 0;
+    routeCursor = 0;
     noteCursor = 0;
     directCursor = 0;
     inputCursor = 0;
@@ -638,11 +899,73 @@ std::size_t Synth::sampleIn(const EngineEvent& e) const noexcept
 
 std::size_t Synth::nextKnobSample() noexcept
 {
-    while (knobCursor < stream.size() && !splitsTheVoices(stream[knobCursor]))
+    // What no voice reads is set on the way, at its own sample.
+    for (; knobCursor < stream.size(); ++knobCursor)
     {
-        ++knobCursor;
+        const auto& e = stream[knobCursor];
+        if (!isVoiceState(e))
+        {
+            continue;
+        }
+        const auto at = sampleOf(e, streamBase, streamLength);
+        if (splitsNow(e))
+        {
+            return at;
+        }
+        applyController(e, streamTime + at);
     }
-    return knobCursor < stream.size() ? sampleOf(stream[knobCursor], streamBase, streamLength) : none;
+    return none;
+}
+
+std::size_t Synth::nextRouteChange() noexcept
+{
+    routeCursor = std::max(routeCursor, knobCursor);
+    while (routeCursor < stream.size() && !isRouteChange(stream[routeCursor]))
+    {
+        ++routeCursor;
+    }
+    return routeCursor < stream.size() ? sampleOf(stream[routeCursor], streamBase, streamLength) : none;
+}
+
+std::size_t Synth::nextStepValue() const noexcept
+{
+    return stepValueNext < stepValueCount ? state->stepValues[stepValueNext].at : none;
+}
+
+void Synth::applyStepValuesAt(std::size_t at) noexcept
+{
+    for (; nextStepValue() == at; ++stepValueNext)
+    {
+        const auto& v = state->stepValues[stepValueNext];
+        state->controllers[v.channel].stepVelocity.set(streamTime + at, v.value);
+    }
+}
+
+void Synth::addStepValues(std::size_t channel, std::size_t from, std::size_t count, bool read) noexcept
+{
+    auto& m = *state;
+    for (const auto& v : std::span{scratch->values}.first(count))
+    {
+        const auto at = from + v.offset;
+        if (!read)
+        {
+            m.controllers[channel].stepVelocity.set(streamTime + at, v.value);
+        }
+        else if (stepValueCount < stepValueRoom)
+        {
+            m.stepValues[stepValueCount] = {
+                .at = at,
+                .order = stepValueCount,
+                .channel = channel,
+                .value = v.value,
+            };
+            ++stepValueCount;
+        }
+        else
+        {
+            ++droppedCount;
+        }
+    }
 }
 
 std::size_t Synth::nextDirect() noexcept
@@ -668,7 +991,10 @@ std::size_t Synth::nextDirect() noexcept
 
 std::size_t Synth::nextRoutedSample() noexcept
 {
-    while (routedNext == routed.size() && pieceTo < streamLength)
+    // Not past a change of the routes, which decides whether Step Velocity's
+    // values wait for their samples; nor while any waits.
+    while (routedNext == routed.size() && nextStepValue() == none &&
+           pieceTo < std::min(streamLength, nextRouteChange()))
     {
         runPiece();
     }
@@ -712,13 +1038,14 @@ void Synth::pushNotesAt(const AudioBlock& out, std::size_t at) noexcept
         }
         pushNextNote(0);
     }
+    applyStepValuesAt(at);
 }
 
 void Synth::runPiece() noexcept
 {
     const auto from = pieceTo;
     // The arpeggiator's settings at `from` take effect; the next ends the piece.
-    auto to = std::min(streamLength, from + routerPieceSamples);
+    auto to = std::min({streamLength, from + routerPieceSamples, nextRouteChange()});
     for (; arpCursor < stream.size(); ++arpCursor)
     {
         const auto& e = stream[arpCursor];
@@ -741,8 +1068,11 @@ void Synth::runPiece() noexcept
     const sequencing::ArpInput host{.tempo = std::span<const sequencing::ArpTempo>{s.tempo}.first(tempoCount)};
     // Each channel's router: the switches and its channel's inputs, its
     // events on its channel, in the piece's room that is left. Step
-    // Velocity's values at their own samples on the channel's ramp: no
-    // voice reads them yet (task 3 wires them), so nothing splits there.
+    // Velocity's values are set at their own samples on the channel's ramp,
+    // or wait for them while a voice may read it.
+    const bool read = mayRead(modulation::Source::stepVelocity);
+    stepValueCount = 0;
+    stepValueNext = 0;
     std::array<std::size_t, channelCount + 1> runs{};
     std::size_t used = 0;
     for (std::size_t c = 0; c < channelCount; ++c)
@@ -767,11 +1097,10 @@ void Synth::runPiece() noexcept
             s.out[j].channel = static_cast<int>(c);
         }
         used += w.count;
-        for (std::size_t j = 0; j < w.values; ++j)
-        {
-            stepVelocityRamps[c].set(streamTime + from + s.values[j].offset, s.values[j].value);
-        }
+        addStepValues(c, from, w.values, read);
     }
+    std::ranges::sort(std::span{state->stepValues}.first(stepValueCount),
+                      [](const auto& a, const auto& b) { return a.at != b.at ? a.at < b.at : a.order < b.order; });
     runs[channelCount] = used;
     mergeRouted(runs);
     pieceFrom = from;

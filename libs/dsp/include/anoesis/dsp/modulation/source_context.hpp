@@ -4,6 +4,7 @@
 #pragma once
 
 #include <anoesis/dsp/control/lfo.hpp>
+#include <anoesis/dsp/control/smoother.hpp>
 #include <anoesis/dsp/modulation/controller_ramp.hpp>
 #include <anoesis/dsp/modulation/registry.hpp>
 #include <anoesis/dsp/modulation/route_compiler.hpp>
@@ -36,6 +37,9 @@
 ///   at each of the arpeggiator's values (sequencing::Arpeggiator) and read
 ///   at absolute samples, as the controllers are.
 ///
+/// The wheel, pressure and Step Velocity are per MIDI channel in the engine:
+/// VoiceKnobs::controllers then stands in for the three here.
+///
 /// A null context, or a null patch, is the init patch: no routes. A null
 /// controller (or Step Velocity) reads 0; null free LFOs leave a free LFO where it stands.
 ///
@@ -52,6 +56,26 @@ namespace anoesis::dsp::modulation
 {
     const float x = std::clamp(units, 0.0f, 10.0f);
     return 0.1f * std::exp2(x * (9.965784285f / 10.0f));
+}
+
+/// Whether the routes' sum on a target moves it (NaN doesn't).
+[[nodiscard]] constexpr bool movesTarget(float sum) noexcept
+{
+    return sum > 0.0f || sum < 0.0f;
+}
+
+/// A synced LFO's phase increment with `sum` knob units of LFO Rate's
+/// modulation (M1.8 task 3): the note's exact increment times the Rate law's
+/// ratio, at most half a cycle a sample. With none it is exact.
+[[nodiscard]] inline std::uint64_t syncedLfoIncrement(std::uint64_t increment, float sum) noexcept
+{
+    if (!movesTarget(sum))
+    {
+        return increment;
+    }
+    const double ratio = std::exp2(static_cast<double>(std::clamp(sum, -10.0f, 10.0f)) * 0.9965784285);
+    const double scaled = std::min(static_cast<double>(increment) * ratio, std::ldexp(1.0, 63));
+    return static_cast<std::uint64_t>(std::round(scaled));
 }
 
 /// A mod envelope's settings, as an Adsr takes them (adsr.hpp): times in
@@ -75,6 +99,9 @@ struct LfoSettings
     float gain = 10.0f;
     float offset = 0.0f;
     bool free = false;
+    /// A synced LFO's exact rate (notePhaseIncrement()); 0 takes Rate, in Hz.
+    /// Free ignores Sync, so a free LFO's is 0.
+    std::uint64_t syncIncrement = 0;
 };
 
 inline constexpr std::size_t modEnvelopeCount = 2;
@@ -92,6 +119,14 @@ struct SourceContext
     /// voice's block (VoiceKnobs::offset).
     const std::array<Lfo, lfoCount>* freeLfos = nullptr;
     const ControllerRamp* stepVelocity = nullptr; ///< Step Velocity, 0-1; null reads 0
+    /// The LFOs' Gain and Offset as global ramps in knob units, standing where
+    /// VoiceKnobs' ramps do (M1.8 task 3). Null takes the value in `lfos`,
+    /// which steps at a voice's grid points.
+    std::array<const LinearSmoother*, lfoCount> lfoGains{};
+    std::array<const LinearSmoother*, lfoCount> lfoOffsets{};
+    /// Bumped when a free LFO's global instance changes its Rate or waveform:
+    /// a voice still in step with it copies it again.
+    std::array<std::uint32_t, lfoCount> freeChanges{};
 };
 
 /// The most samples one chunk of a voice holds (its 32-sample grid).

@@ -3,11 +3,17 @@
 
 #pragma once
 
+#include <anoesis/dsp/control/host_tempo.hpp>
+#include <anoesis/dsp/control/lfo.hpp>
 #include <anoesis/dsp/control/smoother.hpp>
 #include <anoesis/dsp/core/audio_block.hpp>
 #include <anoesis/dsp/core/process_spec.hpp>
 #include <anoesis/dsp/math/pitch.hpp>
 #include <anoesis/dsp/modulation/controller_ramp.hpp>
+#include <anoesis/dsp/modulation/registry.hpp>
+#include <anoesis/dsp/modulation/route_compiler.hpp>
+#include <anoesis/dsp/modulation/routing.hpp>
+#include <anoesis/dsp/modulation/source_context.hpp>
 #include <anoesis/dsp/oscillators/min_blep.hpp>
 #include <anoesis/dsp/output/main_volume.hpp>
 #include <anoesis/dsp/output/output_guard.hpp>
@@ -35,7 +41,10 @@
 /// by one sorted list of events at samples, in library units. Task 2, MIDI
 /// in (decided 2026-12-03; docs/dsp/engine-midi.md): parsed MIDI and the
 /// tempo at samples, the arpeggiator's router, Polyphony, Mono Legato and
-/// the arpeggiator's settings, and Step Velocity's ramp.
+/// the arpeggiator's settings, and Step Velocity's ramp. Task 3, the
+/// modulation state (decided 2026-12-04; docs/dsp/engine-modulation.md): the
+/// routes, the mod envelopes' and LFOs' knobs, and each channel's mod wheel,
+/// channel pressure and Step Velocity.
 namespace anoesis::dsp::engine
 {
 
@@ -101,6 +110,22 @@ enum class Param : std::uint8_t
     stepVelocity,        ///< step `index`: 0-127
     stepTranspose,       ///< step `index`: semitones
     stepHold,            ///< step `index`: off (0) or on
+    // Task 3: the modulation state. What the voices read, at their samples.
+    modAttack,   ///< mod envelope `index` (0, 1): seconds
+    modDecay,    ///< mod envelope: seconds
+    modSustain,  ///< mod envelope: 0-1
+    modRelease,  ///< mod envelope: seconds
+    lfoWaveform, ///< LFO `index` (0, 1): dsp::LfoWaveform as a number
+    lfoRate,     ///< LFO: knob units 0-10 (modulation::lfoRateHz())
+    lfoGain,     ///< LFO: 0-10, ramped over 10 ms
+    lfoOffset,   ///< LFO: -10 to 10, ramped over 10 ms
+    lfoFree,     ///< LFO: off (0) or on
+    lfoSyncTime, ///< LFO: its Rate with Sync on, an index into syncNoteValues
+    lfoSync,     ///< Sync, for both LFOs: off (0) or on
+    // Modulation slot `index` (0-15).
+    routeSource,      ///< modulation::Source as a number
+    routeDestination, ///< modulation::Destination as a number
+    routeAmount,      ///< -10 to 10 knob units
     count,
 };
 
@@ -109,13 +134,13 @@ enum class Param : std::uint8_t
 /// nothing (the arpeggiator's settings end the router's pieces).
 [[nodiscard]] constexpr bool splitsVoices(Param p) noexcept
 {
-    return p < Param::mainVolume;
+    return p < Param::mainVolume || (p >= Param::modAttack && p < Param::count);
 }
 
 /// The arpeggiator's settings (not its switch).
 [[nodiscard]] constexpr bool isArpSetting(Param p) noexcept
 {
-    return p >= Param::arpMode && p < Param::count;
+    return p >= Param::arpMode && p <= Param::stepHold;
 }
 
 enum class EventKind : std::uint8_t
@@ -133,16 +158,18 @@ enum class MidiKind : std::uint8_t
     noteOff,         ///< number: the key
     controller,      ///< number: the CC; value: 0-127
     pitchBend,       ///< value: 0-16383
-    channelPressure, ///< value: 0-127 (task 3's)
+    channelPressure, ///< value: 0-127
     polyPressure,    ///< number: the key; value: 0-127 (ignored)
     programChange,   ///< number: the program (M1.10's)
 };
 
 /// A parsed MIDI message. The engine reads the notes, CC 64 (the pedal),
-/// CC 120 and 123 (All Sound Off and All Notes Off: every note released,
-/// the pedal's state kept), CC 121 (Reset All Controllers: the bend centred,
-/// the pedal up) and the bend. Every other CC is the parameter layer's
-/// (M1.9). Every channel is played; a note is its channel and key.
+/// CC 1 (the mod wheel), channel pressure, CC 120 and 123 (All Sound Off and
+/// All Notes Off: every note released, the pedal's state kept), CC 121 (Reset
+/// All Controllers: the bend centred, the pedal up, the wheel and pressure at
+/// 0) and the bend. Every other CC is the parameter layer's (M1.9). Every
+/// channel is played; a note is its channel and key, and everything above is
+/// its channel's.
 struct MidiMessage
 {
     MidiKind kind = MidiKind::noteOn;
@@ -153,8 +180,9 @@ struct MidiMessage
 
 /// An event at a sample offset within the block it is passed with. A list
 /// is sorted by offset. An offset at or past the block's end takes effect
-/// after its last sample; MIDI, the tempo and task 2's parameters at its last
-/// sample. `note.offset` is ignored: `offset` is the event's.
+/// after its last sample; notes, the pedal, the bend, the arpeggiator's tempo
+/// and task 2's parameters at its last sample. `note.offset` is ignored:
+/// `offset` is the event's.
 struct EngineEvent
 {
     std::size_t offset = 0;
@@ -175,9 +203,10 @@ struct EngineEvent
 /// notes, the arpeggiator's). The router runs ahead of the voices in pieces
 /// of at most routerPieceSamples, ending at each arpeggiator setting, and
 /// splits nothing; at one sample its inputs are the switches first, then the
-/// rest in the list's order. Step Velocity's values are set on its ramp at
-/// their samples. An empty block's MIDI and tempo take effect at the next
-/// block's first sample. The output doesn't depend on the host's blocks.
+/// rest in the list's order. The mod wheel, channel pressure and Step
+/// Velocity split the voices' call only while a voice may read them, and the
+/// tempo only while an LFO is synced, with the voice knobs at their sample. An empty block's MIDI and tempo take effect
+/// at the next block's first sample. The output doesn't depend on the host's blocks.
 class Synth
 {
 public:
@@ -199,6 +228,8 @@ public:
     static constexpr std::size_t routerInputRoom = 2048;
     static constexpr std::size_t routerTempoRoom = 256;
     static constexpr std::size_t carriedRoom = 512;
+    /// Step Velocity's values waiting for their samples, from one piece.
+    static constexpr std::size_t stepValueRoom = 1024;
 
     /// `table` must outlive the engine; `seed` seeds the voices and, mixed
     /// with one past the last voice's index plus the channel, each channel's
@@ -219,6 +250,9 @@ public:
     /// A parameter with no ramp, outside process() (a restored session). The
     /// arpeggiator's switch takes effect at the next prepare() or reset().
     void setImmediately(Param p, float value, std::uint8_t index = 0) noexcept;
+    /// Every modulation slot at once, outside process() (a restored session; in
+    /// it, a preset's slots are its Params at one sample).
+    void setPatch(const modulation::Slots& slots) noexcept;
     /// One host block and its events, sorted by offset. The output is
     /// written, not added to. A block longer than prepare()'s is processed in
     /// chunks.
@@ -243,11 +277,10 @@ public:
     {
         return clock;
     }
-    /// A channel's Step Velocity, a ramp at absolute samples (read from task
-    /// 3 by the channel's voices).
+    /// A channel's Step Velocity, a ramp at absolute samples.
     [[nodiscard]] const modulation::ControllerRamp& stepVelocity(int channel = 0) const noexcept
     {
-        return stepVelocityRamps[channelIndex(channel)];
+        return state->controllers[channelIndex(channel)].stepVelocity;
     }
     /// A channel's router, its arpeggiator.
     [[nodiscard]] const sequencing::ArpRouter& router(int channel = 0) const noexcept
@@ -262,6 +295,8 @@ public:
     }
 
 private:
+    static constexpr std::size_t defaultLfoSyncTime = 12;
+
     /// The router's buffers, allocated with the engine.
     struct RouterScratch
     {
@@ -274,6 +309,28 @@ private:
         std::array<VoiceEvent, sequencing::ArpRouter::pieceEvents> merged{};  ///< the routers' merged
     };
 
+    /// A Step Velocity value at its sample in the chunk.
+    struct StepValue
+    {
+        std::size_t at = 0;
+        std::size_t order = 0; ///< among the piece's values
+        std::size_t channel = 0;
+        float value = 0.0f;
+    };
+
+    /// What the voices read of the modulation state, allocated with the
+    /// engine: the voices' knobs point into it.
+    struct ModulationState
+    {
+        modulation::Patch patch;
+        modulation::SourceContext context;
+        std::array<modulation::ChannelControllers, channelCount> controllers{};
+        std::array<Lfo, modulation::lfoCount> freeLfos{Lfo{}, Lfo{}};
+        std::array<LinearSmoother, modulation::lfoCount> gains{};
+        std::array<LinearSmoother, modulation::lfoCount> offsets{};
+        std::array<StepValue, stepValueRoom> stepValues{};
+    };
+
     [[nodiscard]] static std::size_t channelIndex(int channel) noexcept
     {
         return static_cast<std::size_t>(std::clamp(channel, 0, static_cast<int>(channelCount) - 1));
@@ -281,6 +338,18 @@ private:
 
     void set(Param p, float value, std::uint8_t index) noexcept;
     void applyArp(Param p, float value, std::uint8_t index) noexcept;
+    // The modulation state.
+    void setModulation(Param p, float value, std::uint8_t index) noexcept;
+    void setRoute(Param p, float value, std::uint8_t index) noexcept;
+    void restartModulation() noexcept;
+    void updateSync() noexcept;
+    [[nodiscard]] bool mayRead(modulation::Source source) noexcept;
+    [[nodiscard]] bool splitsNow(const EngineEvent& e) noexcept;
+    void applyController(const EngineEvent& e, std::uint64_t at) noexcept;
+    void addStepValues(std::size_t channel, std::size_t from, std::size_t count, bool read) noexcept;
+    void applyStepValuesAt(std::size_t at) noexcept;
+    [[nodiscard]] std::size_t nextStepValue() const noexcept;
+    [[nodiscard]] std::size_t nextRouteChange() noexcept;
     // One chunk's stream of notes: the list's direct events merged with the
     // router's, which runs ahead in pieces.
     void beginStream(std::span<const EngineEvent> events, std::size_t base, std::size_t n) noexcept;
@@ -301,7 +370,7 @@ private:
     {
         allocator->forEachVoice(f);
     }
-    [[nodiscard]] std::array<LinearSmoother*, 8> ramps() noexcept;
+    [[nodiscard]] std::array<LinearSmoother*, 12> ramps() noexcept;
     [[nodiscard]] VoiceKnobs knobs() const noexcept;
     void processChunk(const AudioBlock& out, std::span<const EngineEvent> events, std::size_t base) noexcept;
     void renderVoices(const AudioBlock& out, std::span<const EngineEvent> events, std::size_t base) noexcept;
@@ -334,17 +403,31 @@ private:
     sequencing::PatternSettings pattern;
     sequencing::ArpSteps steps;
     sequencing::ArpClockSettings clockSettings;
-    std::array<modulation::ControllerRamp, channelCount> stepVelocityRamps{};
     std::size_t carriedCount = 0;
     double pendingTempo = 120.0;
     bool hasPendingTempo = false;
     std::size_t droppedCount = 0;
+
+    // Task 3.
+    std::unique_ptr<ModulationState> state;
+    modulation::RouteCompiler routes{modulation::Scope::voice};
+    /// Until when a voice may still crossfade off a source no route reads.
+    std::array<std::uint64_t, modulation::sourceCount> heldUntil{};
+    std::uint64_t fadeSamples = 1024;
+    HostTempo hostTempo;
+    bool lfoSync = false;
+    std::array<std::size_t, modulation::lfoCount> lfoSyncTimes{defaultLfoSyncTime, defaultLfoSyncTime};
+    double sampleRate = 48000.0;
+    std::size_t stepValueCount = 0;
+    std::size_t stepValueNext = 0;
+
     // The stream over one chunk.
     std::span<const EngineEvent> stream;
     std::size_t streamBase = 0;
     std::size_t streamLength = 0;
     std::uint64_t streamTime = 0;
     std::size_t knobCursor = 0;
+    std::size_t routeCursor = 0;  ///< the next change of a route
     std::size_t noteCursor = 0;   ///< task 1's VoiceEvents
     std::size_t directCursor = 0; ///< task 2's direct events
     std::size_t inputCursor = 0;

@@ -431,7 +431,7 @@ Stage 2 (2026-11-23) built the decision into `dsp::Voice`, test-first, bit for b
 **Found in the build:**
 - **The LFO flaw above**, and that a bit-for-bit comparison with the prototype then needs every voice primed, with no random LFO rows.
 - **A source is live exactly while a route reads it**, after every grid point and every note-on from silence. It is what makes the sounding note-on simple, and the tests' late-route cases pin it.
-- **Tempo sync isn't in the voice.** The prototype had none, and `LfoSettings` carries the Rate knob. A synced, non-free LFO needs its exact increment (`notePhaseIncrement()`, tempo-sync.md) scaled by its Rate modulation: a requirement on M1.8 and M1.9.
+- **Tempo sync isn't in the voice.** The prototype had none, and `LfoSettings` carries the Rate knob. A synced, non-free LFO needs its exact increment (`notePhaseIncrement()`, tempo-sync.md) scaled by its Rate modulation: a requirement on M1.8 and M1.9. *Built in M1.8 task 3 ([engine-modulation.md](engine-modulation.md#as-built)), with the LFOs' Gain and Offset as ramps; the mod envelopes' knobs and LFO Rate stay steps.*
 
 ### Tests (stage 2)
 

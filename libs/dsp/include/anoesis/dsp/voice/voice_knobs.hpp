@@ -4,11 +4,13 @@
 #pragma once
 
 #include <anoesis/dsp/control/smoother.hpp>
+#include <anoesis/dsp/modulation/controller_ramp.hpp>
 #include <anoesis/dsp/voice/pitch_bend.hpp>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 /// What a voice reads that isn't its own: the global knob ramps that feed its
 /// filters and set its parts' Mix, and the pitch bend; and how a note-on
@@ -64,6 +66,11 @@ struct VoiceKnobs
     /// like the ramps, `offset` samples before the block) and Step Velocity.
     /// Null is the init patch: no routes, the voice as before, to the bit.
     const modulation::SourceContext* sources = nullptr;
+    /// Each MIDI channel's mod wheel, channel pressure and Step Velocity (the
+    /// engine's, M1.8 task 3), from which the allocator gives each voice its
+    /// note's channel's as `controllers`. Null `controllers`: the context's.
+    std::span<const modulation::ChannelControllers> channels;
+    const modulation::ChannelControllers* controllers = nullptr;
 
     /// The same knobs for a block starting `samples` later.
     [[nodiscard]] constexpr VoiceKnobs advanced(std::size_t samples) const noexcept

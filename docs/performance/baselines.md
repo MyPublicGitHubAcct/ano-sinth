@@ -6,6 +6,31 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-04: M1.8 task 3, the modulation state, as built
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-state]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([engine-modulation.md](../dsp/engine-modulation.md#cpu-and-memory-stage-2)): stage 1's setup on the library's `Synth`, beside the prototype in the same runs.
+
+| Benchmark | prototype, µs / block | library, µs / block |
+|---|---:|---:|
+| no modulation | 1,058.1 | 1,058.0 |
+| the wheel every 32 samples, unread | 1,064.8 | 1,057.7 |
+| the wheel on Cutoff, still | 1,072.6 | 1,063.6 |
+| the wheel on Cutoff, every 32 samples | 1,202.8 | 1,178.7 |
+| 16 channels' wheels on Cutoff, each every 128 samples | 1,142.7 | 1,132.5 |
+| LFO 1 on Pitch, still | 1,141.5 | 1,138.5 |
+| LFO 1 on Pitch, Gain every 32 samples | 1,241.4 | 1,215.0 |
+| LFO 1 on Pitch, Offset every 32 samples | 3,162.6 | 1,212.9 |
+| LFO 1 on Pitch, synced | 1,241.9 | 1,134.1 |
+
+### Observations
+
+- A ramped Offset costs what a ramped Gain does, and Sync costs nothing.
+- `"[engine-midi]"` on this code and on the commit before, run in turn: the library with the keys through 1,105.2 µs (before: 1,099.8), with a busy arpeggiator 458.1 (before: 452.4).
+- Memory: the engine, voices included, is 1,434 KiB (before: 1,397). 32 KiB of the 37 added is room for waiting Step Velocity values.
+
+---
+
 ## 2026-12-04: M1.8 task 3, the modulation state, stage 1
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-state]"`, 100 samples per benchmark, three runs; the table gives each row's median.
