@@ -289,7 +289,7 @@ Stage 2 (2026-12-03) built the decision in `libs/dsp`, bit for bit the prototype
   - **the router's events**, whose next one the walk asks for when it needs it. The router runs ahead **piece by piece**: at most 64 samples, ending at each arpeggiator setting (applied at the next piece's start) and before an input group that wouldn't fit in 2048. Its output buffer (2048 events) is reused per piece, so the room needed doesn't grow with the host's block. Step Velocity's values are set on the ramp at their samples as each piece runs; nothing splits there.
 - **The router's inputs** are made from the list as each piece is gathered: a key from a note-on or note-off (velocity 0 a note-off; keys outside 0–127 ignored; the channel kept), the pedal from CC 64, **`RouterInput::allNotesOff`** from CC 120 and 123, the pedal up from CC 121, and the switch. **At one sample the switches come first, in the list's order, then the rest.** The host's tempo goes to the piece's `ArpTempo` list at its sample.
 - **When things take effect:** MIDI, the tempo and task 2's parameters past the block's end take effect at its last sample (task 1's notes and parameters keep their rule, after it). **An empty block** applies its direct events, parameters and arpeggiator settings at once, and carries its router inputs (up to 512, switches first) and its last tempo to the next block's first sample.
-- **Memory:** the router (36.8 KiB) and its buffers (144 KiB: 2048 inputs, 256 tempo entries, 2048 events and 2048 values out, 512 carried) are allocated with the engine; nothing allocates in `prepare()` or after.
+- **Memory:** the router (36.8 KiB) and its buffers (144 KiB: 2048 inputs, 256 tempo entries, 2048 events and 2048 values out, 512 carried) are allocated with the engine; nothing allocates in `prepare()` or after. (Since the revision, 16 routers and 240 KiB of scratch, [below](#as-built-per-channel).)
 
 **`sequencing::ArpRouter`** gains **`RouterInput::allNotesOff`**, M1.6 task 5's rule: every key held is released on its channel (channel by channel, in key order), the pedal goes up (its latch and the allocator's sustain released), and with the arpeggiator on its notes end at once (off and on again, joining its running clock with no keys); then, if the pedal was down, it goes down again. Like a switch, it ends a piece.
 
@@ -347,8 +347,62 @@ The library differs from the prototype only in its plumbing: no `Settings`, only
 - **The busy arpeggiator costs 2.3% less than the prototype's decided setting** (446.3 against 456.7 µs), within 0.6% of the floor. The prototype translates, runs the router and merges into vectors before calling the Synth; the library reads the list and the router's buffer as the walk goes.
 - The prototype's decided row rose from stage 1's 446.1 to 456.7 µs while the floor stayed (443.9, now 443.8). The prototype changed since (its unsplit Step Velocity fix, the switches' two lists, per-channel key tracking); it is test code, and the cause wasn't looked into. Its other rows moved by at most 1.4%.
 
+## Revised: everything per channel
 
-- **Task 3:** CC 1 and channel pressure to their `ControllerRamp`s, and CC 121 resetting them; `SourceContext::stepVelocity` pointed at the engine's ramp, and its values splitting the voices only while a route reads it.
+After stage 2, the project owner made the hold pedal, the bend, CC 120, 121 and 123 and the arpeggiator per channel ([the decision](#the-decision)). It was built test-first on 2026-12-04. **Everything played on one channel renders as before, to the bit**: every earlier case passes unchanged except two (one in the allocator, one in the Synth) that played the pedal or the bend on another channel than the notes, and now play them on the notes' own.
+
+### As built, per channel
+
+- **The allocator** ([voice_allocator.hpp](../../libs/dsp/include/anoesis/dsp/voice/voice_allocator.hpp)) keeps **a `PitchBend` and a pedal per channel**. Each voice's knobs carry its note's channel's bend (`onChannel()`); a bend event sets its own channel's; the Bend Range, `prepare()` and `reset()` apply to all 16. A note-off is sustained while its channel's pedal is down, and a channel's pedal-up releases only that channel's sustained notes. In Mono Legato the sounding note's channel's pedal holds it, and the voice reads that channel's bend. `isPedalDown(channel)` reads one. Polyphony and Mono Legato are unchanged: one pool, global.
+- **The Synth** ([synth.hpp](../../libs/dsp/include/anoesis/dsp/engine/synth.hpp), [synth.cpp](../../libs/dsp/src/synth.cpp)) owns **16 `ArpRouter`s**, router *c* seeded `voiceSeed(seed, maxVoices + c)` (router 0 as before), and **16 Step Velocity ramps** (`stepVelocity(channel)`; `router(channel)` for tests). The bend, CC 121's centred bend and pedal-up, CC 64 and All Notes Off (CC 120 and 123) carry their message's channel.
+- **Each piece runs the routers in channel order.** Router *c* gets the switches and its own channel's inputs, and writes into the room the routers before it left (the piece's 2048 events are shared, so the room per piece is unchanged). Its events are relabelled to channel *c* (the arpeggiator's own notes come out on channel 0), and its Step Velocity values go on ramp *c*. The runs are then **merged by sample, channel by channel at one sample**; one run, the usual case, is used as it is. The settings, `configureArp()`, `setImmediately()`'s switch and `reset()` apply to every router.
+- **The prototype was revised to match** ([midi_candidates.hpp](../../tests/dsp/engine/midi_candidates.hpp)), so the bit-for-bit comparisons hold: under `Channels::perChannel` it runs 16 routers the same way, router 0 keeping its `routerSeed` argument so stage 1's results stand; the other channel modes use router 0 alone. The stage-1 report, re-run, prints the same eight tables.
+- **Memory:** 16 routers are **588.6 KiB** (one was 36.8), and the scratch gains 96 KiB (a router's filtered inputs, 2048, and the merged events, 2048): about 829 KiB with the engine where stage 2 had 181. All of it is allocated with the engine; nothing allocates after. Desktop doesn't notice; **for STM32 it is the engine's largest item**, so Phase 3 should look at the router's size (its per-sample room is sized for one channel's every key) or at routers for only the channels in use.
+
+### The tests, per channel
+
+Written before the code they test.
+- [legato_test.cpp](../../tests/dsp/voice/legato_test.cpp) (`[channels]`): the case that lifted a pedal on another channel than its notes is now **a channel's pedal sustains only its notes, and its pedal-up releases only those**; new, **two channels' pedals down, each lifted in turn**; **Mono Legato's note held by its own channel's pedal**, and **left alone by another channel's pedal-up**; **a channel's bend bends only its notes** (a note played on a bent channel starts bent; the Bend Range is every channel's; `reset()` centres every bend and lifts every pedal), on real voices; **channel 9's bend renders as channel 0's at 96 kHz**, to the bit.
+- [synth_midi_test.cpp](../../tests/dsp/engine/synth_midi_test.cpp) (15 cases): "a note is its channel and key" now plays its pedal and bend on the notes' channel. Five new (`[channels]`); the first three bit for bit at host blocks 1/37/4096, and against the prototype:
+  - **a channel's pedal, bend, CC 120, 121 and 123 act only on its notes**, against the notes written by hand;
+  - **each channel's keys are arpeggiated on their own and latched by their own pedal**, against independent library routers, one per channel, run in pieces of 64 and merged by sample and channel (`routedAlone`);
+  - **each channel draws its own random sequence**: four keys on channels 0 and 5 in random mode, against routers seeded per channel;
+  - **Step Velocity is each channel's**: keys on channel 3 in step-velocity mode move ramp 3, and ramps 0, 1, 2 and 15 don't move;
+  - **every channel is the same instrument**: the busy script moved to channel 7 renders as on channel 0, to the bit, with and without the arpeggiator's switch.
+
+  The settings case gains the switch at reset for keys on channel 3.
+
+**29 deliberate breaks** of the allocator and the Synth, run against these tests and the router's: each channel's pedal, bend, Bend Range, `prepare()` and `reset()` reduced to channel 0's or made global; every router input sent to router 0 or to all; no relabel; ties taken in reverse channel order; the runs not merged; every router seeded alike; Step Velocity on ramp 0; the switch, the settings, `reset()` and `prepare()` reaching router 0 only; routers writing over each other's room; `stepVelocity(channel)` reading ramp 0. 22 were caught at once, and two had to be re-run (one built against a test being edited, one didn't compile). Five were missed, each for the same reason: no test put anything where the break would show (see [the guide](../how-to/engine.md#pitfalls)):
+- **a pedal-up releasing every channel's sustained notes**, in poly and in Mono Legato: only one channel's pedal was ever down, so no other note was sustained. Now two pedals are down at once;
+- **only channel 0's bend prepared**: an unprepared bend ramps over 240 samples, 5 ms at 48 kHz, where every case ran. Now channel 9's bend is rendered at 96 kHz;
+- **every router seeded alike**: only channel 0 ever played a random mode. Now channels 0 and 5 do;
+- **`setImmediately()`'s switch on router 0 only**: its case played channel 0. Now channel 3 too.
+
+After them, all 29 are caught.
+
+### CPU, per channel
+
+The same benchmark ([midi_benchmark.cpp](../../tests/dsp/benchmarks/midi_benchmark.cpp)), now with 16 routers in the library and in the prototype's per-channel mode; `tools/bench.sh "[engine-midi]"`, three runs, each row's median; Apple M1 Ultra (virtual), Apple Clang 21, relwithdebinfo. Stage 2's figures in brackets.
+
+| Benchmark | µs / block | % of a core |
+|---|---:|---:|
+| keys through: task 1's Synth alone (floor) | 1,090.7 (1,089.4) | 10.23 |
+| keys through: the prototype, stream (decided) | 1,093.1 (1,083.3) | 10.25 |
+| keys through: the prototype, splitVoices | 1,097.2 (1,086.6) | 10.29 |
+| **keys through: the library** | **1,091.3 (1,088.3)** | **10.23** |
+| busy arpeggiator: task 1's Synth replaying its notes (floor) | 447.3 (443.8) | 4.19 |
+| busy arpeggiator: the prototype, stream, Step Velocity unsplit (decided) | 459.2 (456.7) | 4.30 |
+| busy arpeggiator: the prototype, stream, Step Velocity split | 478.7 (457.5) | 4.49 |
+| busy arpeggiator: the prototype, splitVoices | 484.9 (462.1) | 4.55 |
+| busy arpeggiator: the prototype, wholeBlock | 476.1 (459.5) | 4.46 |
+| **busy arpeggiator: the library** | **449.4 (446.3)** | **4.21** |
+
+- **Sixteen routers cost the library nothing measurable.** With the keys through, it is within 0.1% of the floor (1,091.3 against 1,090.7 µs); with a busy arpeggiator on one channel, 0.5% over it (449.4 against 447.3), where stage 2's one router was 0.6% over. Both floors moved by under 1% since stage 2, as did the library's rows. The 15 idle routers are each called once a piece with no inputs, at a cost too small to see here.
+- **The prototype's split rows rose 3.6–4.9%**; its decided row, 0.5%. It runs the 16 routers into vectors and merges them per piece; it is test code, and the cause wasn't looked into.
+
+## What this pushes on
+
+- **Task 3:** CC 1 and channel pressure to their `ControllerRamp`s, and CC 121 resetting them; `SourceContext::stepVelocity` pointed at the ramp of the voice's note's channel (`Synth::stepVelocity(channel)`), and its values splitting the voices only while a route reads it. Whether CC 1 and channel pressure are per channel too is task 3's to ask (the revision made every channel message here per channel).
 - **Task 4:** the phaser's LFO and the delay's times take the latest tempo once a block.
 - **M1.9:** every new `Param` (rows 2) mapped from its host parameter; the default CC map's knobs (CC 5 Portamento, 7 Main Volume, …) sent as their `Param`s at their offsets, never as MIDI the engine reads; CC 1, 64, 120, 121 and 123 left to the engine. Whether MIDI learn may take a CC the engine reads is M1.9's to decide.
 - **M1.10:** Sylenth1 changes its preset on a program change (EN9, a user's report): decide whether Brutalis does, and how a bank select pairs with it.
@@ -360,7 +414,8 @@ The library differs from the prototype only in its plumbing: no `Settings`, only
 - [midi_candidates_test.cpp](../../tests/dsp/engine/midi_candidates_test.cpp): the cases above, and since the decision Step Velocity's ramp against the split mode's (16 cases, `[engine-midi]`).
 - [midi_report.cpp](../../tests/dsp/engine/midi_report.cpp): the tables (`"[engine-midi-report]"`, hidden).
 - [midi_benchmark.cpp](../../tests/dsp/benchmarks/midi_benchmark.cpp): CPU, the prototype's candidates and the library (`"[engine-midi]"`, a `[!benchmark]`).
-- [synth_midi_test.cpp](../../tests/dsp/engine/synth_midi_test.cpp): the library as built (10 cases, `[engine][synth][midi]`; [above](#the-tests)).
+- [synth_midi_test.cpp](../../tests/dsp/engine/synth_midi_test.cpp): the library as built (15 cases, `[engine][synth][midi]`; [above](#the-tests), and [per channel](#the-tests-per-channel)).
+- [legato_test.cpp](../../tests/dsp/voice/legato_test.cpp): the allocator's pedal and bend per channel (`[channels]`; [above](#the-tests-per-channel)).
 - [arp_router_test.cpp](../../tests/dsp/sequencing/arp_router_test.cpp): the router's All Notes Off (3 cases, `[all-notes-off]`).
 
 ## References

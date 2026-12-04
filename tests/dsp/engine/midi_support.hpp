@@ -67,9 +67,13 @@ using engine::Setup;
         .midi = {.kind = MidiKind::controller, .channel = channel, .number = number, .value = value},
     };
 }
-[[nodiscard]] inline In bend(std::size_t at, int value)
+[[nodiscard]] inline In bend(std::size_t at, int value, std::uint8_t channel = 0)
 {
-    return {.offset = at, .kind = InKind::midi, .midi = {.kind = MidiKind::pitchBend, .value = value}};
+    return {
+        .offset = at,
+        .kind = InKind::midi,
+        .midi = {.kind = MidiKind::pitchBend, .channel = channel, .value = value},
+    };
 }
 [[nodiscard]] inline In control(std::size_t at, Ctl c, float value, std::uint8_t index = 0)
 {

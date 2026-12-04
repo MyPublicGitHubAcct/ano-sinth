@@ -22,6 +22,7 @@
 #include <anoesis/dsp/voice/voice_allocator.hpp>
 #include <anoesis/dsp/voice/voice_knobs.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -189,6 +190,8 @@ public:
     static constexpr std::size_t noteCapacity = 256;
     /// The global knobs' ramps, s.
     static constexpr float rampSeconds = 0.01f;
+    /// MIDI's channels: a router (an arpeggiator) and a Step Velocity per channel.
+    static constexpr std::size_t channelCount = Allocator::channelCount;
     /// The router's pieces, and its room (decided in M1.6 task 5).
     static constexpr std::size_t routerPieceSamples = sequencing::ArpRouter::pieceSamples;
     /// Router inputs per piece (a piece ends early where more would come),
@@ -198,7 +201,8 @@ public:
     static constexpr std::size_t carriedRoom = 512;
 
     /// `table` must outlive the engine; `seed` seeds the voices and, mixed
-    /// with one past the last voice's index, the arpeggiator.
+    /// with one past the last voice's index plus the channel, each channel's
+    /// arpeggiator.
     explicit Synth(const MinBlepTable& table, std::uint64_t seed = 1);
 
     /// The arpeggiator's settings, and its switch at prepare() and reset()
@@ -239,14 +243,16 @@ public:
     {
         return clock;
     }
-    /// Step Velocity, a ramp at absolute samples (read from task 3).
-    [[nodiscard]] const modulation::ControllerRamp& stepVelocity() const noexcept
+    /// A channel's Step Velocity, a ramp at absolute samples (read from task
+    /// 3 by the channel's voices).
+    [[nodiscard]] const modulation::ControllerRamp& stepVelocity(int channel = 0) const noexcept
     {
-        return stepVelocityRamp;
+        return stepVelocityRamps[channelIndex(channel)];
     }
-    [[nodiscard]] const sequencing::ArpRouter& router() const noexcept
+    /// A channel's router, its arpeggiator.
+    [[nodiscard]] const sequencing::ArpRouter& router(int channel = 0) const noexcept
     {
-        return *arpRouter;
+        return *arpRouters[channelIndex(channel)];
     }
     /// Router events, Step Velocity values and router inputs that didn't fit
     /// since reset(); 0 in every test.
@@ -264,7 +270,14 @@ private:
         std::array<VoiceEvent, sequencing::ArpRouter::pieceEvents> out{};
         std::array<sequencing::StepVelocityEvent, sequencing::ArpRouter::pieceEvents> values{};
         std::array<sequencing::RouterEvent, carriedRoom> carried{};
+        std::array<sequencing::RouterEvent, routerInputRoom> channelInputs{}; ///< one router's
+        std::array<VoiceEvent, sequencing::ArpRouter::pieceEvents> merged{};  ///< the routers' merged
     };
+
+    [[nodiscard]] static std::size_t channelIndex(int channel) noexcept
+    {
+        return static_cast<std::size_t>(std::clamp(channel, 0, static_cast<int>(channelCount) - 1));
+    }
 
     void set(Param p, float value, std::uint8_t index) noexcept;
     void applyArp(Param p, float value, std::uint8_t index) noexcept;
@@ -279,6 +292,7 @@ private:
     void pushNextNote(std::size_t offset) noexcept;
     void pushNotesAt(const AudioBlock& out, std::size_t at) noexcept;
     void runPiece() noexcept;
+    void mergeRouted(const std::array<std::size_t, channelCount + 1>& runs) noexcept;
     [[nodiscard]] std::size_t gatherInputs(std::size_t from, std::size_t to, std::size_t& inputCount,
                                            std::size_t& tempoCount) noexcept;
     void carryEmptyBlock() noexcept;
@@ -315,12 +329,12 @@ private:
     std::uint64_t clock = 0;
 
     // Task 2.
-    std::unique_ptr<sequencing::ArpRouter> arpRouter;
+    std::array<std::unique_ptr<sequencing::ArpRouter>, channelCount> arpRouters;
     std::unique_ptr<RouterScratch> scratch;
     sequencing::PatternSettings pattern;
     sequencing::ArpSteps steps;
     sequencing::ArpClockSettings clockSettings;
-    modulation::ControllerRamp stepVelocityRamp{modulation::stepVelocityRampMilliseconds};
+    std::array<modulation::ControllerRamp, channelCount> stepVelocityRamps{};
     std::size_t carriedCount = 0;
     double pendingTempo = 120.0;
     bool hasPendingTempo = false;
@@ -337,7 +351,7 @@ private:
     std::size_t arpCursor = 0;
     std::size_t pieceFrom = 0;
     std::size_t pieceTo = 0;
-    std::size_t routedCount = 0;
+    std::span<const VoiceEvent> routed; ///< the current piece's, from every router
     std::size_t routedNext = 0;
 };
 

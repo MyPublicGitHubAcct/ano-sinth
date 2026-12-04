@@ -79,8 +79,12 @@
 /// docs/dsp/engine-midi.md): a note is its channel and key. A note-off
 /// releases only the voices of its channel's note on that key; Mono Legato's
 /// stack holds each channel's note; Normal portamento glides while another
-/// note is held, on any channel. The pedal, the bend, Polyphony and Mono
-/// Legato act on every note. Everything played on one channel is as before.
+/// note is held, on any channel. The pedal and the bend are per channel
+/// (revised 2026-12-03): each channel has its own, a voice reads its note's
+/// channel's bend, and a channel's pedal sustains and releases only that
+/// channel's notes (in Mono Legato, the sounding note's channel's).
+/// Polyphony and Mono Legato act on every note. Everything played on one
+/// channel is as before.
 ///
 /// The arpeggiator's voices are M1.6's.
 /// Doc: docs/dsp/voice-allocation.md, docs/dsp/legato-portamento.md
@@ -193,12 +197,15 @@ public:
         {
             v.prepare(spec);
         }
-        bend.prepare(static_cast<double>(spec.sampleRate));
+        for (auto& b : bends)
+        {
+            b.prepare(static_cast<double>(spec.sampleRate));
+        }
         clear();
     }
 
-    /// Every voice reset() (as freshly prepared) and free, no key held, the
-    /// pedal up, the bend at 0; the settings (Polyphony, Mono Legato,
+    /// Every voice reset() (as freshly prepared) and free, no key held, every
+    /// channel's pedal up and bend at 0; the settings (Polyphony, Mono Legato,
     /// portamento, Bend Range) kept.
     void reset() noexcept
     {
@@ -256,21 +263,26 @@ public:
     {
         mode = newMode;
     }
-    /// The Bend Range in semitones (0-24), from the next bend value.
+    /// The Bend Range in semitones (0-24), every channel's, from its next
+    /// bend value.
     void setBendRange(float semitones) noexcept
     {
-        bend.setRange(semitones);
+        for (auto& b : bends)
+        {
+            b.setRange(semitones);
+        }
     }
 
     /// Mono Legato's sounding key (-1 when none has played since the last
-    /// prepare(), reset() or switch), the pedal, and a voice held by it.
+    /// prepare(), reset() or switch), a channel's pedal, and a voice held by
+    /// its channel's.
     [[nodiscard]] int monoKey() const noexcept
     {
         return monoNote;
     }
-    [[nodiscard]] bool isPedalDown() const noexcept
+    [[nodiscard]] bool isPedalDown(int channel = 0) const noexcept
     {
-        return pedalDown;
+        return pedalDown[channelIndex(channel)];
     }
     [[nodiscard]] bool isSustained(std::size_t index) const noexcept
     {
@@ -279,12 +291,12 @@ public:
 
     /// Adds the busy voices into `out`, handling `events` (sorted by offset;
     /// an offset past the block counts as its end) at their samples, with
-    /// the knobs positioned at the block's first sample. The knobs' bend and
-    /// time are the allocator's own.
+    /// the knobs positioned at the block's first sample. The knobs' bend (each
+    /// voice its note's channel's) and time are the allocator's own.
     void process(const AudioBlock& out, std::span<const VoiceEvent> events, const Knobs& blockKnobs) noexcept
     {
         Knobs knobs = blockKnobs;
-        knobs.bend = &bend;
+        knobs.bend = bends.data(); // replaced per voice by its channel's
         knobs.time = clock;
         const auto n = out.numSamples();
         std::size_t from = 0;
@@ -400,8 +412,11 @@ private:
         lastKey = -1;
         lastVelocity = 1.0f;
         newest = MaxVoices;
-        pedalDown = false;
-        bend.reset();
+        pedalDown = {};
+        for (auto& b : bends)
+        {
+            b.reset();
+        }
         clock = 0;
     }
 
@@ -422,11 +437,25 @@ private:
         }
     }
 
-    void handle(const VoiceEvent& event, const Knobs& knobs) noexcept
+    [[nodiscard]] static std::size_t channelIndex(int channel) noexcept
+    {
+        return static_cast<std::size_t>(std::clamp(channel, 0, static_cast<int>(channelCount) - 1));
+    }
+
+    /// The knobs with `channel`'s bend.
+    [[nodiscard]] Knobs onChannel(const Knobs& knobs, int channel) const noexcept
+    {
+        Knobs k = knobs;
+        k.bend = &bends[channelIndex(channel)];
+        return k;
+    }
+
+    void handle(const VoiceEvent& event, const Knobs& channelless) noexcept
     {
         freeFinished();
         const int key = std::clamp(event.value, 0, static_cast<int>(keyCount) - 1);
         const int channel = std::clamp(event.channel, 0, static_cast<int>(channelCount) - 1);
+        const auto knobs = onChannel(channelless, channel);
         const auto bit = static_cast<std::uint16_t>(1U << static_cast<unsigned>(channel));
         auto& held = keys[static_cast<std::size_t>(key)];
         switch (event.kind)
@@ -462,10 +491,10 @@ private:
             setPolyphony(static_cast<std::size_t>(std::max(event.value, 0)));
             break;
         case VoiceEventKind::pedal:
-            pedal(event.value >= 64);
+            pedal(channel, event.value >= 64);
             break;
         case VoiceEventKind::pitchBend:
-            bend.setValue(knobs.time, event.value);
+            bends[channelIndex(channel)].setValue(knobs.time, event.value);
             break;
         case VoiceEventKind::monoLegato:
             setMonoLegato(event.value != 0);
@@ -543,7 +572,7 @@ private:
             if (r.busy && r.keyDown && r.note == key && r.channel == channel)
             {
                 r.keyDown = false;
-                if (pedalDown)
+                if (pedalDown[channelIndex(channel)])
                 {
                     r.sustained = true;
                 }
@@ -606,20 +635,22 @@ private:
 
     // --- The pedal ---
 
-    void pedal(bool down) noexcept
+    /// A channel's pedal: up, it releases that channel's notes it sustains.
+    void pedal(int channel, bool down) noexcept
     {
-        if (down == pedalDown)
+        auto& p = pedalDown[channelIndex(channel)];
+        if (down == p)
         {
             return;
         }
-        pedalDown = down;
+        p = down;
         if (down)
         {
             return;
         }
         if (mono)
         {
-            if (records[0].busy && records[0].sustained)
+            if (records[0].busy && records[0].sustained && records[0].channel == channel)
             {
                 records[0].sustained = false;
                 voices[0].noteOff();
@@ -629,7 +660,7 @@ private:
         for (std::size_t i = 0; i < MaxVoices; ++i)
         {
             auto& r = records[i];
-            if (r.busy && r.sustained && !r.keyDown)
+            if (r.busy && r.sustained && !r.keyDown && r.channel == channel)
             {
                 r.sustained = false;
                 voices[i].noteOff();
@@ -725,7 +756,7 @@ private:
             if (records[0].keyDown)
             {
                 records[0].keyDown = false;
-                if (pedalDown)
+                if (pedalDown[channelIndex(records[0].channel)])
                 {
                     records[0].sustained = true;
                 }
@@ -758,7 +789,7 @@ private:
         while (from < to)
         {
             const auto length = std::min(to - from, checkSamples - r.sinceCheck);
-            voices[i].process(out.subBlock(from, length), knobs.advanced(from));
+            voices[i].process(out.subBlock(from, length), onChannel(knobs, r.channel).advanced(from));
             from += length;
             r.sinceCheck = (r.sinceCheck + length) % checkSamples;
             if (r.sinceCheck == 0 && !voices[i].isActive())
@@ -779,16 +810,16 @@ private:
     bool mono = false;
     PortamentoMode mode = PortamentoMode::normal;
     float portamentoSeconds = 0.0f;
-    PitchBend bend;
-    std::uint64_t clock = 0;                    ///< samples since prepare() or reset()
-    std::array<std::uint16_t, keyCount> keys{}; ///< per key, a bit per channel holding it
+    std::array<PitchBend, channelCount> bends{}; ///< a bend per channel
+    std::uint64_t clock = 0;                     ///< samples since prepare() or reset()
+    std::array<std::uint16_t, keyCount> keys{};  ///< per key, a bit per channel holding it
     std::array<int, keyCount * channelCount> stack{};
     std::size_t stackSize = 0;
     int monoNote = -1;
     int lastKey = -1;
     float lastVelocity = 1.0f;
     std::size_t newest = MaxVoices;
-    bool pedalDown = false;
+    std::array<bool, channelCount> pedalDown{}; ///< a pedal per channel
 };
 
 } // namespace anoesis::dsp

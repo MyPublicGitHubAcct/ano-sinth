@@ -44,6 +44,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -359,6 +360,15 @@ VoiceEvent onIn(std::size_t offset, int key, int channel)
 VoiceEvent offIn(std::size_t offset, int key, int channel)
 {
     return {.offset = offset, .kind = VoiceEventKind::noteOff, .value = key, .channel = channel};
+}
+/// The pedal or the bend on a MIDI channel.
+VoiceEvent pedalIn(std::size_t offset, int value, int channel)
+{
+    return {.offset = offset, .kind = VoiceEventKind::pedal, .value = value, .channel = channel};
+}
+VoiceEvent bendIn(std::size_t offset, int value, int channel)
+{
+    return {.offset = offset, .kind = VoiceEventKind::pitchBend, .value = value, .channel = channel};
 }
 
 using StubAllocator = dsp::VoiceAllocator<StubVoice>;
@@ -1234,17 +1244,140 @@ TEST_CASE("VoiceAllocator: channel 0 is the default; a channel outside 0-15 is c
     CHECK_FALSE(a->isKeyDown(2));
 }
 
-TEST_CASE("VoiceAllocator: the pedal sustains every channel's notes; pedal-up releases those whose keys are up",
+TEST_CASE("VoiceAllocator: a channel's pedal sustains only its notes; its pedal-up releases only those",
           "[voice-allocator][channels]")
 {
     auto a = stubs();
-    block(*a, {onIn(0, 60, 1), pedal(5, 127), offIn(10, 60, 1), onIn(20, 60, 2)});
+    block(*a, {onIn(0, 60, 1), onIn(0, 62, 2), pedalIn(5, 127, 1), offIn(10, 60, 1), offIn(10, 62, 2)});
+    CHECK(a->isSustained(0)); // channel 1's pedal holds channel 1's note
+    CHECK_FALSE(a->isSustained(1));
+    CHECK(a->voice(1).noteOffs == 1); // channel 2's note is released
+    CHECK(a->isPedalDown(1));
+    CHECK_FALSE(a->isPedalDown(0));
+    CHECK_FALSE(a->isPedalDown(2));
+    block(*a, {pedalIn(0, 0, 2), pedalIn(0, 0, 0)}); // other channels' pedals up: nothing
     CHECK(a->isSustained(0));
-    CHECK(a->isKeyDown(1));
-    block(*a, {pedal(0, 0)});
+    CHECK(a->voice(0).noteOffs == 0);
+    block(*a, {pedalIn(0, 0, 1)});
     CHECK(a->voice(0).noteOffs == 1);
-    CHECK(a->isKeyDown(1));
-    CHECK(a->voice(1).noteOffs == 0);
+    CHECK_FALSE(a->isPedalDown(1));
+}
+
+TEST_CASE("VoiceAllocator: Mono Legato's note is sustained by its own channel's pedal",
+          "[voice-allocator][legato][channels]")
+{
+    auto a = stubs();
+    a->setMonoLegato(true);
+    const auto& v = a->voice(0);
+    block(*a, {pedalIn(0, 127, 1), onIn(0, 60, 0), offIn(10, 60, 0)}); // channel 0's note, channel 1's pedal
+    CHECK(v.lastCall == StubCall::noteOff);
+    CHECK_FALSE(a->isSustained(0));
+    block(*a, {onIn(0, 62, 1), offIn(10, 62, 1)}); // channel 1's note: held by its pedal
+    CHECK(a->isSustained(0));
+    block(*a, {pedalIn(0, 0, 0)});
+    CHECK(a->isSustained(0));
+    block(*a, {pedalIn(0, 0, 1)});
+    CHECK(v.lastCall == StubCall::noteOff);
+    CHECK_FALSE(a->isSustained(0));
+}
+
+TEST_CASE("VoiceAllocator: two channels' pedals down: each pedal-up releases only its own notes",
+          "[voice-allocator][channels]")
+{
+    auto a = stubs();
+    block(*a,
+          {pedalIn(0, 127, 1), pedalIn(0, 127, 2), onIn(0, 60, 1), onIn(0, 62, 2), offIn(10, 60, 1), offIn(10, 62, 2)});
+    REQUIRE(a->channelOf(0) == 1);
+    REQUIRE(a->channelOf(1) == 2);
+    CHECK(a->isSustained(0));
+    CHECK(a->isSustained(1));
+    block(*a, {pedalIn(0, 0, 2)});
+    CHECK(a->isSustained(0)); // channel 1's pedal still holds its note
+    CHECK(a->voice(0).noteOffs == 0);
+    CHECK(a->voice(1).noteOffs == 1);
+    block(*a, {pedalIn(0, 0, 1)});
+    CHECK(a->voice(0).noteOffs == 1);
+}
+
+TEST_CASE("VoiceAllocator: in Mono Legato, another channel's pedal-up leaves the note its own pedal holds",
+          "[voice-allocator][legato][channels]")
+{
+    auto a = stubs();
+    a->setMonoLegato(true);
+    const auto& v = a->voice(0);
+    block(*a, {pedalIn(0, 127, 0), pedalIn(0, 127, 1), onIn(0, 62, 1), offIn(10, 62, 1)});
+    CHECK(a->isSustained(0));
+    block(*a, {pedalIn(0, 0, 0)});
+    CHECK(a->isSustained(0));
+    CHECK(v.noteOffs == 0);
+    block(*a, {pedalIn(0, 0, 1)});
+    CHECK(v.noteOffs == 1);
+}
+
+TEST_CASE("VoiceAllocator: every channel's bend is prepared at the rate: channel 9 renders as channel 0 at 96 kHz",
+          "[voice-allocator][legato][channels]")
+{
+    // The bend's 5 ms ramp is 480 samples at 96 kHz (240 unprepared).
+    const auto render = [](int channel, bool bent)
+    {
+        auto a = std::make_unique<dsp::VoiceAllocator<Voice>>(0, d6::minBlepTable64());
+        a->forEachVoice([](Voice& v) { sinePatch(v); });
+        a->prepare({.sampleRate = 96000.0f, .maxBlockSize = 2000, .numChannels = 2});
+        const Ramps ramps{5.0f, 0.0f, 5.0f, 0.0f};
+        auto out = std::make_unique<Buffer>(2, 2000);
+        std::vector<VoiceEvent> events{onIn(0, 60, channel)};
+        if (bent)
+        {
+            events.push_back(bendIn(100, 16383, channel));
+        }
+        a->process(out->block(), events, ramps.knobs(nullptr, 0));
+        return out;
+    };
+    const auto same = [](const Buffer& x, const Buffer& y)
+    {
+        const auto bits = [](float p, float q)
+        {
+            return std::bit_cast<std::uint32_t>(p) == std::bit_cast<std::uint32_t>(q);
+        };
+        return std::ranges::equal(x.channel(0), y.channel(0), bits) &&
+               std::ranges::equal(x.channel(1), y.channel(1), bits);
+    };
+    const auto onZero = render(0, true);
+    CHECK(same(*render(9, true), *onZero));
+    CHECK_FALSE(same(*render(9, false), *onZero)); // the bend is heard
+}
+
+TEST_CASE("VoiceAllocator: a channel's bend bends only its notes; the range is every channel's",
+          "[voice-allocator][legato][channels]")
+{
+    auto a = std::make_unique<dsp::VoiceAllocator<Voice>>(0, d6::minBlepTable64());
+    a->forEachVoice([](Voice& v) { sinePatch(v); });
+    a->prepare({.sampleRate = rate, .maxBlockSize = 2000, .numChannels = 2});
+    const Ramps ramps{5.0f, 0.0f, 5.0f, 0.0f};
+    Buffer out{2, 2000};
+    a->process(out.block(), std::vector{onIn(0, 48, 0), onIn(0, 55, 1), bendIn(100, 16383, 1)},
+               ramps.knobs(nullptr, 0));
+    REQUIRE(a->channelOf(0) == 0);
+    REQUIRE(a->channelOf(1) == 1);
+    const double full = 2.0 * 8191.0 / 8192.0;
+    CHECK_THAT(centsBetween(hzOf(a->voice(0)), 48.0), WithinAbs(0.0, 1e-2));
+    CHECK_THAT(centsBetween(hzOf(a->voice(1)), 55.0 + full), WithinAbs(0.0, 1e-2));
+    // A note played on a bent channel starts bent; channel 0's bend moves only channel 0.
+    a->process(out.block(), std::vector{onIn(0, 60, 1), bendIn(0, 0, 0)}, ramps.knobs(nullptr, 0));
+    CHECK_THAT(centsBetween(hzOf(a->voice(2)), 60.0 + full), WithinAbs(0.0, 1e-2));
+    CHECK_THAT(centsBetween(hzOf(a->voice(0)), 46.0), WithinAbs(0.0, 1e-2));
+    CHECK_THAT(centsBetween(hzOf(a->voice(1)), 55.0 + full), WithinAbs(0.0, 1e-2));
+    // The range applies to every channel from its next value.
+    a->setBendRange(12.0f);
+    a->process(out.block(), std::vector{bendIn(0, 0, 1)}, ramps.knobs(nullptr, 0));
+    CHECK_THAT(centsBetween(hzOf(a->voice(1)), 43.0), WithinAbs(0.0, 1e-2));
+    CHECK_THAT(centsBetween(hzOf(a->voice(0)), 46.0), WithinAbs(0.0, 1e-2));
+    // reset(): every channel's bend at 0 and pedal up.
+    a->process(out.block(), std::vector{pedalIn(0, 127, 3)}, ramps.knobs(nullptr, 0));
+    (*a).reset();
+    CHECK_FALSE(a->isPedalDown(3));
+    a->process(out.block(), std::vector{onIn(0, 50, 1)}, ramps.knobs(nullptr, 0));
+    CHECK_THAT(centsBetween(hzOf(a->voice(0)), 50.0), WithinAbs(0.0, 1e-2));
 }
 
 TEST_CASE("VoiceAllocator: Normal portamento glides while another note is held, on any channel",

@@ -6,6 +6,32 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-04: M1.8 task 2, MIDI in, everything per channel
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-midi]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([engine-midi.md](../dsp/engine-midi.md#cpu-per-channel)): the same setup after the owner's revision: 16 routers in the library and in the prototype's per-channel mode, every key on channel 0.
+
+| Benchmark | µs / block | stage 2 (one router) |
+|---|---:|---:|
+| keys through: the Synth alone (floor) | 1,090.7 | 1,089.4 |
+| keys through: the prototype, stream | 1,093.1 | 1,083.3 |
+| keys through: the prototype, splitVoices | 1,097.2 | 1,086.6 |
+| **keys through: the library** | **1,091.3** | **1,088.3** |
+| busy arpeggiator: the Synth replaying its notes (floor) | 447.3 | 443.8 |
+| busy arpeggiator: the prototype, stream, Step Velocity unsplit (decided) | 459.2 | 456.7 |
+| busy arpeggiator: the prototype, stream, Step Velocity split | 478.7 | 457.5 |
+| busy arpeggiator: the prototype, splitVoices | 484.9 | 462.1 |
+| busy arpeggiator: the prototype, wholeBlock | 476.1 | 459.5 |
+| **busy arpeggiator: the library** | **449.4** | **446.3** |
+
+### Observations
+
+- The 15 idle routers cost the library nothing measurable: within 0.1% of the floor with the keys through, 0.5% over it with a busy arpeggiator (stage 2: 0.6%). Both floors moved by under 1%.
+- The prototype's split rows rose 3.6–4.9% (it runs and merges 16 routers into vectors); its decided row 0.5%. Test code; not looked into.
+- Memory, not CPU, is the cost: 16 routers are 588.6 KiB and the scratch 240 KiB, about 829 KiB in all (stage 2: 181). That matters for STM32 (Phase 3).
+
+---
+
 ## 2026-12-03: M1.8 task 2, MIDI in, as built
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-midi]"`, 100 samples per benchmark, three runs; the table gives each row's median.

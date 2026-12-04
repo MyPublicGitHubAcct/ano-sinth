@@ -10,6 +10,7 @@
 #include "midi_support.hpp"
 
 #include <anoesis/dsp/engine/synth.hpp>
+#include <anoesis/dsp/sequencing/arp_router.hpp>
 #include <anoesis/dsp/voice/voice_allocator.hpp>
 
 #include <anoesis/test/buffer.hpp>
@@ -333,12 +334,11 @@ TEST_CASE("Synth MIDI: with the arpeggiator off, the keys reach the voices as no
     }
 }
 
-TEST_CASE("Synth MIDI: a note is its channel and key; the pedal and the bend act on every channel",
-          "[engine][synth][midi]")
+TEST_CASE("Synth MIDI: a note is its channel and key; its channel's pedal and bend act on it", "[engine][synth][midi]")
 {
     const std::vector<In> script{
-        key(0, 60, 100, 0),    key(0, 60, 90, 1), release(9600, 60, 1), cc(12000, 64, 127, 5),
-        release(14000, 60, 0), bend(15000, 4000), cc(19200, 64, 0, 9),
+        key(0, 60, 100, 0),    key(0, 60, 90, 1), release(9600, 60, 1), cc(12000, 64, 127, 0),
+        release(14000, 60, 0), bend(15000, 4000), cc(19200, 64, 0, 0),
     };
     const auto note = [](std::size_t at, dsp::VoiceEventKind kind, int value, int velocity, int channel)
     {
@@ -496,6 +496,19 @@ TEST_CASE("Synth MIDI: configureArp() and setImmediately() set the arpeggiator a
     const auto switched =
         renderLibrary(s, arpOff(), script, [](lib::Synth& e) { e.setImmediately(lib::Param::arpSwitch, 1.0f); });
     CHECK(engine::sameBits(on.out, switched.out));
+    // Every channel's arpeggiator takes it: the same keys on channel 3.
+    std::vector<In> onChannel3;
+    onChannel3.reserve(script.size());
+    for (auto e : script)
+    {
+        e.midi.channel = 3;
+        onChannel3.push_back(e);
+    }
+    const auto on3 = renderLibrary(s, arpOn(), onChannel3);
+    const auto switched3 =
+        renderLibrary(s, arpOff(), onChannel3, [](lib::Synth& e) { e.setImmediately(lib::Param::arpSwitch, 1.0f); });
+    CHECK(engine::sameBits(on3.out, switched3.out));
+    CHECK_FALSE(engine::sameBits(on3.out, renderLibrary(s, arpOff(), onChannel3).out));
     // A setting, as an event at 0 does.
     std::vector<In> modeAtZero = script;
     modeAtZero.insert(modeAtZero.begin(), control(0, Ctl::arpMode, 4.0f));
@@ -629,4 +642,276 @@ TEST_CASE("Synth MIDI: MIDI, the tempo and task 2's parameters past a block's en
     CHECK(engine::sameBits(past, render(4799)));
     CHECK_FALSE(engine::sameBits(past, render(4798)));
     CHECK(energyOver(past, 4799, 8000) > 1.0);
+}
+
+// --- Everything per channel (revised 2026-12-03; docs/dsp/engine-midi.md) ------------------
+
+namespace
+{
+
+lib::EngineEvent noteOn(std::size_t at, int key, int velocity, int channel)
+{
+    auto e = noteEvent(at, dsp::VoiceEventKind::noteOn, key, velocity);
+    e.note.channel = channel;
+    return e;
+}
+
+lib::EngineEvent voiceEvent(std::size_t at, dsp::VoiceEventKind kind, int value, int channel)
+{
+    auto e = noteEvent(at, kind, value);
+    e.note.channel = channel;
+    return e;
+}
+
+/// Each channel's keys through its own library router (the engine's seeds:
+/// one past the last voice, plus the channel), in pieces of 64, their events
+/// on that channel; merged by sample, channel by channel at one sample.
+std::vector<lib::EngineEvent> routedAlone(const Arp& arp, const std::vector<std::vector<seq::RouterEvent>>& perChannel,
+                                          std::size_t length)
+{
+    constexpr std::size_t piece = 64;
+    std::vector<std::unique_ptr<seq::ArpRouter>> routers;
+    for (std::size_t c = 0; c < perChannel.size(); ++c)
+    {
+        auto r = std::make_unique<seq::ArpRouter>(dsp::voiceSeed(1, lib::Synth::Allocator::maxVoices + c));
+        r->setPattern(arp.pattern);
+        r->setSteps(arp.steps);
+        r->setClock(arp.clock);
+        r->setSwitchAtReset(arp.steps.enabled);
+        r->prepare(48000.0);
+        routers.push_back(std::move(r));
+    }
+    std::vector<lib::EngineEvent> all;
+    std::vector<dsp::VoiceEvent> out(seq::ArpRouter::pieceEvents);
+    for (std::size_t from = 0; from < length; from += piece)
+    {
+        const auto n = std::min(piece, length - from);
+        std::vector<lib::EngineEvent> here;
+        for (std::size_t c = 0; c < perChannel.size(); ++c)
+        {
+            std::vector<seq::RouterEvent> in;
+            for (const auto& e : perChannel[c])
+            {
+                if (e.offset >= from && e.offset < from + n)
+                {
+                    auto local = e;
+                    local.offset -= from;
+                    in.push_back(local);
+                }
+            }
+            const seq::ArpInput host;
+            const std::span<seq::StepVelocityEvent> noValues;
+            const auto w = routers[c]->process(n, in, host, out, noValues);
+            REQUIRE(w.dropped == 0);
+            for (std::size_t j = 0; j < w.count; ++j)
+            {
+                auto v = out[j];
+                v.channel = static_cast<int>(c);
+                here.push_back({.offset = from + v.offset, .kind = lib::EventKind::note, .note = v});
+            }
+        }
+        std::ranges::stable_sort(here, {}, &lib::EngineEvent::offset);
+        all.insert(all.end(), here.begin(), here.end());
+    }
+    return all;
+}
+
+} // namespace
+
+TEST_CASE("Synth MIDI: a channel's pedal, bend, CC 120, 121 and 123 act only on its own notes",
+          "[engine][synth][midi][channels]")
+{
+    const std::vector<In> script{
+        key(0, 48, 100, 0),   key(0, 60, 90, 1),     cc(100, 64, 127, 1),   bend(200, 12000, 1),   release(1000, 48, 0),
+        release(1000, 60, 1), key(2000, 50, 100, 0), cc(2500, 123, 0, 0),   key(3000, 62, 100, 1), cc(4000, 121, 0, 1),
+        cc(5000, 120, 0, 1),  bend(5500, 3000, 0),   key(6000, 52, 100, 0), release(9000, 52, 0),
+    };
+    using K = dsp::VoiceEventKind;
+    const std::vector<lib::EngineEvent> notes{
+        noteOn(0, 48, 100, 0),
+        noteOn(0, 60, 90, 1),
+        voiceEvent(100, K::pedal, 127, 1),
+        voiceEvent(200, K::pitchBend, 12000, 1),
+        voiceEvent(1000, K::noteOff, 48, 0),
+        voiceEvent(1000, K::noteOff, 60, 1), // sustained by channel 1's pedal
+        noteOn(2000, 50, 100, 0),
+        voiceEvent(2500, K::noteOff, 50, 0), // CC 123 on channel 0: its note only
+        noteOn(3000, 62, 100, 1),
+        voiceEvent(4000, K::pitchBend, 8192, 1), // CC 121 on channel 1: its bend, then its pedal
+        voiceEvent(4000, K::pedal, 0, 1),
+        voiceEvent(5000, K::noteOff, 62, 1), // CC 120 on channel 1
+        voiceEvent(5500, K::pitchBend, 3000, 0),
+        noteOn(6000, 52, 100, 0),
+        voiceEvent(9000, K::noteOff, 52, 0),
+    };
+    auto s = setupFor(12000, engine::pad);
+    const auto reference = renderSynthNotes(s, notes);
+    CHECK(energyOver(reference, 1100, 2400) > 1.0); // channel 1's sustained note
+    for (const auto block : hostBlocks)
+    {
+        s.hostBlock = block;
+        const auto r = renderLibrary(s, arpOff(), script);
+        CHECK(engine::sameBits(r.out, reference));
+        CHECK(engine::sameBits(r.out, renderPrototype(defaults, s, arpOff(), script).out));
+    }
+}
+
+TEST_CASE("Synth MIDI: each channel's keys are arpeggiated on their own, latched by their own pedal",
+          "[engine][synth][midi][channels]")
+{
+    const auto arp = []
+    {
+        Arp a;
+        a.steps.enabled = true;
+        a.pattern.mode = seq::ArpMode::upDown;
+        return a;
+    }();
+    const std::vector<In> script{
+        key(0, 48, 100, 0),    key(0, 55, 100, 0),    key(3000, 60, 80, 1),  key(3000, 64, 80, 1),
+        cc(10000, 64, 127, 1), release(15000, 60, 1), release(15000, 64, 1), release(20000, 48, 0),
+        release(20000, 55, 0), cc(26000, 64, 0, 1),
+    };
+    const auto keyIn = [](std::size_t at, int k, bool on, int velocity)
+    {
+        return seq::RouterEvent{.offset = at, .kind = seq::RouterInput::key, .on = on, .key = k, .velocity = velocity};
+    };
+    const auto pedalIn = [](std::size_t at, bool down)
+    {
+        return seq::RouterEvent{.offset = at, .kind = seq::RouterInput::pedal, .on = down};
+    };
+    const std::vector<seq::RouterEvent> channel0{
+        keyIn(0, 48, true, 100),
+        keyIn(0, 55, true, 100),
+        keyIn(20000, 48, false, 100),
+        keyIn(20000, 55, false, 100),
+    };
+    const std::vector<seq::RouterEvent> channel1{
+        keyIn(3000, 60, true, 80),    keyIn(3000, 64, true, 80),    pedalIn(10000, true),
+        keyIn(15000, 60, false, 100), keyIn(15000, 64, false, 100), pedalIn(26000, false),
+    };
+    const std::vector<std::vector<seq::RouterEvent>> perChannel{channel0, channel1};
+    auto s = setupFor(30000, engine::pad);
+    const auto reference = renderSynthNotes(s, routedAlone(arp, perChannel, s.length));
+    CHECK(energyOver(reference, 21000, 25000) > 1.0); // channel 1's latched keys still play
+    for (const auto block : hostBlocks)
+    {
+        s.hostBlock = block;
+        const auto r = renderLibrary(s, arp, script);
+        CHECK(engine::sameBits(r.out, reference));
+        CHECK(engine::sameBits(r.out, renderPrototype(defaults, s, arp, script).out));
+    }
+}
+
+TEST_CASE("Synth MIDI: each channel's arpeggiator draws its own random sequence, seeded by its channel",
+          "[engine][synth][midi][channels]")
+{
+    const auto arp = []
+    {
+        Arp a;
+        a.steps.enabled = true;
+        a.pattern.mode = seq::ArpMode::random;
+        a.clock.source = seq::ArpTimeSource::milliseconds;
+        a.clock.milliseconds = 20.0;
+        return a;
+    }();
+    // The same four keys on channels 0 and 5, held 24,000 samples: about 50
+    // draws each, from routers seeded one past the last voice plus 0 and 5.
+    std::vector<In> script;
+    std::vector<std::vector<seq::RouterEvent>> perChannel(6);
+    for (const std::uint8_t channel : {std::uint8_t{0}, std::uint8_t{5}})
+    {
+        for (const int k : {48, 52, 55, 59})
+        {
+            script.push_back(key(0, k, 100, channel));
+            perChannel[channel].push_back(
+                {.offset = 0, .kind = seq::RouterInput::key, .on = true, .key = k, .velocity = 100});
+        }
+    }
+    for (const std::uint8_t channel : {std::uint8_t{0}, std::uint8_t{5}})
+    {
+        for (const int k : {48, 52, 55, 59})
+        {
+            script.push_back(release(24000, k, channel));
+            perChannel[channel].push_back(
+                {.offset = 24000, .kind = seq::RouterInput::key, .on = false, .key = k, .velocity = 100});
+        }
+    }
+    auto s = setupFor(30000, engine::pad);
+    const auto reference = renderSynthNotes(s, routedAlone(arp, perChannel, s.length));
+    CHECK(energyOver(reference, 1000, 23000) > 1.0);
+    for (const auto block : hostBlocks)
+    {
+        s.hostBlock = block;
+        const auto r = renderLibrary(s, arp, script);
+        CHECK(engine::sameBits(r.out, reference));
+        CHECK(engine::sameBits(r.out, renderPrototype(defaults, s, arp, script).out));
+    }
+}
+
+TEST_CASE("Synth MIDI: Step Velocity is each channel's own", "[engine][synth][midi][channels]")
+{
+    Arp arp;
+    arp.steps.enabled = true;
+    arp.steps.velocity = seq::VelocityMode::step;
+    for (std::size_t i = 0; i < seq::stepCount; ++i)
+    {
+        arp.steps.steps[i].velocity = 20 + static_cast<int>(i * 7);
+    }
+    auto s = setupFor(24000, engine::initPatch);
+    auto e = std::make_unique<lib::Synth>(engine::table(), 1);
+    setUp(*e, s, arp);
+    e->prepare({.sampleRate = s.sampleRate, .maxBlockSize = s.maxBlock, .numChannels = 2});
+    const auto events = toLibrary(std::vector<In>{key(0, 60, 100, 3), release(20000, 60, 3)});
+    Buffer out{2, s.length};
+    const auto blocks = engine::intoBlocks(std::span<const lib::EngineEvent>{events}, s.length, 512);
+    for (std::size_t b = 0; b < blocks.size(); ++b)
+    {
+        e->process(out.block().subBlock(b * 512, std::min<std::size_t>(512, s.length - (b * 512))), blocks[b]);
+    }
+    const auto still = e->stepVelocity(0).valueAt(0);
+    bool moved = false;
+    bool othersStill = true;
+    for (std::uint64_t t = 0; t < s.length; t += 100)
+    {
+        moved = moved || e->stepVelocity(3).valueAt(t) > e->stepVelocity(3).valueAt(0) + 0.01f ||
+                e->stepVelocity(3).valueAt(t) < e->stepVelocity(3).valueAt(0) - 0.01f;
+        for (const int c : {0, 1, 2, 15})
+        {
+            const auto v = e->stepVelocity(c).valueAt(t);
+            othersStill = othersStill && v <= still && v >= still;
+        }
+    }
+    CHECK(moved);
+    CHECK(othersStill);
+}
+
+TEST_CASE("Synth MIDI: every channel is the same instrument: the busy script on channel 7 renders as on channel 0",
+          "[engine][synth][midi][channels]")
+{
+    auto s = setupFor(24000, engine::pad);
+    // The busy script without the random mode (each channel's arpeggiator
+    // has its own seed); and without the switch, so every key plays dry.
+    for (const bool arpeggiated : {true, false})
+    {
+        std::vector<In> zero;
+        for (const auto& in : busyScript(5, s.length, 6000))
+        {
+            const bool random = in.kind == InKind::control && in.ctl == Ctl::arpMode && static_cast<int>(in.value) == 6;
+            const bool switched = in.kind == InKind::control && in.ctl == Ctl::arpSwitch;
+            if (random || (switched && !arpeggiated))
+            {
+                continue;
+            }
+            zero.push_back(in);
+        }
+        auto seven = zero;
+        for (auto& in : seven)
+        {
+            in.midi.channel = 7;
+        }
+        CAPTURE(arpeggiated);
+        const auto onZero = renderLibrary(s, arpOff(), zero);
+        CHECK(engine::energy(onZero.out) > 1.0);
+        CHECK(engine::sameBits(onZero.out, renderLibrary(s, arpOff(), seven).out));
+    }
 }

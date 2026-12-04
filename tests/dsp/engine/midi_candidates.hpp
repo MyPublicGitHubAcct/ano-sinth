@@ -35,6 +35,9 @@
 // - Channels:
 //   * perChannel (decided): every channel, a note its channel and key in the
 //     router and the allocator (RouterEvent::channel, VoiceEvent::channel);
+//     revised after stage 2, everything per channel: each channel has its
+//     own router (the settings and the switch shared), pedal, bend, CC
+//     120/121/123 and Step Velocity;
 //   * omni: every channel, keys merged by number (all on channel 0);
 //   * single: one channel (`channel`); the rest ignored;
 //   * omniCounted: every channel, a key's off passed on only when no
@@ -78,6 +81,13 @@
 // corrected three flaws (docs/dsp/engine-midi.md, "As built"): two switches
 // at one sample ran in reverse; an empty block's tempo was dropped; setting
 // Time forced Sync on (now arpTime, arpTimeMilliseconds and arpSync).
+// Per channel (the owner's revision): router c is seeded voiceSeed(seed,
+// maxVoices + c), as the library's, except router 0, which takes
+// `routerSeed` so stage 1's single-router results stand; each piece runs the
+// routers in channel order, each with the switches and its channel's inputs
+// in the room the earlier ones left, its events relabelled to its channel,
+// and the runs merged by sample, channel by channel at one sample. The other
+// channel modes use router 0 alone.
 // Nothing allocates after prepare() while the scratch's capacities hold,
 // which the tests check.
 
@@ -269,6 +279,7 @@ struct Level
 {
     std::uint64_t at = 0;
     float value = 0.0f;
+    std::size_t channel = 0; ///< whose ramp
 };
 
 // --- The engine ----------------------------------------------------------------------------
@@ -286,13 +297,18 @@ public:
     MidiEngine(const dsp::MinBlepTable& table, const Settings& s, std::uint64_t seed = 1, std::uint64_t routerSeed = 1)
         : settings(s),
           synth(std::make_unique<lib::Synth>(table, seed)),
-          arpRouter(std::make_unique<seq::ArpRouter>(routerSeed)),
-          stepVelocity(mod::stepVelocityRampMilliseconds)
+          routerCount(s.channels == Channels::perChannel ? channelCount : 1)
     {
-        arpRouter->setPattern(pattern);
-        arpRouter->setSteps(steps);
-        arpRouter->setClock(clock);
-        arpRouter->setSwitchAtReset(false);
+        for (std::size_t c = 0; c < channelCount; ++c)
+        {
+            arpRouters[c] =
+                std::make_unique<seq::ArpRouter>(c == 0 ? routerSeed : dsp::voiceSeed(seed, Allocator::maxVoices + c));
+            arpRouters[c]->setPattern(pattern);
+            arpRouters[c]->setSteps(steps);
+            arpRouters[c]->setClock(clock);
+            arpRouters[c]->setSwitchAtReset(false);
+            stepVelocity[c] = mod::ControllerRamp{mod::stepVelocityRampMilliseconds};
+        }
     }
 
     [[nodiscard]] lib::Synth& engine() noexcept
@@ -303,9 +319,9 @@ public:
     {
         return synth->voices();
     }
-    [[nodiscard]] const seq::ArpRouter& router() const noexcept
+    [[nodiscard]] const seq::ArpRouter& router(std::size_t channel = 0) const noexcept
     {
-        return *arpRouter;
+        return *arpRouters[channel % channelCount];
     }
 
     /// The arpeggiator's settings and the switch at reset (before prepare()).
@@ -314,10 +330,13 @@ public:
         pattern = p;
         steps = s;
         clock = c;
-        arpRouter->setPattern(pattern);
-        arpRouter->setSteps(steps);
-        arpRouter->setClock(clock);
-        arpRouter->setSwitchAtReset(s.enabled);
+        for (auto& r : arpRouters)
+        {
+            r->setPattern(pattern);
+            r->setSteps(steps);
+            r->setClock(clock);
+            r->setSwitchAtReset(s.enabled);
+        }
     }
 
     void setImmediately(lib::Param p, float value, std::uint8_t index = 0) noexcept
@@ -329,8 +348,11 @@ public:
     void prepare(const dsp::ProcessSpec& spec)
     {
         synth->prepare(spec);
-        arpRouter->prepare(static_cast<double>(spec.sampleRate));
-        stepVelocity.prepare(static_cast<double>(spec.sampleRate));
+        for (std::size_t c = 0; c < channelCount; ++c)
+        {
+            arpRouters[c]->prepare(static_cast<double>(spec.sampleRate));
+            stepVelocity[c].prepare(static_cast<double>(spec.sampleRate));
+        }
         const std::size_t room = (8 * std::max<std::size_t>(spec.maxBlockSize, 64)) + 65536;
         routerIns.reserve(room);
         switchIns.reserve(room);
@@ -341,6 +363,7 @@ public:
         arpChanges.reserve(room);
         tempos.reserve(room);
         pieceIns.resize(room);
+        channelIns.resize(room);
         pieceTempo.resize(room);
         pieceOut.resize(std::max<std::size_t>(settings.routerRoom, 1));
         pieceValues.resize(std::max<std::size_t>(settings.routerRoom, 1));
@@ -356,8 +379,11 @@ public:
     void reset() noexcept
     {
         (*synth).reset();
-        (*arpRouter).reset();
-        stepVelocity.reset();
+        for (std::size_t c = 0; c < channelCount; ++c)
+        {
+            (*arpRouters[c]).reset();
+            stepVelocity[c].reset();
+        }
         clear();
     }
 
@@ -388,9 +414,9 @@ public:
     {
         return synth->guardCount();
     }
-    [[nodiscard]] float stepVelocityAt(std::uint64_t time) const noexcept
+    [[nodiscard]] float stepVelocityAt(std::uint64_t time, std::size_t channel = 0) const noexcept
     {
-        return stepVelocity.valueAt(time);
+        return stepVelocity[channel % channelCount].valueAt(time);
     }
 
     void process(const dsp::AudioBlock& out, std::span<const In> in)
@@ -403,6 +429,14 @@ public:
     }
 
 private:
+    /// A Step Velocity value and the channel whose router sent it.
+    struct RoutedValue
+    {
+        std::size_t offset = 0;
+        float value = 0.0f;
+        std::size_t channel = 0;
+    };
+
     struct ArpChange
     {
         std::size_t offset = 0;
@@ -543,27 +577,37 @@ private:
             switch (m.number)
             {
             case 64:
-                pedal(m.value >= 64, at);
+                pedal(m.value >= 64, at, m.channel);
                 break;
             case 120:
-                allSoundOff(at);
+                allSoundOff(at, m.channel);
                 break;
             case 121:
                 if (settings.resetControllers == ResetControllers::rp15)
                 {
-                    direct({.offset = at, .kind = dsp::VoiceEventKind::pitchBend, .value = 8192});
-                    pedal(false, at);
+                    direct({
+                        .offset = at,
+                        .kind = dsp::VoiceEventKind::pitchBend,
+                        .value = 8192,
+                        .channel = routerChannel(m.channel),
+                    });
+                    pedal(false, at, m.channel);
                 }
                 break;
             case 123:
-                allNotesOff(at, settings.allNotesOff);
+                allNotesOff(at, settings.allNotesOff, m.channel);
                 break;
             default:
                 break; // the wheel and pressure: task 3; a knob's CC: M1.9's map
             }
             break;
         case MidiKind::pitchBend:
-            direct({.offset = at, .kind = dsp::VoiceEventKind::pitchBend, .value = std::clamp(m.value, 0, 16383)});
+            direct({
+                .offset = at,
+                .kind = dsp::VoiceEventKind::pitchBend,
+                .value = std::clamp(m.value, 0, 16383),
+                .channel = routerChannel(m.channel),
+            });
             break;
         case MidiKind::channelPressure:
         case MidiKind::polyPressure:
@@ -625,42 +669,41 @@ private:
             {.offset = at, .kind = seq::RouterInput::key, .on = false, .key = key, .channel = routerChannel(channel)});
     }
 
-    void pedal(bool isDown, std::size_t at)
+    void pedal(bool isDown, std::size_t at, std::uint8_t channel)
     {
-        otherIns.push_back({.offset = at, .kind = seq::RouterInput::pedal, .on = isDown});
+        otherIns.push_back(
+            {.offset = at, .kind = seq::RouterInput::pedal, .on = isDown, .channel = routerChannel(channel)});
     }
 
-    void allNotesOff(std::size_t at, AllNotesOff mode)
+    void allNotesOff(std::size_t at, AllNotesOff mode, std::uint8_t channel)
     {
         if (mode == AllNotesOff::ignored)
         {
             return;
         }
+        const auto c = static_cast<std::size_t>(channel % channelCount);
         if (mode == AllNotesOff::released)
         {
-            otherIns.push_back({.offset = at, .kind = seq::RouterInput::allNotesOff});
-            down = {};
-            held = {};
+            otherIns.push_back(
+                {.offset = at, .kind = seq::RouterInput::allNotesOff, .channel = routerChannel(channel)});
+            forget(c);
             return;
         }
         // pedalHonoured: each held key's release, emulated.
         if (settings.channels == Channels::perChannel)
         {
-            // Each channel's held keys, in channel order.
-            for (std::size_t c = 0; c < channelCount; ++c)
+            // The channel's held keys.
+            for (std::size_t k = 0; k < keyCount; ++k)
             {
-                for (std::size_t k = 0; k < keyCount; ++k)
+                if (held[c][k])
                 {
-                    if (held[c][k])
-                    {
-                        otherIns.push_back({
-                            .offset = at,
-                            .kind = seq::RouterInput::key,
-                            .on = false,
-                            .key = static_cast<int>(k),
-                            .channel = static_cast<int>(c),
-                        });
-                    }
+                    otherIns.push_back({
+                        .offset = at,
+                        .kind = seq::RouterInput::key,
+                        .on = false,
+                        .key = static_cast<int>(k),
+                        .channel = static_cast<int>(c),
+                    });
                 }
             }
         }
@@ -675,17 +718,29 @@ private:
                 }
             }
         }
+        forget(c);
+    }
+
+    /// The keys All Notes Off released: the channel's, per channel; every
+    /// key otherwise (one router).
+    void forget(std::size_t channel) noexcept
+    {
+        if (settings.channels == Channels::perChannel)
+        {
+            held[channel] = {};
+            return;
+        }
         down = {};
         held = {};
     }
 
-    void allSoundOff(std::size_t at)
+    void allSoundOff(std::size_t at, std::uint8_t channel)
     {
         if (settings.allSoundOff == AllSoundOff::ignored)
         {
             return;
         }
-        allNotesOff(at, AllNotesOff::released);
+        allNotesOff(at, AllNotesOff::released, channel);
         if (settings.allSoundOff == AllSoundOff::cut)
         {
             cuts.push_back(at);
@@ -744,9 +799,12 @@ private:
         default:
             break;
         }
-        arpRouter->setPattern(pattern);
-        arpRouter->setSteps(steps);
-        arpRouter->setClock(clock);
+        for (auto& r : arpRouters)
+        {
+            r->setPattern(pattern);
+            r->setSteps(steps);
+            r->setClock(clock);
+        }
     }
 
     void runRouter(std::size_t n)
@@ -803,27 +861,69 @@ private:
                 pieceTempo[pt].offset = std::max(pieceTempo[pt].offset, from) - from;
             }
             const seq::ArpInput host{.tempo = std::span<const seq::ArpTempo>{pieceTempo}.first(pt)};
-            const auto w = arpRouter->process(to - from, std::span<const seq::RouterEvent>{pieceIns}.first(pi), host,
-                                              pieceOut, pieceValues);
-            droppedCount += w.dropped + w.valuesDropped;
-            for (std::size_t j = 0; j < w.count; ++j)
-            {
-                auto e = pieceOut[j];
-                e.offset += from;
-                keep(routed, e);
-            }
-            for (std::size_t j = 0; j < w.values; ++j)
-            {
-                auto v = pieceValues[j];
-                v.offset += from;
-                keep(values, v);
-            }
+            runRouters(from, to, pi, host);
             splits.push_back(to);
             from = to;
         }
         for (; ai < arpChanges.size(); ++ai)
         {
             applyArp(arpChanges[ai]);
+        }
+    }
+
+    /// Each router in channel order: the switches and its channel's inputs,
+    /// its events relabelled to its channel in the piece's room that is
+    /// left; then the runs merged by sample, channel by channel at one.
+    void runRouters(std::size_t from, std::size_t to, std::size_t inputCount, const seq::ArpInput& host)
+    {
+        std::array<std::size_t, channelCount + 1> runs{};
+        std::size_t used = 0;
+        for (std::size_t c = 0; c < routerCount; ++c)
+        {
+            runs[c] = used;
+            std::size_t count = 0;
+            for (std::size_t i = 0; i < inputCount; ++i)
+            {
+                if (pieceIns[i].kind == seq::RouterInput::arpSwitch || std::cmp_equal(pieceIns[i].channel, c))
+                {
+                    channelIns[count] = pieceIns[i];
+                    ++count;
+                }
+            }
+            const auto w = arpRouters[c]->process(to - from, std::span<const seq::RouterEvent>{channelIns}.first(count),
+                                                  host, std::span{pieceOut}.subspan(used), pieceValues);
+            droppedCount += w.dropped + w.valuesDropped;
+            for (std::size_t j = used; j < used + w.count; ++j)
+            {
+                pieceOut[j].channel = static_cast<int>(c);
+            }
+            used += w.count;
+            for (std::size_t j = 0; j < w.values; ++j)
+            {
+                keep(values, {.offset = pieceValues[j].offset + from, .value = pieceValues[j].value, .channel = c});
+            }
+        }
+        for (std::size_t c = routerCount; c <= channelCount; ++c)
+        {
+            runs[c] = used;
+        }
+        std::array<std::size_t, channelCount> next{};
+        std::copy_n(runs.begin(), channelCount, next.begin());
+        for (std::size_t k = 0; k < used; ++k)
+        {
+            std::size_t best = channelCount;
+            for (std::size_t c = 0; c < routerCount; ++c)
+            {
+                if (next[c] < runs[c + 1] &&
+                    (best == channelCount || pieceOut[next[c]].offset < pieceOut[next[best]].offset))
+                {
+                    best = c;
+                }
+            }
+            auto e = pieceOut[next[best]];
+            ++next[best];
+            e.offset += from;
+            keep(routed, e);
         }
     }
 
@@ -940,7 +1040,7 @@ private:
             {
                 for (; v < values.size() && values[v].offset <= a; ++v)
                 {
-                    setLevel(base, base, values[v].value);
+                    setLevel(base, base, values[v]);
                 }
                 if (v < values.size())
                 {
@@ -952,7 +1052,7 @@ private:
                 for (; v < values.size() && (b >= n || values[v].offset < b); ++v)
                 {
                     const auto at = base + (values[v].offset - std::min(values[v].offset, a));
-                    setLevel(at, at, values[v].value);
+                    setLevel(at, at, values[v]);
                 }
             }
             callEvents.clear();
@@ -975,20 +1075,21 @@ private:
         }
     }
 
-    /// Step Velocity set at `time`; recorded as meant for `meant`.
-    void setLevel(std::uint64_t time, std::uint64_t meant, float value)
+    /// A channel's Step Velocity set at `time`; recorded as meant for `meant`.
+    void setLevel(std::uint64_t time, std::uint64_t meant, const RoutedValue& v)
     {
-        stepVelocity.set(time, value);
+        stepVelocity[v.channel].set(time, v.value);
         if (recording && levelLog.size() < levelLog.capacity())
         {
-            levelLog.push_back({.at = meant, .value = value});
+            levelLog.push_back({.at = meant, .value = v.value, .channel = v.channel});
         }
     }
 
     Settings settings;
     std::unique_ptr<lib::Synth> synth;
-    std::unique_ptr<seq::ArpRouter> arpRouter;
-    mod::ControllerRamp stepVelocity;
+    std::array<std::unique_ptr<seq::ArpRouter>, channelCount> arpRouters;
+    std::array<mod::ControllerRamp, channelCount> stepVelocity{};
+    std::size_t routerCount = 1; ///< 16 per channel; router 0 alone otherwise
     seq::PatternSettings pattern;
     seq::ArpSteps steps;
     seq::ArpClockSettings clock;
@@ -1008,11 +1109,12 @@ private:
     std::vector<ArpChange> arpChanges;
     std::vector<seq::ArpTempo> tempos;
     std::vector<seq::RouterEvent> pieceIns;
+    std::vector<seq::RouterEvent> channelIns;
     std::vector<seq::ArpTempo> pieceTempo;
     std::vector<dsp::VoiceEvent> pieceOut;
     std::vector<seq::StepVelocityEvent> pieceValues;
     std::vector<dsp::VoiceEvent> routed;
-    std::vector<seq::StepVelocityEvent> values;
+    std::vector<RoutedValue> values;
     std::vector<lib::EngineEvent> merged;
     std::vector<lib::EngineEvent> callEvents;
     std::vector<std::size_t> splits;

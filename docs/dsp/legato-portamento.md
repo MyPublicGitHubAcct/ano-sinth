@@ -696,7 +696,7 @@ Chosen by the project owner on 2026-11-21: every recommendation, 1–21 (Decisio
 
 ## Later: MIDI channels (M1.8 task 2)
 
-With per-channel notes ([voice-allocation.md](voice-allocation.md#later-midi-channels-m18-task-2)), Mono Legato's stack holds each note as its channel and key. Last-note priority is unchanged; a key held on two channels stays in the stack until both release it, and when the note returned to has the pitch already sounding, nothing is replayed (only the voice's recorded channel changes). Normal portamento's "another key held" means another note: another key, or the same key on another channel. One channel plays exactly as before.
+With per-channel notes ([voice-allocation.md](voice-allocation.md#later-midi-channels-m18-task-2)), Mono Legato's stack holds each note as its channel and key. Last-note priority is unchanged; a key held on two channels stays in the stack until both release it, and when the note returned to has the pitch already sounding, nothing is replayed (only the voice's recorded channel changes). Normal portamento's "another key held" means another note: another key, or the same key on another channel. The pedal and the bend are per channel ([engine-midi.md](engine-midi.md#revised-everything-per-channel)): the mono voice follows its sounding note's channel's bend and is held by that channel's pedal, so a return to a note on another channel changes the bend it reads. One channel plays exactly as before.
 
 ## References
 

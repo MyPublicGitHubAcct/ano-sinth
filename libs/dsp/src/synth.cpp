@@ -90,11 +90,12 @@ constexpr int resetControllers = 121;
         }
         return {.kind = VoiceEventKind::monoLegato, .value = on(e.value) ? 1 : 0};
     }
+    const auto channel = static_cast<int>(e.midi.channel % Synth::channelCount);
     if (e.midi.kind == MidiKind::pitchBend)
     {
-        return {.kind = VoiceEventKind::pitchBend, .value = std::clamp(e.midi.value, 0, 16383)};
+        return {.kind = VoiceEventKind::pitchBend, .value = std::clamp(e.midi.value, 0, 16383), .channel = channel};
     }
-    return {.kind = VoiceEventKind::pitchBend, .value = 8192}; // CC 121
+    return {.kind = VoiceEventKind::pitchBend, .value = 8192, .channel = channel}; // CC 121
 }
 
 [[nodiscard]] bool isSwitch(const EngineEvent& e) noexcept
@@ -123,6 +124,7 @@ constexpr int resetControllers = 121;
         return false;
     }
     const auto& m = e.midi;
+    const auto channel = static_cast<int>(m.channel % Synth::channelCount);
     switch (m.kind)
     {
     case MidiKind::noteOn:
@@ -138,7 +140,7 @@ constexpr int resetControllers = 121;
             .kind = RouterInput::key,
             .on = pressed,
             .key = m.number,
-            .channel = static_cast<int>(m.channel % Synth::Allocator::channelCount),
+            .channel = channel,
         };
         if (pressed)
         {
@@ -150,14 +152,14 @@ constexpr int resetControllers = 121;
         switch (m.number)
         {
         case 64:
-            in = {.offset = offset, .kind = RouterInput::pedal, .on = m.value >= 64};
+            in = {.offset = offset, .kind = RouterInput::pedal, .on = m.value >= 64, .channel = channel};
             return true;
         case 120:
         case 123:
-            in = {.offset = offset, .kind = RouterInput::allNotesOff};
+            in = {.offset = offset, .kind = RouterInput::allNotesOff, .channel = channel};
             return true;
         case resetControllers:
-            in = {.offset = offset, .kind = RouterInput::pedal, .on = false};
+            in = {.offset = offset, .kind = RouterInput::pedal, .on = false, .channel = channel};
             return true;
         default:
             return false; // the wheel: task 3; a knob's CC: M1.9's map
@@ -174,14 +176,18 @@ constexpr int resetControllers = 121;
 } // namespace
 
 Synth::Synth(const MinBlepTable& table, std::uint64_t seed)
-    : allocator(std::make_unique<Allocator>(seed, table)),
-      arpRouter(std::make_unique<sequencing::ArpRouter>(voiceSeed(seed, Allocator::maxVoices))),
-      scratch(std::make_unique<RouterScratch>())
+    : allocator(std::make_unique<Allocator>(seed, table)), scratch(std::make_unique<RouterScratch>())
 {
-    arpRouter->setPattern(pattern);
-    arpRouter->setSteps(steps);
-    arpRouter->setClock(clockSettings);
-    arpRouter->setSwitchAtReset(false);
+    for (std::size_t c = 0; c < channelCount; ++c)
+    {
+        auto& r = arpRouters[c];
+        r = std::make_unique<sequencing::ArpRouter>(voiceSeed(seed, Allocator::maxVoices + c));
+        r->setPattern(pattern);
+        r->setSteps(steps);
+        r->setClock(clockSettings);
+        r->setSwitchAtReset(false);
+        stepVelocityRamps[c] = modulation::ControllerRamp{modulation::stepVelocityRampMilliseconds};
+    }
     for (auto* r : {cutoffs.data(), &cutoffs[1], &controlCutoff})
     {
         r->setRampTime(rampSeconds);
@@ -212,8 +218,11 @@ void Synth::prepare(const ProcessSpec& spec) noexcept
     mainVolume.prepare(stereo);
     peakMeter.prepare(stereo);
     guard.prepare(stereo);
-    arpRouter->prepare(static_cast<double>(spec.sampleRate));
-    stepVelocityRamp.prepare(static_cast<double>(spec.sampleRate));
+    for (std::size_t c = 0; c < channelCount; ++c)
+    {
+        arpRouters[c]->prepare(static_cast<double>(spec.sampleRate));
+        stepVelocityRamps[c].prepare(static_cast<double>(spec.sampleRate));
+    }
     noteCount = 0;
     clock = 0;
     carriedCount = 0;
@@ -227,10 +236,13 @@ void Synth::configureArp(const sequencing::PatternSettings& patternSettings, con
     pattern = patternSettings;
     steps = stepSettings;
     clockSettings = clockValues;
-    arpRouter->setPattern(pattern);
-    arpRouter->setSteps(steps);
-    arpRouter->setClock(clockSettings);
-    arpRouter->setSwitchAtReset(steps.enabled);
+    for (auto& r : arpRouters)
+    {
+        r->setPattern(pattern);
+        r->setSteps(steps);
+        r->setClock(clockSettings);
+        r->setSwitchAtReset(steps.enabled);
+    }
 }
 
 void Synth::reset() noexcept
@@ -244,8 +256,11 @@ void Synth::reset() noexcept
     mainVolume.reset();
     peakMeter.reset();
     guard.reset();
-    (*arpRouter).reset();
-    stepVelocityRamp.reset();
+    for (std::size_t c = 0; c < channelCount; ++c)
+    {
+        (*arpRouters[c]).reset();
+        stepVelocityRamps[c].reset();
+    }
     noteCount = 0;
     clock = 0;
     carriedCount = 0;
@@ -411,7 +426,10 @@ void Synth::set(Param p, float value, std::uint8_t index) noexcept
         allocator->setMonoLegato(on(value));
         break;
     case Param::arpSwitch:
-        arpRouter->setSwitchAtReset(on(value));
+        for (auto& r : arpRouters)
+        {
+            r->setSwitchAtReset(on(value));
+        }
         break;
     case Param::arpMode:
     case Param::arpOctave:
@@ -478,9 +496,12 @@ void Synth::applyArp(Param p, float value, std::uint8_t index) noexcept
     default:
         return;
     }
-    arpRouter->setPattern(pattern);
-    arpRouter->setSteps(steps);
-    arpRouter->setClock(clockSettings);
+    for (auto& r : arpRouters)
+    {
+        r->setPattern(pattern);
+        r->setSteps(steps);
+        r->setClock(clockSettings);
+    }
 }
 
 std::array<LinearSmoother*, 8> Synth::ramps() noexcept
@@ -605,7 +626,7 @@ void Synth::beginStream(std::span<const EngineEvent> events, std::size_t base, s
     arpCursor = 0;
     pieceFrom = 0;
     pieceTo = 0;
-    routedCount = 0;
+    routed = {};
     routedNext = 0;
 }
 
@@ -647,11 +668,11 @@ std::size_t Synth::nextDirect() noexcept
 
 std::size_t Synth::nextRoutedSample() noexcept
 {
-    while (routedNext == routedCount && pieceTo < streamLength)
+    while (routedNext == routed.size() && pieceTo < streamLength)
     {
         runPiece();
     }
-    return routedNext < routedCount ? pieceFrom + scratch->out[routedNext].offset : none;
+    return routedNext < routed.size() ? pieceFrom + routed[routedNext].offset : none;
 }
 
 std::size_t Synth::nextNoteSample() noexcept
@@ -673,7 +694,7 @@ void Synth::pushNextNote(std::size_t offset) noexcept
     }
     else
     {
-        v = scratch->out[routedNext];
+        v = routed[routedNext];
         ++routedNext;
     }
     v.offset = offset;
@@ -718,19 +739,77 @@ void Synth::runPiece() noexcept
     to = gatherInputs(from, to, inputCount, tempoCount);
     auto& s = *scratch;
     const sequencing::ArpInput host{.tempo = std::span<const sequencing::ArpTempo>{s.tempo}.first(tempoCount)};
-    const auto w = arpRouter->process(to - from, std::span<const sequencing::RouterEvent>{s.inputs}.first(inputCount),
-                                      host, s.out, s.values);
-    droppedCount += w.dropped + w.valuesDropped;
-    // Step Velocity's values at their own samples: no voice reads the ramp
-    // yet (task 3 wires it), so nothing splits at them.
-    for (std::size_t j = 0; j < w.values; ++j)
+    // Each channel's router: the switches and its channel's inputs, its
+    // events on its channel, in the piece's room that is left. Step
+    // Velocity's values at their own samples on the channel's ramp: no
+    // voice reads them yet (task 3 wires them), so nothing splits there.
+    std::array<std::size_t, channelCount + 1> runs{};
+    std::size_t used = 0;
+    for (std::size_t c = 0; c < channelCount; ++c)
     {
-        stepVelocityRamp.set(streamTime + from + s.values[j].offset, s.values[j].value);
+        runs[c] = used;
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < inputCount; ++i)
+        {
+            const auto& in = s.inputs[i];
+            if (in.kind == sequencing::RouterInput::arpSwitch || std::cmp_equal(in.channel, c))
+            {
+                s.channelInputs[count] = in;
+                ++count;
+            }
+        }
+        const auto w =
+            arpRouters[c]->process(to - from, std::span<const sequencing::RouterEvent>{s.channelInputs}.first(count),
+                                   host, std::span{s.out}.subspan(used), s.values);
+        droppedCount += w.dropped + w.valuesDropped;
+        for (std::size_t j = used; j < used + w.count; ++j)
+        {
+            s.out[j].channel = static_cast<int>(c);
+        }
+        used += w.count;
+        for (std::size_t j = 0; j < w.values; ++j)
+        {
+            stepVelocityRamps[c].set(streamTime + from + s.values[j].offset, s.values[j].value);
+        }
     }
+    runs[channelCount] = used;
+    mergeRouted(runs);
     pieceFrom = from;
     pieceTo = to;
-    routedCount = w.count;
     routedNext = 0;
+}
+
+void Synth::mergeRouted(const std::array<std::size_t, channelCount + 1>& runs) noexcept
+{
+    // The routers' runs, each sorted, merged by sample; at one sample,
+    // channel by channel. One run (the usual case) is taken as it is.
+    auto& s = *scratch;
+    std::size_t nonEmpty = 0;
+    for (std::size_t c = 0; c < channelCount; ++c)
+    {
+        nonEmpty += runs[c + 1] > runs[c] ? 1U : 0U;
+    }
+    if (nonEmpty <= 1)
+    {
+        routed = std::span<const VoiceEvent>{s.out}.first(runs[channelCount]);
+        return;
+    }
+    std::array<std::size_t, channelCount> next{};
+    std::copy_n(runs.begin(), channelCount, next.begin());
+    for (std::size_t k = 0; k < runs[channelCount]; ++k)
+    {
+        std::size_t best = channelCount;
+        for (std::size_t c = 0; c < channelCount; ++c)
+        {
+            if (next[c] < runs[c + 1] && (best == channelCount || s.out[next[c]].offset < s.out[next[best]].offset))
+            {
+                best = c;
+            }
+        }
+        s.merged[k] = s.out[next[best]];
+        ++next[best];
+    }
+    routed = std::span<const VoiceEvent>{s.merged}.first(runs[channelCount]);
 }
 
 std::size_t Synth::gatherInputs(std::size_t from, std::size_t to, std::size_t& inputCount,
