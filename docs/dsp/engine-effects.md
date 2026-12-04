@@ -6,7 +6,7 @@ M1.8 task 4. M1.7 built the seven master effects and their chain. This task puts
 - the prototype and its candidates;
 - what they measured, and the recommendations.
 
-**Status:** stage 1 done (2026-12-04), awaiting the project owner's decision.
+**Status:** stage 1 done and decided by the project owner (2026-12-04; [the decision](#the-decision)): every recommendation.
 
 Read [effects-chain.md](effects-chain.md), [modulation.md](modulation.md), [modulation-sources.md](modulation-sources.md) and [engine-modulation.md](engine-modulation.md) first.
 
@@ -188,6 +188,16 @@ For the project owner to choose:
 8. **With the arpeggiator on, its notes gate the envelopes.** An envelope on the phaser then moves with every step. The alternative is the played keys, one sweep per chord.
 9. **At rest means exact rest.** It never cuts off an echo and needs no settings. Typical tails take about 9 s. The alternative is a quiet threshold (−120 dBFS held for 4.5 s): about 8 s for the same tails, with a small risk to late echoes.
 10. **No skip at rest.** An idle engine with every effect on costs 2.2% of a core. Sleeping on the grid would save nearly all of it, but notes after a silence would then sound different. An exact skip, with the effects' clocks moved on in closed form, stays in Phase 3.
+
+## The decision
+
+The project owner chose every recommendation on 2026-12-04 (Decisions log):
+- **The mod wheel, channel pressure and Step Velocity (row 7): the last note's channel.**
+- **The envelopes with the arpeggiator on (row 8): its notes gate them**, so they start at each arpeggiated note.
+- **At rest (row 9): exact silence**, with nothing left in any voice or effect.
+- **During silence (row 10): the effects keep running.** An exact skip stays in Phase 3.
+
+Rows 1–6 follow from the measurements and earlier decisions. The prototype's default settings are the decision. EN13–EN16 stay open for what Sylenth1 does.
 
 ## Trade-offs and alternatives considered
 
