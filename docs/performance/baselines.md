@@ -6,6 +6,29 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-04: M1.8 task 4, the master effects in the engine, stage 1
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-effects]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([engine-effects.md](../dsp/engine-effects.md#cpu)): the stage-1 prototype with no note sounding, stereo 512-sample blocks at 48 kHz.
+
+| Benchmark | µs / block |
+|---|---:|
+| idle, every effect off | 6.8 |
+| idle, every effect on | 229.9 |
+| idle, every effect on, a knob every 32 samples, per effect | 232.1 |
+| idle, every effect on, a knob every 32 samples, the chain | 238.1 |
+| idle, every effect on, LFO 1 on CenterFreq, per effect | 230.3 |
+| idle, every effect on, LFO 1 on CenterFreq, the chain | 233.8 |
+| idle, every effect on, four global routes | 232.9 |
+| at rest, all but the phaser on, no skip | 157.6 |
+| at rest, all but the phaser on, asleep | 7.1 |
+
+### Observations
+
+- The chain is nearly all of an idle engine's cost. Its events and its modulation add about 1%.
+
+---
+
 ## 2026-12-04: M1.8 task 3, the modulation state, as built
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-state]"`, 100 samples per benchmark, three runs; the table gives each row's median.

@@ -93,6 +93,9 @@ The common process's step 4 holds (test first, an inert stub, bit for bit the pr
 | **Events off the voice's grid** (task 3) | A bound taken from a segment's start alone was wrong only for a ramp that starts exactly on a grid point. | A deliberate break survived three versions of the test. | Put some events on the note's own grid points (its note-on plus multiples of 32). |
 | **A repeated case that cancels itself** (task 3) | Eight retriggers in one script; one that met a grid point cleared the flag for good and hid the fault in the rest. | The break survived. | One occurrence per render. |
 | **A route to a silent part** (task 3) | `reset()` keeping the wheel passed, because the wheel's route went to part B, which was silent. | The break survived. | Route to a part that sounds. |
+| **A level measured through the effect under test** (task 4) | The click of a step on Distortion Amount read +6 dB: the harmonics of the louder distortion, not a click. | The smooth candidate "clicked" too. | Measure a modulation's click on a linear effect (the phaser), and include a row with no route. |
+| **Denormals on in the effect's tests, off in the engine** (task 4) | The phaser reached exact rest in its own tests and never in the engine. | A time-to-rest table, effect by effect. | Test a decay to exact 0 inside a `ScopedFlushDenormals`, as the engine runs it, and without. |
+| **A candidate that never ran** (task 4) | Two skip candidates matched the reference to the bit, because the phaser kept the chain awake. | Counting the samples skipped: 0. | Count how often a candidate's path is taken, next to its result. |
 | **An order test measuring a ramp** | The cutoff's ramp, a sample apart, read as a −17.6 dB "order" difference. | The test failed for the wrong reason; the numbers didn't match table 4. | Order tests use knobs that aren't ramped; compare after ramps end. |
 
 ## Checklist (stage 1)
