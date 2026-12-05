@@ -6,7 +6,7 @@ M1.8 task 6. A render tool that plays reference patches through the engine and w
 - what changes the bits on this machine, and what would on Linux and Windows;
 - how each way of keeping and comparing a golden render copes, what it costs, and the recommendations.
 
-**Status:** stage 1 done (2026-12-04). The recommendations are with the project owner.
+**Status:** stage 1 done and decided by the project owner (2026-12-05; [the decision](#the-decision)): every recommendation.
 
 Read [measuring-dsp.md](measuring-dsp.md#golden-files) (the golden files the tests already have) and [engine.md](engine.md) first.
 
@@ -204,6 +204,16 @@ For the project owner to choose:
 7. **One CTest test per case**, so a slow debug build on Windows can't time out one long test, and a failure names its case. A failed check writes the render to `build/<preset>/test-output/render/` for listening.
 8. **Re-recording: `ANOESIS_UPDATE_GOLDEN=1`**, as for today's golden files. The commit shows which hashes changed and, in the fingerprint's diff, which windows and bands moved and by how much; the message says why.
 9. **MIDI files as input: not now.** A Standard MIDI File reader would let the same performance play through Sylenth1's demo and ours, for M1.13's listening tests. It belongs with M1.13.
+
+## The decision
+
+The project owner chose every recommendation on 2026-12-05 (Decisions log):
+- **The comparison (row 6): the SHA-256 on Apple Clang for arm64, and a fingerprint within 0.05 dB on every platform.** `lfo-lorenz` is checked by its hash only. Linux and Windows get no hash and no bit-exact build: contraction stays at each compiler's default, and the library keeps the C library's functions.
+- **The tests (row 7): one CTest test per case.** A failed check writes the render to `build/<preset>/test-output/render/`.
+- **Re-recording (row 8): `ANOESIS_UPDATE_GOLDEN=1`.** The diff is reviewed as any other change, and the commit message says why.
+- **MIDI files (row 9): not now**, with M1.13.
+
+Rows 1–5 follow from the measurements. The prototype's 28 cases are the reference cases.
 
 ## References
 
