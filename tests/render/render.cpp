@@ -20,14 +20,14 @@
 namespace anoesis::test::render
 {
 
-namespace
-{
-
-const dsp::MinBlepTable& table()
+const dsp::MinBlepTable& minBlepTable()
 {
     static const dsp::MinBlepTable residuals{dsp::minBlepTaps};
     return residuals;
 }
+
+namespace
+{
 
 /// The distance between two floats in representable values (same sign; else
 /// through zero).
@@ -51,7 +51,7 @@ Rendered renderCase(const RenderCase& c, const RenderOptions& options)
     const auto length = static_cast<std::size_t>(std::llround(c.seconds * rate));
     const auto hostBlock = std::max<std::size_t>(options.hostBlock, 1);
 
-    auto synth = std::make_unique<lib::Synth>(table(), c.seed);
+    auto synth = std::make_unique<lib::Synth>(minBlepTable(), c.seed);
     synth->setOversampling(factor);
     synth->voices().forEachVoice([&](lib::Synth::Voice& v) { v.drift().setDepthCents(c.driftCents); });
     for (const auto& s : c.patch)

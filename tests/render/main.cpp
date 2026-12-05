@@ -10,9 +10,15 @@
 //   anoesis_render compare <dirA> <dirB>
 //       compares every <case>.wav in both: the bits, the difference and the
 //       fingerprint; exits 1 if any differ
+//   anoesis_render bench <patch|list> [--factor N] [--notes K] [--seconds S]
+//       plays a benchmark patch (bench_patches.hpp; M1.8 task 7) block after
+//       block for S seconds of wall time (default 10), for a profiler to
+//       sample, and prints the mean µs a block of 512 at 48 kHz. A patch
+//       name may add ", <ablation>" (bench list shows every patch's).
 //
 // Not shipped. Any host block renders the same bits (the engine's invariant).
 
+#include "bench_patches.hpp"
 #include "fingerprint.hpp"
 #include "render.hpp"
 #include "render_case.hpp"
@@ -46,7 +52,8 @@ int usage()
 {
     std::cerr << "usage: anoesis_render list\n"
                  "       anoesis_render render <case|all> <dir> [--block N] [--rate HZ] [--factor N]\n"
-                 "       anoesis_render compare <dirA> <dirB>\n";
+                 "       anoesis_render compare <dirA> <dirB>\n"
+                 "       anoesis_render bench <patch|list> [--factor N] [--notes K] [--seconds S]\n";
     return 2;
 }
 
@@ -171,6 +178,78 @@ int compareDirs(std::span<const RenderCase> cases, std::span<const std::string_v
     return status;
 }
 
+int benchPatch(std::span<const std::string_view> args)
+{
+    if (args.empty())
+    {
+        return usage();
+    }
+    auto patches = benchmarkPatches();
+    const auto count = patches.size();
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        auto variants = ablations(patches[i]);
+        patches.insert(patches.end(), variants.begin(), variants.end());
+    }
+    if (args[0] == "list")
+    {
+        for (const auto& p : patches)
+        {
+            std::cout << p.base.name << "\n    " << p.base.about << '\n';
+        }
+        return 0;
+    }
+    const auto* patch = findPatch(patches, args[0]);
+    if (patch == nullptr)
+    {
+        std::cerr << "no patch named " << args[0] << '\n';
+        return 2;
+    }
+    BenchSettings settings{.notes = patch->keys.size()};
+    double seconds = 10.0;
+    for (std::size_t i = 1; i + 1 < args.size(); i += 2)
+    {
+        if (args[i] == "--factor")
+        {
+            settings.factor = number<std::size_t>(args[i + 1]).value_or(0);
+        }
+        else if (args[i] == "--notes")
+        {
+            settings.notes = number<std::size_t>(args[i + 1]).value_or(0);
+        }
+        else if (args[i] == "--seconds")
+        {
+            seconds = number<double>(args[i + 1]).value_or(0.0);
+        }
+        else
+        {
+            return usage();
+        }
+    }
+    if (settings.factor == 0 || seconds <= 0.0)
+    {
+        return usage();
+    }
+    BenchRun runner{*patch, settings};
+    const auto start = std::chrono::steady_clock::now();
+    std::size_t blocks = 0;
+    float sink = 0.0f;
+    std::chrono::duration<double> took{};
+    do
+    {
+        sink += runner.block();
+        ++blocks;
+        took = std::chrono::steady_clock::now() - start;
+    } while (took.count() < seconds);
+    const double perBlock = 1e6 * took.count() / static_cast<double>(blocks);
+    const double blockLength = 1e6 * static_cast<double>(settings.block) / settings.sampleRate;
+    std::cout << patch->base.name << ", " << settings.factor << "x: " << blocks << " blocks, " << std::fixed
+              << std::setprecision(1) << perBlock << " us a block, " << (100.0 * perBlock / blockLength)
+              << "% of a core (" << runner.activeNotes() << " notes, " << runner.activeVoices() << " voices)"
+              << (sink > 1e30f ? " " : "") << '\n';
+    return 0;
+}
+
 int run(int argc, char** argv)
 {
     const std::vector<std::string_view> args(argv + 1,
@@ -192,6 +271,10 @@ int run(int argc, char** argv)
     if (args[0] == "compare")
     {
         return compareDirs(cases, rest);
+    }
+    if (args[0] == "bench")
+    {
+        return benchPatch(rest);
     }
     return usage();
 }

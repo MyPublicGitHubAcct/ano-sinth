@@ -8,6 +8,8 @@
 
 #include "render_case.hpp"
 
+#include <anoesis/dsp/oscillators/min_blep.hpp>
+
 #include <anoesis/test/buffer.hpp>
 
 #include <cstddef>
@@ -16,6 +18,9 @@
 
 namespace anoesis::test::render
 {
+
+/// The oscillators' residual table, built once and shared by every engine.
+[[nodiscard]] const dsp::MinBlepTable& minBlepTable();
 
 struct RenderOptions
 {

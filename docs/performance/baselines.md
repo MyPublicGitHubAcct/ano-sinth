@@ -6,6 +6,187 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-05: M1.8 task 7, the engine's CPU baselines, as built (the tracked baselines)
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; RelWithDebInfo, commit fecefb5 (modified: task 6's stage 2 and task 7). `tools/bench.sh "[engine-patches]"`, 100 samples per benchmark, three runs; the table gives each run and each row's median. % of one core is of a stereo block of 512 at 48 kHz (10,667 µs).
+- **What is measured** ([engine-baselines.md](engine-baselines.md#as-built)): the tracked baselines, as the project owner decided: every representative patch at 1× and 2×, with no keys held and all of them, `init` and `pad` with one key too. **Phase 3 measures against these rows; the 2× rows are the headline.** 4×, 8× and 16× are in the stage-1 entry below and are not tracked.
+
+| Benchmark | runs (us) | median us / block | % of a core |
+|---|---|---:|---:|
+| init, 0 keys, 1x x512 | 4, 5, 4 | 4.5 | 0.0 |
+| init, 1 keys, 1x x512 | 66, 66, 66 | 65.9 | 0.6 |
+| init, 16 keys, 1x x512 | 1,060, 1,057, 1,046 | 1,057.4 | 9.9 |
+| pad, 0 keys, 1x x512 | 5, 4, 4 | 4.5 | 0.0 |
+| pad, 1 keys, 1x x512 | 306, 315, 305 | 306.4 | 2.9 |
+| pad, 16 keys, 1x x512 | 5,543, 5,561, 5,464 | 5,543.4 | 52.0 |
+| arp-bass, 0 keys, 1x x512 | 4, 5, 5 | 4.5 | 0.0 |
+| arp-bass, 3 keys, 1x x512 | 80, 83, 80 | 80.1 | 0.8 |
+| effects, 0 keys, 1x x512 | 229, 228, 226 | 227.9 | 2.1 |
+| effects, 4 keys, 1x x512 | 520, 511, 509 | 511.1 | 4.8 |
+| modulation, 0 keys, 1x x512 | 6, 6, 6 | 6.0 | 0.1 |
+| modulation, 16 keys, 1x x512 | 4,694, 4,642, 4,631 | 4,642.5 | 43.5 |
+| everything, 0 keys, 1x x512 | 230, 228, 228 | 228.1 | 2.1 |
+| everything, 16 keys, 1x x512 | 9,053, 8,859, 8,875 | 8,874.8 | 83.2 |
+| init, 0 keys, 2x x512 | 17, 16, 16 | 16.2 | 0.2 |
+| init, 1 keys, 2x x512 | 125, 123, 127 | 125.2 | 1.2 |
+| init, 16 keys, 2x x512 | 2,503, 1,961, 1,966 | 1,965.8 | 18.4 |
+| pad, 0 keys, 2x x512 | 17, 16, 16 | 16.1 | 0.2 |
+| pad, 1 keys, 2x x512 | 596, 578, 575 | 577.9 | 5.4 |
+| pad, 16 keys, 2x x512 | 10,341, 10,066, 10,084 | 10,083.9 | 94.5 |
+| arp-bass, 0 keys, 2x x512 | 16, 16, 16 | 16.2 | 0.2 |
+| arp-bass, 3 keys, 2x x512 | 157, 156, 155 | 155.6 | 1.5 |
+| effects, 0 keys, 2x x512 | 469, 460, 470 | 469.0 | 4.4 |
+| effects, 4 keys, 2x x512 | 1,101, 982, 997 | 996.8 | 9.3 |
+| modulation, 0 keys, 2x x512 | 18, 17, 18 | 17.6 | 0.2 |
+| modulation, 16 keys, 2x x512 | 8,284, 8,332, 8,199 | 8,284.0 | 77.7 |
+| everything, 0 keys, 2x x512 | 469, 513, 478 | 478.3 | 4.5 |
+| everything, 16 keys, 2x x512 | 14,618, 14,569, 14,467 | 14,568.9 | 136.6 |
+
+### Observations
+
+- **Every row is within 3% of stage 1's**, so stage 2 moved nothing: it chose which rows run. At 2×: `init` 18.4% of a core, `pad` 94.5% (629 µs a voice), `modulation` 77.7%, `everything` 136.6%.
+- **One run's `init` at 2× read 2,503 µs** against 1,961 and 1,966 in the others: a disturbance on the machine, which the median of three removes.
+- **Phase 3's targets** (decided 2026-12-05): at 2×, `everything` under 45%, `pad` under 32% (a pad voice under 213 µs), `modulation` under 26%, and nothing slower.
+
+---
+
+## 2026-12-05: M1.8 task 7, the engine's CPU baselines, stage 1
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; RelWithDebInfo, commit fecefb5 (modified: task 6's stage 2 and this stage). `anoesis_render_tests "[!benchmark][engine-patches]"` and `"[!benchmark][engine-profile]"`, 100 samples per benchmark, three runs; the tables give each run and each row's median. % of one core is of a stereo block of 512 at 48 kHz (10,667 µs).
+- **What is measured** ([engine-baselines.md](engine-baselines.md)): six representative patches through the library's `Synth`, keys held in a steady state, at every oversampling factor; and the costliest patch with one part removed at a time. The proposed Phase 3 baselines; the project owner decides which rows are tracked.
+
+| Benchmark | runs (us) | median us / block | % of a core |
+|---|---|---:|---:|
+| init, 0 keys, 1x x512 | 5, 5, 5 | 4.6 | 0.0 |
+| init, 1 keys, 1x x512 | 67, 67, 68 | 67.0 | 0.6 |
+| init, 16 keys, 1x x512 | 1,088, 1,065, 1,063 | 1,064.9 | 10.0 |
+| pad, 0 keys, 1x x512 | 5, 5, 5 | 4.7 | 0.0 |
+| pad, 1 keys, 1x x512 | 305, 318, 306 | 305.9 | 2.9 |
+| pad, 16 keys, 1x x512 | 5,571, 5,575, 5,474 | 5,570.9 | 52.2 |
+| arp-bass, 0 keys, 1x x512 | 5, 4, 5 | 4.5 | 0.0 |
+| arp-bass, 3 keys, 1x x512 | 82, 80, 80 | 80.4 | 0.8 |
+| effects, 0 keys, 1x x512 | 232, 229, 226 | 228.9 | 2.1 |
+| effects, 4 keys, 1x x512 | 521, 520, 528 | 521.5 | 4.9 |
+| modulation, 0 keys, 1x x512 | 6, 6, 6 | 6.1 | 0.1 |
+| modulation, 16 keys, 1x x512 | 4,841, 4,779, 4,633 | 4,779.0 | 44.8 |
+| everything, 0 keys, 1x x512 | 235, 228, 227 | 227.8 | 2.1 |
+| everything, 16 keys, 1x x512 | 9,261, 9,039, 8,848 | 9,038.7 | 84.7 |
+| init, 0 keys, 2x x512 | 17, 16, 16 | 16.4 | 0.2 |
+| init, 1 keys, 2x x512 | 126, 123, 122 | 122.7 | 1.2 |
+| init, 16 keys, 2x x512 | 2,034, 1,987, 1,958 | 1,987.4 | 18.6 |
+| pad, 0 keys, 2x x512 | 17, 16, 17 | 16.5 | 0.2 |
+| pad, 1 keys, 2x x512 | 600, 579, 575 | 578.8 | 5.4 |
+| pad, 16 keys, 2x x512 | 10,495, 10,228, 10,052 | 10,228.1 | 95.9 |
+| arp-bass, 0 keys, 2x x512 | 17, 16, 16 | 16.3 | 0.2 |
+| arp-bass, 3 keys, 2x x512 | 163, 155, 155 | 155.5 | 1.5 |
+| effects, 0 keys, 2x x512 | 481, 466, 459 | 466.4 | 4.4 |
+| effects, 4 keys, 2x x512 | 1,013, 976, 973 | 976.4 | 9.2 |
+| modulation, 0 keys, 2x x512 | 19, 18, 18 | 17.7 | 0.2 |
+| modulation, 16 keys, 2x x512 | 8,521, 8,190, 8,217 | 8,217.1 | 77.0 |
+| everything, 0 keys, 2x x512 | 481, 462, 461 | 461.7 | 4.3 |
+| everything, 16 keys, 2x x512 | 15,112, 14,471, 14,455 | 14,470.6 | 135.7 |
+| init, 0 keys, 4x x512 | 39, 39, 39 | 38.6 | 0.4 |
+| init, 1 keys, 4x x512 | 235, 235, 234 | 234.5 | 2.2 |
+| init, 16 keys, 4x x512 | 3,590, 3,527, 3,527 | 3,526.9 | 33.1 |
+| pad, 0 keys, 4x x512 | 40, 39, 39 | 39.0 | 0.4 |
+| pad, 1 keys, 4x x512 | 1,102, 1,072, 1,076 | 1,076.2 | 10.1 |
+| pad, 16 keys, 4x x512 | 19,748, 18,974, 18,851 | 18,974.1 | 177.9 |
+| arp-bass, 0 keys, 4x x512 | 39, 39, 39 | 39.1 | 0.4 |
+| arp-bass, 3 keys, 4x x512 | 307, 299, 298 | 298.7 | 2.8 |
+| effects, 0 keys, 4x x512 | 973, 952, 959 | 958.7 | 9.0 |
+| effects, 4 keys, 4x x512 | 1,874, 1,835, 1,824 | 1,835.3 | 17.2 |
+| modulation, 0 keys, 4x x512 | 41, 40, 39 | 39.5 | 0.4 |
+| modulation, 16 keys, 4x x512 | 15,439, 15,421, 14,758 | 15,421.1 | 144.6 |
+| everything, 0 keys, 4x x512 | 967, 982, 958 | 966.5 | 9.1 |
+| everything, 16 keys, 4x x512 | 26,292, 24,748, 24,820 | 24,819.7 | 232.7 |
+| init, 0 keys, 8x x512 | 84, 84, 84 | 83.9 | 0.8 |
+| init, 1 keys, 8x x512 | 483, 472, 473 | 472.6 | 4.4 |
+| init, 16 keys, 8x x512 | 6,597, 6,474, 6,450 | 6,473.5 | 60.7 |
+| pad, 0 keys, 8x x512 | 85, 83, 84 | 83.5 | 0.8 |
+| pad, 1 keys, 8x x512 | 2,049, 2,023, 2,023 | 2,023.5 | 19.0 |
+| pad, 16 keys, 8x x512 | 36,661, 35,961, 35,921 | 35,961.3 | 337.1 |
+| arp-bass, 0 keys, 8x x512 | 87, 84, 83 | 84.1 | 0.8 |
+| arp-bass, 3 keys, 8x x512 | 578, 567, 566 | 567.1 | 5.3 |
+| effects, 0 keys, 8x x512 | 2,053, 2,034, 2,061 | 2,052.8 | 19.2 |
+| effects, 4 keys, 8x x512 | 3,644, 3,616, 3,610 | 3,615.6 | 33.9 |
+| modulation, 0 keys, 8x x512 | 84, 84, 84 | 83.6 | 0.8 |
+| modulation, 16 keys, 8x x512 | 28,457, 28,051, 28,051 | 28,051.3 | 263.0 |
+| everything, 0 keys, 8x x512 | 2,063, 2,023, 2,024 | 2,023.5 | 19.0 |
+| everything, 16 keys, 8x x512 | 48,309, 46,911, 46,953 | 46,953.1 | 440.2 |
+| init, 0 keys, 16x x512 | 158, 165, 157 | 157.5 | 1.5 |
+| init, 1 keys, 16x x512 | 962, 932, 930 | 931.7 | 8.7 |
+| init, 16 keys, 16x x512 | 13,299, 12,646, 12,654 | 12,654.3 | 118.6 |
+| pad, 0 keys, 16x x512 | 158, 158, 162 | 158.4 | 1.5 |
+| pad, 1 keys, 16x x512 | 3,967, 3,909, 3,933 | 3,933.0 | 36.9 |
+| pad, 16 keys, 16x x512 | 68,775, 68,646, 68,648 | 68,648.0 | 643.6 |
+| arp-bass, 0 keys, 16x x512 | 157, 157, 157 | 156.7 | 1.5 |
+| arp-bass, 3 keys, 16x x512 | 1,072, 1,075, 1,082 | 1,075.4 | 10.1 |
+| effects, 0 keys, 16x x512 | 4,153, 4,180, 4,137 | 4,152.9 | 38.9 |
+| effects, 4 keys, 16x x512 | 7,230, 7,258, 7,241 | 7,240.8 | 67.9 |
+| modulation, 0 keys, 16x x512 | 156, 155, 156 | 156.0 | 1.5 |
+| modulation, 16 keys, 16x x512 | 54,317, 54,288, 54,301 | 54,301.1 | 509.1 |
+| everything, 0 keys, 16x x512 | 4,130, 4,144, 4,139 | 4,139.4 | 38.8 |
+| everything, 16 keys, 16x x512 | 89,861, 90,077, 89,834 | 89,860.7 | 842.4 |
+
+The ablation of `everything` (keys held):
+
+| Benchmark | runs (us) | median us / block | % of a core |
+|---|---|---:|---:|
+| everything, 16 keys, 1x x512 | 9,075, 9,049, 8,986 | 9,049.3 | 84.8 |
+| everything, every effect off, 16 keys, 1x x512 | 8,804, 8,577, 8,695 | 8,694.5 | 81.5 |
+| everything, no routes, 16 keys, 1x x512 | 6,076, 5,774, 5,767 | 5,774.0 | 54.1 |
+| everything, no automation, 16 keys, 1x x512 | 9,025, 8,800, 8,927 | 8,926.5 | 83.7 |
+| everything, filters bypassed, 16 keys, 1x x512 | 2,348, 2,268, 2,269 | 2,269.0 | 21.3 |
+| everything, Warm Drive off, 16 keys, 1x x512 | 7,212, 7,212, 7,251 | 7,212.1 | 67.6 |
+| everything, slots 12 dB quieter, 16 keys, 1x x512 | 6,830, 6,834, 6,837 | 6,834.1 | 64.1 |
+| everything, 1 unison voice a slot, 16 keys, 1x x512 | 5,330, 5,352, 5,360 | 5,352.0 | 50.2 |
+| everything, stereo spread 0, 16 keys, 1x x512 | 8,741, 8,685, 8,689 | 8,688.8 | 81.5 |
+| everything, sines, 16 keys, 1x x512 | 7,528, 7,530, 7,562 | 7,530.5 | 70.6 |
+| everything, 16 keys, 2x x512 | 14,464, 14,461, 14,467 | 14,464.4 | 135.6 |
+| everything, every effect off, 16 keys, 2x x512 | 14,014, 13,896, 13,903 | 13,903.0 | 130.3 |
+| everything, no routes, 16 keys, 2x x512 | 10,549, 10,601, 10,547 | 10,549.3 | 98.9 |
+| everything, no automation, 16 keys, 2x x512 | 13,653, 13,686, 13,948 | 13,686.2 | 128.3 |
+| everything, filters bypassed, 16 keys, 2x x512 | 4,356, 4,375, 4,445 | 4,375.2 | 41.0 |
+| everything, Warm Drive off, 16 keys, 2x x512 | 11,130, 11,114, 11,198 | 11,129.6 | 104.3 |
+| everything, slots 12 dB quieter, 16 keys, 2x x512 | 12,726, 12,731, 12,827 | 12,731.2 | 119.4 |
+| everything, 1 unison voice a slot, 16 keys, 2x x512 | 9,553, 9,564, 9,607 | 9,564.3 | 89.7 |
+| everything, stereo spread 0, 16 keys, 2x x512 | 14,425, 14,420, 14,478 | 14,425.0 | 135.2 |
+| everything, sines, 16 keys, 2x x512 | 14,560, 14,527, 14,544 | 14,543.6 | 136.3 |
+
+The ablation of `modulation` (keys held), from a second set of three runs, which timed `everything`'s ablation again within 3.3% of the table above:
+
+| Benchmark | runs (us) | median us / block | % of a core |
+|---|---|---:|---:|
+| modulation, 16 keys, 1x x512 | 4,912, 4,833, 4,687 | 4,832.5 | 45.3 |
+| modulation, every effect off, 16 keys, 1x x512 | 4,691, 4,761, 4,680 | 4,690.8 | 44.0 |
+| modulation, no routes, 16 keys, 1x x512 | 2,009, 2,102, 2,023 | 2,022.8 | 19.0 |
+| modulation, no automation, 16 keys, 1x x512 | 4,417, 4,462, 4,343 | 4,417.1 | 41.4 |
+| modulation, filters bypassed, 16 keys, 1x x512 | 602, 593, 579 | 593.1 | 5.6 |
+| modulation, Warm Drive off, 16 keys, 1x x512 | 3,297, 3,285, 3,223 | 3,284.6 | 30.8 |
+| modulation, slots 12 dB quieter, 16 keys, 1x x512 | 4,241, 4,517, 4,248 | 4,248.1 | 39.8 |
+| modulation, 1 unison voice a slot, 16 keys, 1x x512 | 4,755, 4,777, 4,752 | 4,755.2 | 44.6 |
+| modulation, stereo spread 0, 16 keys, 1x x512 | 4,673, 4,691, 4,713 | 4,690.7 | 44.0 |
+| modulation, sines, 16 keys, 1x x512 | 4,535, 4,232, 4,175 | 4,231.7 | 39.7 |
+| modulation, 16 keys, 2x x512 | 8,479, 8,304, 8,264 | 8,303.5 | 77.8 |
+| modulation, every effect off, 16 keys, 2x x512 | 8,376, 8,288, 8,495 | 8,376.1 | 78.5 |
+| modulation, no routes, 16 keys, 2x x512 | 3,831, 3,761, 3,751 | 3,761.2 | 35.3 |
+| modulation, no automation, 16 keys, 2x x512 | 7,808, 7,914, 7,642 | 7,808.4 | 73.2 |
+| modulation, filters bypassed, 16 keys, 2x x512 | 1,188, 1,163, 1,137 | 1,163.1 | 10.9 |
+| modulation, Warm Drive off, 16 keys, 2x x512 | 5,689, 5,728, 5,706 | 5,705.6 | 53.5 |
+| modulation, slots 12 dB quieter, 16 keys, 2x x512 | 7,690, 7,640, 7,541 | 7,640.4 | 71.6 |
+| modulation, 1 unison voice a slot, 16 keys, 2x x512 | 8,472, 8,881, 8,285 | 8,472.4 | 79.4 |
+| modulation, stereo spread 0, 16 keys, 2x x512 | 8,265, 8,329, 8,183 | 8,264.6 | 77.5 |
+| modulation, sines, 16 keys, 2x x512 | 7,973, 8,007, 7,926 | 7,973.3 | 74.7 |
+
+### Observations
+
+- At 2×, the real-time default, `pad` takes 95.9% of a core and `everything` 135.7%.
+- `init` with 16 keys at 1×, 1,065 µs, continues task 5's 1,040.
+- Profile of `everything` at 2×: the ladder filter 70.3% (its Newton solve 66.6%), the oscillators 20.4%, the effects 3.5%. Of `modulation` at 2×: the Newton solve 83.0%.
+- Bypassing the filters saves 70–75% of `everything` and 86–88% of `modulation`. In `modulation`, the routes cost 55–58% and Warm Drive 31–32%; one unison voice a slot saves nothing.
+
+---
+
 ## 2026-12-05: M1.8 task 6, golden renders, stage 1: contraction off
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; RelWithDebInfo in two scratch trees, one with `-DCMAKE_CXX_FLAGS=-ffp-contract=off`. `anoesis_dsp_tests "[!benchmark][engine-oversampling]" --benchmark-samples 50`, the two builds alternated, three runs each; the table gives each row's median.

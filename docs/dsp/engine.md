@@ -12,7 +12,7 @@ This page is the map. Each task's write-up holds its theory, measurements and de
 | 4. The master effects, the global destinations and the at-rest check | [engine-effects.md](engine-effects.md) | Done (2026-12-04) |
 | 5. The v3 oversampling options | [engine-oversampling.md](engine-oversampling.md) | Done (2026-12-04) |
 | 6. The render tool and golden renders | [golden-renders.md](golden-renders.md) | Done (2026-12-05) |
-| 7. The CPU baselines | — | Not started |
+| 7. The CPU baselines | [engine-baselines.md](../performance/engine-baselines.md) | Done (2026-12-05): every patch at 1× and 2× tracked, `tools/bench.sh "[engine-patches]"` |
 
 ## The signal and control flow
 
@@ -74,3 +74,4 @@ M1.8's invariants (PLAN.md):
 - [engine-effects.md](engine-effects.md): task 4.
 - [engine-oversampling.md](engine-oversampling.md): task 5.
 - [golden-renders.md](golden-renders.md): task 6.
+- [engine-baselines.md](../performance/engine-baselines.md): task 7.

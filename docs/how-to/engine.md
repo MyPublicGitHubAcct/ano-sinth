@@ -53,6 +53,8 @@ The common process's step 4 holds (test first, an inert stub, bit for bit the pr
 - **Re-run the stage-1 report after fixing the prototype,** and diff its tables, to show what the fix moved (task 1: nothing).
 - **The golden renders fail on any change to the engine's output** (from task 6). A task that changes the output on purpose re-records them ([golden-renders.md](../dsp/golden-renders.md#re-recording)), and its commit says which cases moved and why. A task that shouldn't change the output, such as a Phase 3 optimization, must leave every hash as it was.
 
+Task 7 adds the last: **where does the time go, on what a user plays?** Time whole patches, not parts: six of them, each stressing one part (the voices, the effects, the modulation), plus one that combines them. Hold the keys and render past every attack before timing, so each block does the same work; let automation run on from absolute samples. Take per voice as a slope (N notes against none) and time one note too, to see the surcharge a 16th voice pays. Then profile the costliest with `sample` (`anoesis_render bench <patch>` keeps it playing), and check the profile with an ablation: the same patch with one part removed at a time. A profile folds inlined code into its caller and can't say why; the ablation says how much a part costs with everything it causes, which a profile can't (task 7: one unison voice a slot saved twice the oscillators' own share, because the filters were cheaper on a thinner input).
+
 ## Things to watch out for
 
 - **A test can compare inside a ramp.** Task 1's first order test compared a note's first 480 samples with a reference whose cutoff ramp started a sample earlier, so it measured the ramp, not the order. Compare after every ramp in the script has ended, or leave ramped knobs out of an order test: a ramp starts at its sample in either order.
@@ -60,7 +62,12 @@ The common process's step 4 holds (test first, an inert stub, bit for bit the pr
 - **Changes carried across blocks must be carried again.** grid32's prototype carried a change past one block only once, so at a host block of 1 sample a change 31 samples away took effect early. The block-size test at blocks of 1 found it.
 - **An order rule must hold whatever the list's order, inside a piece too.** A walk that gathers the notes up to the next split can carry a note into the piece *before* a parameter listed after it at the same sample. Test every order rule with the events listed both ways, at a host block that puts the sample inside a piece (37) and one that puts it at a block's start (1).
 - **A benchmark name needs ` x512`** for `tools/bench.sh` to give the per-sample column.
+- **Decide which rows are tracked, and name them in code** (task 7). Every factor of every patch takes 3.3 minutes a run; the tracked rows (1× and 2×) take one. Keep the tracked set in a function the benchmark and a test share (`baselineRows()`), so a row can't drift out of the baselines unnoticed, and put the rest under a profile tag.
+- **The hidden-benchmarks check sees only tagged cases.** A `BENCHMARK` in a case without `[!benchmark]` isn't listed as a benchmark, so the check passes while the default run times it in Debug. Tag the case when you write it.
 - **Compare CPU rows at one density only.** A parameter that moves also changes what the parts cost (the filter's cost depends on the cutoff).
+- **A part's cost depends on what it is fed** (task 7). The ladder's Newton solve takes more iterations where its input is louder or its cutoff and resonance move: removing the routes that swept them saved a third of the costliest patch. A CPU baseline fixes the patch and the notes, not only the voice count, and a change that makes the input quieter is not an optimization.
+- **Check what a patch plays before timing it** (task 7). The engine as constructed sounds all four slots at one voice, both parts; a benchmark patch that sets only the slots it means plays the others too (the first bass played part B's). Test each patch's notes and oscillator voices (the Voices readout) before trusting its time.
+- **Don't time while profiling or building.** `sample` and a link take a core, and relinking the binary a benchmark is running can crash it. Run the three timings alone, then profile.
 - **Measure outside the release.** Task 2's first stop table measured the level just after the stop, inside every rule's release, so every rule looked alike. Measure where the rules differ: 0.6–0.8 s after a stop, past a 0.3 s release.
 - **Compare against the same history.** "Is the next note in tune?" must compare with a render that had the same notes before it, without the one difference (the bend), not with a fresh engine: a pad's earlier notes still ring.
 - **Keep a test's events off the block starts.** Tempo points every 64 samples fell on every block start at blocks of 64 and 512, so "at the block's start" and "at its sample" were the same. Points every 100 samples show the difference.
@@ -121,6 +128,7 @@ The common process's step 4 holds (test first, an inert stub, bit for bit the pr
 - [ ] The report's tables, the benchmark (three runs, ` x512`), the write-up in its house order.
 - [ ] Each rule's cost to a listener measured in its own scenario, with windows outside the releases and events off the block grid.
 - [ ] A library input not yet built emulated with existing inputs, and the emulation kept for stage 2's test.
+- [ ] For a CPU task: the patches' notes and voices tested, the keys held past the attacks, three runs alone on the machine, the costliest profiled and checked by an ablation.
 - [ ] The inventory's §16 questions; PLAN.md's status; the docs index; the baseline; this guide.
 
 ## Checklist (stage 2)

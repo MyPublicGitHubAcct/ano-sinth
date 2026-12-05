@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Turns Catch2's XML benchmark results into a Markdown table.
+"""Turns Catch2's XML benchmark results into one Markdown table.
 
-    python3 tools/bench_table.py build/relwithdebinfo/benchmarks.xml
+    python3 tools/bench_table.py results.xml [more.xml ...]
+
+Each file's rows follow the one before's, in the order given.
 
 Benchmark names ending in "xN" process N samples per run; the table divides by
 N for ns/sample and compares that with the real-time budget at 48 kHz (one
@@ -14,10 +16,14 @@ import xml.etree.ElementTree as ElementTree
 BUDGET_NS_PER_SAMPLE = 1e9 / 48000.0
 
 
-def main(path):
-    root = ElementTree.parse(path).getroot()
+def main(paths):
     print("| Benchmark | ns / block | ns / sample | % of one core at 48 kHz (1 channel) |")
     print("|---|---:|---:|---:|")
+    for path in paths:
+        print_rows(ElementTree.parse(path).getroot())
+
+
+def print_rows(root):
     for result in root.iter("BenchmarkResults"):
         name = result.get("name")
         mean = float(result.find("mean").get("value"))
@@ -29,4 +35,4 @@ def main(path):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1:])

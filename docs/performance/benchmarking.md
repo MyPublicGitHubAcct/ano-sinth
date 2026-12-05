@@ -30,14 +30,15 @@ At 48 kHz one sample lasts 20,833 ns. A process costing *t* ns per sample per ch
 
 ## How it is applied here
 
-- **Benchmarks are Catch2 `BENCHMARK`s** inside the normal test executables, in `tests/<lib>/benchmarks/`. Each `TEST_CASE` is tagged **`[!benchmark]`**, which Catch2 hides unless asked for, so `catch_discover_tests` never registers them and `ctest` never runs them.
-- **A CTest check keeps that true.** `anoesis_dsp_tests:benchmarks exist and are hidden from the default run` ([tests/cmake/check_benchmarks_hidden.cmake](../../tests/cmake/check_benchmarks_hidden.cmake)) lists the `[!benchmark]` test cases and the default ones. It fails if there are no benchmarks, or if any benchmark appears in the default run. It was written first and failed ("No [!benchmark] test cases found") before the benchmarks existed.
+- **Benchmarks are Catch2 `BENCHMARK`s** inside the normal test executables: the parts' in `anoesis_dsp_tests` (`tests/dsp/benchmarks/`), and whole patches through the engine in `anoesis_render_tests` ([bench_patches_benchmark.cpp](../../tests/render/bench_patches_benchmark.cpp), M1.8 task 7; [engine-baselines.md](engine-baselines.md)). Each `TEST_CASE` is tagged **`[!benchmark]`**, which Catch2 hides unless asked for, so `catch_discover_tests` never registers them and `ctest` never runs them.
+- **A CTest check keeps that true**, one per executable. `anoesis_dsp_tests:benchmarks exist and are hidden from the default run` ([tests/cmake/check_benchmarks_hidden.cmake](../../tests/cmake/check_benchmarks_hidden.cmake)) lists the `[!benchmark]` test cases and the default ones. It fails if there are no benchmarks, or if any benchmark appears in the default run. It was written first and failed ("No [!benchmark] test cases found") before the benchmarks existed. `anoesis_render_tests` has the same check. Its limit: a `BENCHMARK` in a case without the tag isn't listed as a benchmark, so the check can't see it (M1.8 task 7 removed the tag from two cases and the check still passed). Tag the case when you write it.
 - **Naming:** a benchmark that processes N samples per run ends in `xN` (for example `fastTanh x512`), so the report can divide by N.
-- **Running:** [tools/bench.sh](../../tools/bench.sh) configures and builds `relwithdebinfo` (only the test target), runs `[!benchmark]` with 100 samples each, writes Catch2's XML to `build/relwithdebinfo/benchmarks.xml`, and prints the machine, compiler, and commit, followed by a Markdown table ([tools/bench_table.py](../../tools/bench_table.py)):
+- **Running:** [tools/bench.sh](../../tools/bench.sh) configures and builds `relwithdebinfo` (only the two test targets), runs `[!benchmark]` and the spec in each with 100 samples each (a spec that matches nothing in one executable is not a failure), writes Catch2's XML to `build/relwithdebinfo/benchmarks-<executable>.xml`, and prints the machine, compiler, and commit, followed by one Markdown table, the parts' rows first ([tools/bench_table.py](../../tools/bench_table.py)):
 
   ```sh
-  tools/bench.sh                   # everything
-  tools/bench.sh "[oversampling]"  # one area
+  tools/bench.sh                     # everything
+  tools/bench.sh "[oversampling]"    # one area
+  tools/bench.sh "[engine-patches]"  # the engine's tracked baselines (engine-baselines.md)
   ```
 
 - **Recording:** paste the output into [baselines.md](baselines.md) with the date. Keep earlier entries: the history is the point.
@@ -51,6 +52,7 @@ At 48 kHz one sample lasts 20,833 ns. A process costing *t* ns per sample per ch
 ## Tests
 
 - [tests/cmake/check_benchmarks_hidden.cmake](../../tests/cmake/check_benchmarks_hidden.cmake), registered in [tests/dsp/CMakeLists.txt](../../tests/dsp/CMakeLists.txt): the benchmarks exist and are hidden.
+- `anoesis_render_tests:benchmarks exist and are hidden from the default run`, registered in [tests/render/CMakeLists.txt](../../tests/render/CMakeLists.txt).
 - [tests/dsp/benchmarks/foundations_benchmark.cpp](../../tests/dsp/benchmarks/foundations_benchmark.cpp): the M1.0 benchmarks themselves. They compile in every build, so they can't rot, but they run only on request.
 
 ## References
