@@ -41,6 +41,8 @@ Begun 2026-12-03 from M1.8 task 1 ([engine-events.md](../dsp/engine-events.md)):
 
 Task 2 adds a question of its own: **what does each wrong rule do to a listener?** One scenario per rule, measured in what is heard afterwards: a key lost (table 3, the switch after a key), notes ended early or held late (table 5, two channels on one key), a stop that leaves notes sounding or clicks (table 6), every voice hung (table 7, velocity 0), a ramp's lag (table 8). A rule that differs only by a fraction of a dB is a detail; one that hangs notes is a requirement.
 
+Task 6 adds another: **what changes the bits, and what would on a compiler we can't run?** Build the instrument several ways in scratch build trees (each optimization level, the sanitizers, `-ffp-contract=off` and `fast`), render everything, and compare with one build. A flag reproduces another compiler's arithmetic: x86-64 GCC and MSVC don't fuse, as Clang with contraction off doesn't. Another C library is simulated by replacing its functions in the executable (a correctly rounded set, and one deliberately wrong by an ulp), with a count of the calls that reached each replacement. Then look for the cases where a difference grows: they are the ones a tolerance can't absorb.
+
 ## Step 4 for the engine: building it
 
 The common process's step 4 holds (test first, an inert stub, bit for bit the prototype at host blocks 1/37/4096). What the engine adds:
@@ -103,6 +105,9 @@ The common process's step 4 holds (test first, an inert stub, bit for bit the pr
 | **An older prototype with its own copy of a changed part** (task 5) | M1.5's prototype drew its own noise, so it no longer matched the library at 96 kHz. | The whole suite, not the task's own tests. | Search `tests/` for copies of a part before changing it. |
 | **A level test through an open filter** (task 5) | Held noise is softer in the top octave, and the test read that as a wrong level. | The levels differed more at high factors. | Measure the level in a band where the design promises it. |
 | **A break that hangs** (task 5) | With a route's change left at the host's rate, the engine never finished its block. | The break script stood still. | Give every break's test run a timeout, and count a timeout as caught. |
+| **A loop over nothing passes** (task 6) | Against inert stubs, "every case renders the same at any block" passed: the list of cases was empty. So did a hash test whose stub returned one constant. | The red run: 4 of 15 cases passed. | Require what a test loops over (`REQUIRE_FALSE(cases.empty())`), and that a digest has its length and differs between inputs. |
+| **A comparison below the float's own noise** (task 6) | The fingerprint's quiet bands, near −130 dBFS, are float rounding noise; a gain of 1.01 re-rounds every sample and moved them by 0.1 dB, more than the gain. | The comparison test expected 0.086 dB and read 0.10. | Hold levels at −120 dBFS or above, and test a comparison with an exact change (a gain of 2), so nothing but the change moves. |
+| **A measurement build the optimizer broke** (task 6) | The libm probe, which replaces `sinf` and the rest in the tool's executable, crashed when built at `-O2`. | The renders' folder was empty. | Measure with the debug build, after showing that debug and `-O2` give the same bits. |
 | **An order test measuring a ramp** | The cutoff's ramp, a sample apart, read as a −17.6 dB "order" difference. | The test failed for the wrong reason; the numbers didn't match table 4. | Order tests use knobs that aren't ramped; compare after ramps end. |
 
 ## Checklist (stage 1)

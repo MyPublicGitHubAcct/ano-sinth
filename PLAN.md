@@ -285,7 +285,9 @@ Task 3 (the modulation state) is done (2026-12-04; [engine-modulation.md](docs/d
 
 Task 4 (the master effects, the global destinations and the at-rest check) is done (2026-12-04; [engine-effects.md](docs/dsp/engine-effects.md#as-built)): the engine runs the seven effects with their knobs at their samples, modulation reaches Distortion Amount and the phaser's CenterFreq, and the engine knows when it is silent.
 
-Task 5 (the v3 oversampling options) is done (2026-12-04; [engine-oversampling.md](docs/dsp/engine-oversampling.md#as-built)): the whole engine runs at 1, 2, 4, 8 or 16 times the host's rate, and the Noise waveform is as loud at every rate. **Next:** task 6 (the offline render tool and golden renders).
+Task 5 (the v3 oversampling options) is done (2026-12-04; [engine-oversampling.md](docs/dsp/engine-oversampling.md#as-built)): the whole engine runs at 1, 2, 4, 8 or 16 times the host's rate, and the Noise waveform is as loud at every rate.
+
+Task 6 (the offline render tool and golden renders) has stage 1 done (2026-12-04; [golden-renders.md](docs/dsp/golden-renders.md#recommendations)); the recommendations wait for the project owner.
 
 **Phase 5 (VCV Rack modules) added to the plan** (2026-11-14). Not started. It starts after Phase 2 (D10, decided 2026-11-14). Its license and distribution are still open (D11).
 
@@ -1201,7 +1203,7 @@ A `Synth` engine in `libs/dsp` that combines the voices, modulation, arpeggiator
 
     *Status (2026-12-04): stage 2 is done, so task 5 is done* ([as built](docs/dsp/engine-oversampling.md#as-built)): `setOversampling()` in the engine, the `Decimator`, and `HeldNoise` in the oscillator slots. Bit for bit the prototype at every factor and at host blocks 1/37/4096. 21 deliberate breaks: six test gaps closed. The engine costs what the prototype did.
 
-- [ ] **Task 6: The offline render tool and golden-render regression tests.** A command-line render tool (not shipped) that takes a patch and a MIDI script and writes audio, and golden files for reference patches checked by CTest. Stage 1 prototypes the tool and the comparison on task 5's engine. Settles:
+- [~] **Task 6: The offline render tool and golden-render regression tests.** A command-line render tool (not shipped) that takes a patch and a MIDI script and writes audio, and golden files for reference patches checked by CTest. Stage 1 prototypes the tool and the comparison on task 5's engine. Settles:
   - **the tool:** where it lives (`tools/` or `tests/`), its input (patches defined in code until M1.10's format, D7), its output (float WAV), its block size (any; the invariant says it can't matter);
   - **the reference patches:** the init patch, one per component's feature, a long-tail patch, and our own builds of the tutorial patches CLAUDE.md lists (the hoover, stacked chords). Every patch and sound is original;
   - **the comparison across compilers:** to the bit, or within a tolerance. Apple Clang fuses multiply-adds where GCC and MSVC may not, and Apple's, glibc's and MSVC's `std::sin`, `std::exp` and `std::tanh` can differ in the last bit. The candidates: contraction set off on every compiler (its CPU cost measured), golden files per platform, a tolerance in dB, or the library's own math wherever a libm call reaches the output. **Per-platform golden files and a tolerance are acceptable candidates** (the project owner, 2026-12-03): bit-exact across platforms isn't required;
@@ -1211,6 +1213,13 @@ A `Synth` engine in `libs/dsp` that combines the voices, modulation, arpeggiator
     - *From M1.8 task 5 (2026-12-04): the output depends on the oversampling factor, so golden renders fix it along with the sample rate.*
     - *From M1.4 task 5 (2026-11-22): Apple Clang contracts the voice's output stage (`left += ge * y`) into a fused multiply-add (its default `-ffp-contract=on`); GCC in ISO mode doesn't, and MSVC's `/fp:precise` may not, so renders can differ by an ulp between compilers. Golden files compared to the bit across platforms need the contraction set explicitly on every compiler, or a tolerance. Not changed yet.*
     - *From M1.3 task 6 and M1.5 task 2 (2026-11-21, [filter-control.md](docs/dsp/filter-control.md) recommendation 8, [modulation.md](docs/dsp/modulation.md)): a fast, deep sweep of a self-oscillating ladder overshoots 29–31 dB above its held level, and the peak moves ×2.8 between 44.1 and 48 kHz, so the golden renders fix the sample rate (F30 compares it with Sylenth1).*
+  - *Status (2026-12-04): stage 1 is done* ([golden-renders.md](docs/dsp/golden-renders.md); inventory EN20); the recommendations wait for the project owner. The prototype is `anoesis_render` in `tests/render/` with 28 reference cases of our own (62.7 s of audio), a SHA-256 of each render and a fingerprint (8 band levels per 2,048 samples). Found:
+    - **Every macOS build gives the same bits**: debug, `-O2`, `-O3` and ASan, all 28 cases.
+    - **Every case uses contraction**: with `-ffp-contract=off`, as GCC and MSVC compute, all 28 change, most by −110 to −140 dB.
+    - **Three cases amplify a last-bit difference**: a band-pass made to self-oscillate by velocity (to −3 dB, under every change; that case's resonance is now lowered, and it holds at −136 dB), the Lorenz LFO (diverges when the libm's `exp2f` or cross-statement contraction changes), and the 44.1 kHz self-oscillating sweep (−36 dB in its worst window).
+    - **Contraction off costs a third more CPU on Apple Silicon** (16 voices at 2×: 1,975 → 2,680 µs a block), so bit-exact renders on every platform are not free.
+    - **A fingerprint at 0.05 dB** sits above every other build's noise (0.023 dB with contraction off) and catches a 0.01 cutoff change, a note a sample late and a 0.1 dB level change. The hash catches everything.
+    - **WAVs would cost 23 MiB a recording**; the hashes and fingerprints 190 KiB. 981 tests pass on macOS in debug.
 - [ ] **Task 7: CPU benchmarks for representative patches, recorded as Phase 3 baselines.** Stage 1 measures the engine as built on representative patches and profiles the costliest. Settles:
   - **the patches:** the init patch; a 16-voice pad with 8 unison voices on all four oscillators; a mono bass through the arpeggiator; every effect on; busy modulation; each at 1× and at the oversampling factors (2× is the default in real time, so it decides what a voice costs);
   - **the measure:** µs per 512-sample block at 48 kHz, % of a core, and per voice, three runs and each row's median ([benchmarking.md](docs/performance/benchmarking.md));

@@ -6,6 +6,24 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-05: M1.8 task 6, golden renders, stage 1: contraction off
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; RelWithDebInfo in two scratch trees, one with `-DCMAKE_CXX_FLAGS=-ffp-contract=off`. `anoesis_dsp_tests "[!benchmark][engine-oversampling]" --benchmark-samples 50`, the two builds alternated, three runs each; the table gives each row's median.
+- **What is measured** ([golden-renders.md](../dsp/golden-renders.md#cpu-of-contraction-off)): the library's `Synth`, as in task 5's table, µs a stereo block of 512 at 48 kHz. Not a baseline for Phase 3: it prices one candidate (bit-exact renders on every platform).
+
+| | 1× | 2× | 4× | 8× | 16× |
+|---|---:|---:|---:|---:|---:|
+| 16 voices, every effect off, contraction on (today) | 1,038 | 1,975 | 3,433 | 6,565 | 13,161 |
+| 16 voices, every effect off, contraction off | 1,444 | 2,680 | 4,546 | 8,544 | 17,507 |
+| no voice, every effect on, contraction on (today) | 221 | 459 | 952 | 2,018 | 4,104 |
+| no voice, every effect on, contraction off | 294 | 608 | 1,192 | 2,456 | 5,185 |
+
+### Observations
+
+- Contraction off costs 25–39% on Apple Silicon. On x86-64 nothing is fused today, so it would cost nothing there.
+
+---
+
 ## 2026-12-04: M1.8 task 5, the oversampling options, as built
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-oversampling]"`, 100 samples per benchmark, three runs; the table gives each row's median.

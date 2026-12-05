@@ -11,7 +11,7 @@ This page is the map. Each task's write-up holds its theory, measurements and de
 | 3. The modulation state, and the modulation knobs | [engine-modulation.md](engine-modulation.md) | Done (2026-12-04) |
 | 4. The master effects, the global destinations and the at-rest check | [engine-effects.md](engine-effects.md) | Done (2026-12-04) |
 | 5. The v3 oversampling options | [engine-oversampling.md](engine-oversampling.md) | Done (2026-12-04) |
-| 6. The render tool and golden renders | — | Not started |
+| 6. The render tool and golden renders | [golden-renders.md](golden-renders.md) | Stage 1 done (2026-12-04): the recommendations are with the project owner |
 | 7. The CPU baselines | — | Not started |
 
 ## The signal and control flow

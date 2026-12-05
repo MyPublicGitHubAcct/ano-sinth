@@ -24,6 +24,7 @@ endfunction()
 
 add_subdirectory(support)
 add_subdirectory(dsp)
+add_subdirectory(render)
 
 if(BRUTALIS_BUILD_PLUGIN)
     add_subdirectory(gui)
