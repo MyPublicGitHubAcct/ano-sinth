@@ -287,7 +287,7 @@ Task 4 (the master effects, the global destinations and the at-rest check) is do
 
 Task 5 (the v3 oversampling options) is done (2026-12-04; [engine-oversampling.md](docs/dsp/engine-oversampling.md#as-built)): the whole engine runs at 1, 2, 4, 8 or 16 times the host's rate, and the Noise waveform is as loud at every rate.
 
-Task 6 (the offline render tool and golden renders) has stage 1 done and decided (2026-12-05; [golden-renders.md](docs/dsp/golden-renders.md#the-decision)). Stage 2 is in progress.
+Task 6 (the offline render tool and golden renders) is done (2026-12-05; [golden-renders.md](docs/dsp/golden-renders.md#as-built)): every reference case is a CTest test, checked by its hash on Apple Clang for arm64 and by its fingerprint everywhere.
 
 **Phase 5 (VCV Rack modules) added to the plan** (2026-11-14). Not started. It starts after Phase 2 (D10, decided 2026-11-14). Its license and distribution are still open (D11).
 
@@ -1203,7 +1203,7 @@ A `Synth` engine in `libs/dsp` that combines the voices, modulation, arpeggiator
 
     *Status (2026-12-04): stage 2 is done, so task 5 is done* ([as built](docs/dsp/engine-oversampling.md#as-built)): `setOversampling()` in the engine, the `Decimator`, and `HeldNoise` in the oscillator slots. Bit for bit the prototype at every factor and at host blocks 1/37/4096. 21 deliberate breaks: six test gaps closed. The engine costs what the prototype did.
 
-- [~] **Task 6: The offline render tool and golden-render regression tests.** A command-line render tool (not shipped) that takes a patch and a MIDI script and writes audio, and golden files for reference patches checked by CTest. Stage 1 prototypes the tool and the comparison on task 5's engine. Settles:
+- [x] **Task 6: The offline render tool and golden-render regression tests.** A command-line render tool (not shipped) that takes a patch and a MIDI script and writes audio, and golden files for reference patches checked by CTest. Stage 1 prototypes the tool and the comparison on task 5's engine. Settles:
   - **the tool:** where it lives (`tools/` or `tests/`), its input (patches defined in code until M1.10's format, D7), its output (float WAV), its block size (any; the invariant says it can't matter);
   - **the reference patches:** the init patch, one per component's feature, a long-tail patch, and our own builds of the tutorial patches CLAUDE.md lists (the hoover, stacked chords). Every patch and sound is original;
   - **the comparison across compilers:** to the bit, or within a tolerance. Apple Clang fuses multiply-adds where GCC and MSVC may not, and Apple's, glibc's and MSVC's `std::sin`, `std::exp` and `std::tanh` can differ in the last bit. The candidates: contraction set off on every compiler (its CPU cost measured), golden files per platform, a tolerance in dB, or the library's own math wherever a libm call reaches the output. **Per-platform golden files and a tolerance are acceptable candidates** (the project owner, 2026-12-03): bit-exact across platforms isn't required;
@@ -1222,6 +1222,8 @@ A `Synth` engine in `libs/dsp` that combines the voices, modulation, arpeggiator
     - **WAVs would cost 23 MiB a recording**; the hashes and fingerprints 190 KiB. 981 tests pass on macOS in debug.
 
     *Decided (2026-12-05): the project owner chose every recommendation* (Decisions log; [the decision](docs/dsp/golden-renders.md#the-decision)): the SHA-256 on Apple Clang for arm64 and a fingerprint within 0.05 dB on every platform (the Lorenz case by hash only); one CTest test per case; re-recorded with `ANOESIS_UPDATE_GOLDEN=1`; MIDI files with M1.13.
+
+    *Status (2026-12-05): stage 2 is done, so task 6 is done* ([as built](docs/dsp/golden-renders.md#as-built)): `checkGoldenRender()` and `tests/golden/render/` (a hash for each of the 28 cases and a fingerprint for 27, 188 KB), each case its own CTest test. A contraction-off build with hashes off, as Linux and Windows will run, passes every case (0.0223 dB at most). 15 deliberate breaks of the check: one test gap closed. **Open:** Version CI's macOS job has another Xcode and macOS, so it may fail on the hashes alone; its first run will tell.
 - [ ] **Task 7: CPU benchmarks for representative patches, recorded as Phase 3 baselines.** Stage 1 measures the engine as built on representative patches and profiles the costliest. Settles:
   - **the patches:** the init patch; a 16-voice pad with 8 unison voices on all four oscillators; a mono bass through the arpeggiator; every effect on; busy modulation; each at 1× and at the oversampling factors (2× is the default in real time, so it decides what a voice costs);
   - **the measure:** µs per 512-sample block at 48 kHz, % of a core, and per voice, three runs and each row's median ([benchmarking.md](docs/performance/benchmarking.md));

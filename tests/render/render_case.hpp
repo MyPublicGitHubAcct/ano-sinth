@@ -49,6 +49,9 @@ struct RenderCase
     std::uint64_t seed = 1;
     float driftCents = 0.0f; ///< a global setting, not a parameter (M1.9)
     double bpm = 120.0;
+    /// Checked by its hash alone, where hashes are checked: a last-bit
+    /// difference grows in it until no tolerance holds (the Lorenz LFO).
+    bool hashOnly = false;
     std::vector<Setting> patch;
     std::vector<TimedEvent> script;
 };

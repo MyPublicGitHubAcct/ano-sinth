@@ -6,7 +6,7 @@ M1.8 task 6. A render tool that plays reference patches through the engine and w
 - what changes the bits on this machine, and what would on Linux and Windows;
 - how each way of keeping and comparing a golden render copes, what it costs, and the recommendations.
 
-**Status:** stage 1 done and decided by the project owner (2026-12-05; [the decision](#the-decision)): every recommendation.
+**Status:** done (2026-12-05). Stage 1 was decided by the project owner ([the decision](#the-decision)), and stage 2 built it ([as built](#as-built)).
 
 Read [measuring-dsp.md](measuring-dsp.md#golden-files) (the golden files the tests already have) and [engine.md](engine.md) first.
 
@@ -214,6 +214,89 @@ The project owner chose every recommendation on 2026-12-05 (Decisions log):
 - **MIDI files (row 9): not now**, with M1.13.
 
 Rows 1–5 follow from the measurements. The prototype's 28 cases are the reference cases.
+
+## As built
+
+Stage 2 (2026-12-05) built the decision test-first, around the stage-1 tool.
+
+### The files
+
+`tests/golden/render/` holds two files per case, 55 in all (`lfo-lorenz` has no fingerprint), 188 KB:
+- `<case>.sha256`: the SHA-256 of the render's samples, one line;
+- `<case>.fingerprint`: the fingerprint's text form, levels to 3 decimals (0.0005 dB of rounding, a hundredth of the tolerance).
+
+A fingerprint's diff shows which windows (2,048 samples each, one per line) and bands moved, and by how much.
+
+### The check
+
+[golden_render.hpp](../../tests/render/golden_render.hpp) has `checkGoldenRender(case, audio, rate, options)`:
+
+| | Apple Clang for arm64 (`hashesCheckedHere()`) | Every other platform |
+|---|---|---|
+| A case | Its hash must match, and its fingerprint must be within 0.05 dB | Its fingerprint must be within 0.05 dB |
+| `lfo-lorenz` (`RenderCase::hashOnly`) | Its hash must match | Not compared: the result says so |
+| `ANOESIS_UPDATE_GOLDEN=1` | Records both files | Refused: nothing is written |
+
+- **Where the fingerprint moved:** a failure names the window, its time, the channel and the band, through the fingerprint's new `largestDeviation()`. For example: "differs … by 0.1000 dB (tolerance 0.0500 dB), most at window 2 (from 0.085 s), channel 1, band 3 (600-1200 Hz)".
+- **On every failure** the render (`<case>.wav`), its hash and its fingerprint go to `build/<preset>/test-output/render/`, for listening and for diffing against the golden files. A pass writes nothing.
+- **A fingerprint is checked even when the hash matches**, so a fingerprint file left stale by hand fails.
+- **A render of another length or rate fails**: its fingerprint has another shape.
+
+### The tests
+
+[golden_render_test.cpp](../../tests/render/golden_render_test.cpp):
+- **One test per case**, `Golden render: <case>`, each its own CTest test (`anoesis_render_tests:Golden render: init` and so on). The cases are code, so the tests are registered from `referenceCases()` before the session starts (Catch2's `REGISTER_TEST_CASE`). Each test renders its case in host blocks of 512, checks it, and requires that the hash and the fingerprint were compared where they should be.
+- **Every reference case has its test, and every file in `tests/golden/render/` belongs to a case.** A removed case's files fail until they are deleted.
+- **The check itself**, on a short sine in a directory of its own, `[golden-check]`:
+  - recording, and the same render passing;
+  - recording refused where hashes aren't checked;
+  - a missing file fails and writes the render;
+  - a one-ulp change fails the hash and passes the fingerprint;
+  - a 0.1 dB change fails the fingerprint, and the message says where;
+  - a 0.01 dB change passes the fingerprint and fails the hash;
+  - a hash-only case;
+  - a stale fingerprint;
+  - an unreadable fingerprint;
+  - another length or rate.
+
+**Red first:** against inert stubs, the 13 new tests and the 28 case tests failed, and the earlier tests passed.
+
+### What it was checked against
+
+- **The recorded hashes are the tool's.** `anoesis_render render all` in host blocks of 37 printed the same 28 hashes as the recording, which renders in blocks of 512.
+- **The other platforms' arithmetic passes.** A build with `-ffp-contract=off` (as GCC and MSVC compute) and hashes off passed all 28 cases against the macOS fingerprints. The largest deviation was 0.0223 dB, in `filter-sweep-44k`. Every other case was under 0.01 dB, and `lfo-lorenz` was not compared.
+- **Every macOS preset passes**: debug, relwithdebinfo and ASan, against one recording.
+
+### Deliberate breaks
+
+**15 breaks of the check**, each made, built and run alone. 14 were caught at once. One survived: a deviation's channel read from the wrong index. Both tests that moved a channel had moved channel 1 at places where the wrong index also gave 1. The fingerprint test now also moves channel 0, in another window and by another gain, and catches it.
+
+**Three breaks of the engine** show what the goldens catch:
+
+| Break in `libs/dsp` | Fails with hashes (macOS arm64) | Fails with fingerprints only (elsewhere) |
+|---|---|---|
+| Main Volume's gain × (1 + 1 ulp) | All 28 cases | None |
+| The phaser's feedback limit 0.9 → 0.901 | `fx-phaser` | None |
+| Main Volume's gain +0.1 dB | All 28 cases | 27 (all but `lfo-lorenz`) |
+
+This is the trade decided in row 6. On macOS any change fails. On Linux and Windows a change under 0.05 dB in every band passes, so a small change that only GCC or MSVC makes goes unnoticed.
+
+### Re-recording
+
+After a deliberate change to the engine's output, on Apple Clang for arm64:
+
+```sh
+ANOESIS_UPDATE_GOLDEN=1 ./build/relwithdebinfo/tests/render/anoesis_render_tests "[golden]"
+./build/relwithdebinfo/tests/render/anoesis_render_tests "[golden]"
+git diff --stat tests/golden/render/
+```
+
+Run it twice: in the recording run, the test of the directory's files may run before the new files exist. Before recording, read the failed run's messages: each names its case, says whether the hash or the fingerprint failed, and where the fingerprint moved. Listen to the renders in `build/<preset>/test-output/render/`. Commit the files with a message that says why they changed. A case added to `cases.cpp` needs its files recorded. A removed case's files must be deleted.
+
+### What to watch
+
+- **Another Apple Clang or macOS may give other bits.** Stage 1 compared builds on one machine. Version CI's macOS job also runs on arm64, so it checks the hashes with its own Xcode and C library. If it fails on the hashes alone, with every fingerprint within the tolerance, the toolchain moved the last bits, not the engine. The response is to record on the newer toolchain, or to check hashes only locally. Nothing in CI's macOS job has run these tests yet.
+- **A macOS update can do the same locally.** The same signs mean the same thing: the hashes fail and the fingerprints pass.
 
 ## References
 

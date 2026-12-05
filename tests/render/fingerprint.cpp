@@ -25,8 +25,7 @@ namespace anoesis::test::render
 namespace
 {
 
-/// The bands' upper edges in Hz; the last is the rest up to Nyquist.
-constexpr std::array<double, Fingerprint::bands - 1> edges{150.0, 300.0, 600.0, 1200.0, 2400.0, 4800.0, 9600.0};
+constexpr auto& edges = Fingerprint::upperEdgesHz;
 
 std::size_t bandOf(double hz)
 {
@@ -91,15 +90,30 @@ Fingerprint fingerprintOf(const Buffer& audio, double sampleRate)
 
 double maxDeviationDb(const Fingerprint& a, const Fingerprint& b)
 {
+    return largestDeviation(a, b).db;
+}
+
+Deviation largestDeviation(const Fingerprint& a, const Fingerprint& b)
+{
+    Deviation worst;
     if (a.channels != b.channels || a.windows != b.windows || a.levels.size() != b.levels.size())
     {
-        return std::numeric_limits<double>::infinity();
+        worst.db = std::numeric_limits<double>::infinity();
+        return worst;
     }
-    double worst = 0.0;
+    std::size_t at = 0;
     for (std::size_t i = 0; i < a.levels.size(); ++i)
     {
-        worst = std::max(worst, std::abs(a.levels[i] - b.levels[i]));
+        const double d = std::abs(a.levels[i] - b.levels[i]);
+        if (d > worst.db)
+        {
+            worst.db = d;
+            at = i;
+        }
     }
+    worst.band = at % Fingerprint::bands;
+    worst.channel = (at / Fingerprint::bands) % std::max<std::size_t>(a.channels, 1);
+    worst.window = at / (Fingerprint::bands * std::max<std::size_t>(a.channels, 1));
     return worst;
 }
 

@@ -19,6 +19,7 @@ using anoesis::test::Buffer;
 using anoesis::test::render::Fingerprint;
 using anoesis::test::render::fingerprintOf;
 using anoesis::test::render::fromText;
+using anoesis::test::render::largestDeviation;
 using anoesis::test::render::maxDeviationDb;
 using anoesis::test::render::toText;
 using Catch::Matchers::WithinAbs;
@@ -113,4 +114,42 @@ TEST_CASE("Fingerprint: different shapes never compare", "[render][fingerprint]"
     const double d = maxDeviationDb(a, b);
     CHECK(std::isinf(d));
     CHECK(d > 0.0);
+}
+
+TEST_CASE("Fingerprint: the largest deviation says its window, channel and band", "[render][fingerprint]")
+{
+    const auto a = sine(937.5, 0.5, std::size_t{4} * Fingerprint::window);
+    auto b = a;
+    for (std::size_t i = Fingerprint::window; i < std::size_t{2} * Fingerprint::window; ++i)
+    {
+        b.channel(1)[i] *= 2.0f;
+    }
+    const auto fa = fingerprintOf(a, rate);
+    const auto fb = fingerprintOf(b, rate);
+    const auto d = largestDeviation(fb, fa);
+    CHECK_THAT(d.db, WithinAbs(6.0206, 0.001));
+    CHECK(d.window == 1);
+    CHECK(d.channel == 1);
+    CHECK(d.band == 3);
+    CHECK_THAT(maxDeviationDb(fb, fa), WithinAbs(d.db, 1e-12));
+    CHECK(Fingerprint::upperEdgesHz[d.band - 1] < 937.5);
+    CHECK(937.5 < Fingerprint::upperEdgesHz[d.band]);
+
+    // And on the other channel, later, louder: every index is read from the place.
+    auto c = a;
+    for (std::size_t i = std::size_t{3} * Fingerprint::window; i < std::size_t{4} * Fingerprint::window; ++i)
+    {
+        c.channel(0)[i] *= 4.0f;
+    }
+    const auto elsewhere = largestDeviation(fingerprintOf(c, rate), fa);
+    CHECK_THAT(elsewhere.db, WithinAbs(12.0412, 0.001));
+    CHECK(elsewhere.window == 3);
+    CHECK(elsewhere.channel == 0);
+    CHECK(elsewhere.band == 3);
+
+    const auto same = largestDeviation(fa, fa);
+    CHECK_THAT(same.db, WithinAbs(0.0, 0.0));
+
+    const auto shorter = fingerprintOf(sine(937.5, 0.5, std::size_t{3} * Fingerprint::window), rate);
+    CHECK(std::isinf(largestDeviation(shorter, fa).db));
 }

@@ -1,10 +1,12 @@
-# The offline render tool and its golden-render prototype (M1.8 task 6, stage
-# 1; docs/dsp/golden-renders.md). Not shipped: a developer's tool and the
-# tests' instrument. No JUCE: it renders the library's engine on its own.
+# The offline render tool and the golden renders (M1.8 task 6;
+# docs/dsp/golden-renders.md). Not shipped: a developer's tool and the tests'
+# instrument. No JUCE: it renders the library's engine on its own. The golden
+# files are in tests/golden/render/.
 
 add_library(anoesis_render_core STATIC
     cases.cpp
     fingerprint.cpp
+    golden_render.cpp
     render.cpp
     sha256.cpp)
 target_include_directories(anoesis_render_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -26,6 +28,7 @@ endif()
 
 add_executable(anoesis_render_tests
     fingerprint_test.cpp
+    golden_render_test.cpp
     golden_report.cpp
     render_test.cpp
     sha256_test.cpp

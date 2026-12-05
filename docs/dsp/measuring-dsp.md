@@ -84,6 +84,7 @@ Golden files live in [tests/golden/](../../tests/golden/), one WAV per render, n
   ```
 
   Never update golden files just to make a failing test pass without understanding the difference. That defeats their purpose.
+- **Whole patches:** the engine's golden renders keep a hash and a fingerprint per reference case, not a WAV, in `tests/golden/render/`. They follow their own rules: the hash is checked on Apple Clang for arm64, and the fingerprint within 0.05 dB everywhere. See [golden-renders.md](golden-renders.md#as-built).
 
 ## Trade-offs and alternatives
 

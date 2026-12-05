@@ -321,6 +321,7 @@ void addControlCases(std::vector<RenderCase>& cases)
             .route(1, Src::lfo1, Dst::panA, 6.0f);
         c.script = Script{}.note(0.0, 43, 1.9).done();
         Patch{c}.set(Param::mainVolume, 0.38f);
+        c.hashOnly = true; // a last-bit difference grows until no tolerance holds (decided 2026-12-05)
         cases.push_back(std::move(c));
     }
     {

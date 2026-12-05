@@ -198,3 +198,19 @@ TEST_CASE("Render tool: a comparison measures the difference", "[render]")
     CHECK_THAT(louder.worstWindowDb, WithinAbs(0.0, 1e-9));
     CHECK_THAT(louder.fingerprintDb, WithinAbs(6.0206, 1e-4));
 }
+
+TEST_CASE("Render tool: only the Lorenz case is checked by its hash alone", "[render]")
+{
+    // Decided 2026-12-05: a last-bit difference grows in it until no tolerance
+    // holds (docs/dsp/golden-renders.md, measurement 2).
+    const auto cases = referenceCases();
+    std::vector<std::string> hashOnly;
+    for (const auto& c : cases)
+    {
+        if (c.hashOnly)
+        {
+            hashOnly.push_back(c.name);
+        }
+    }
+    CHECK(hashOnly == std::vector<std::string>{"lfo-lorenz"});
+}
