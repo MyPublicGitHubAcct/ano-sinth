@@ -42,6 +42,21 @@ inline constexpr std::array<float, 4> stage2{
     7.376963808e-01f,
 };
 
+/// Stage 3 (4x <-> 8x). Passes 0..0.0567 of the 8x rate; rejects 0.4433..0.5
+/// by 140.3 dB.
+inline constexpr std::array<float, 3> stage3{
+    5.520209494e-02f,
+    2.413998373e-01f,
+    6.451277113e-01f,
+};
+
+/// Stage 4 (8x <-> 16x). Passes 0..0.0283 of the 16x rate; rejects
+/// 0.4717..0.5 by 128.9 dB.
+inline constexpr std::array<float, 2> stage4{
+    1.069406093e-01f,
+    5.304659173e-01f,
+};
+
 /// Group delay at DC of H, in samples of the high rate: the average of the
 /// two paths' delays (equal magnitudes at DC), each section contributing
 /// 2 (1 - a) / (1 + a), and path 1 one extra sample for its z^-1.

@@ -38,6 +38,10 @@ xoshiro128+ uses only 32-bit operations, so it is as cheap on a Cortex-M4 as on 
 - the output is bit-identical however a host splits its blocks, which an earlier channel-major draft would not have been (each chunk would have given channel 0 a different stretch of the sequence);
 - the channels are independent, so stereo noise is decorrelated.
 
+### The same level at every rate
+
+White noise spreads its power up to Nyquist, so in any fixed band it loses 3 dB with each doubling of the rate. [`HeldNoise`](../../libs/dsp/include/anoesis/dsp/generators/held_noise.hpp), which the oscillator slots use, holds each value for 2 samples from 88.2 kHz, 4 from 176.4 kHz, and so on ([engine-oversampling.md](engine-oversampling.md#5-noise)).
+
 ### Determinism as a feature
 
 Everything up to the float conversion is integer arithmetic, and the conversion is exact. A given seed therefore produces **the same bits on every compiler and CPU**. Two things follow:

@@ -75,6 +75,10 @@ oversampler.downsample(block);                            // back into the calle
 - Effects that mix dry and wet should mix *inside* the oversampled domain, so both paths share the same filters and phase.
 - **Denormals** (added in M1.3, [filters.md](filters.md#the-oversamplers-halfbands)): every halfband output is flushed below FLT_MIN per sample, and every allpass state every 64 base samples counted from `reset()` (`flushStates()`, from `upsample()` and `downsample()`; once per block until M1.7 task 8 found that a flush at each block's end makes a decay depend on the host's blocks, [effects-chain.md](effects-chain.md#6-the-flush-across-blocks)). So without FTZ a round trip still reaches exact silence after its input stops (`isAtRest()`: every state exactly zero) and never puts out a subnormal. Flushing each section inside the chain instead put a compare in its serial dependency and cost 50–57%; on the grid it is within noise.
 
+### Down only: the engine's decimator
+
+[`Decimator`](../../libs/dsp/include/anoesis/dsp/resampling/decimator.hpp) goes from 2, 4, 8 or 16 times the host's rate straight down to it, for a signal made at the high rate. It adds two halvings to the two above ([engine-oversampling.md](engine-oversampling.md)).
+
 ## Trade-offs and alternatives
 
 | | Polyphase IIR halfband (chosen) | Linear-phase FIR halfband |

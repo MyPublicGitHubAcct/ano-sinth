@@ -352,6 +352,7 @@ double bandPower(std::span<const float> y, double rate, double from, double to)
     return 10.0 * std::log10(p);
 }
 
+// About 0 dB since stage 2: the slots use HeldNoise. Stage 1's table has the loss it cures.
 void noiseLevel()
 {
     heading("5. The Noise waveform, one voice, 48 kHz: its level against 1x, dB", "Filter, band | 2x | 4x | 8x | 16x",

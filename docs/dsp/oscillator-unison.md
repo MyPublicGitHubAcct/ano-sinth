@@ -106,7 +106,7 @@ Each is a **working hypothesis**, recorded with the demo measurement that settle
 | `maxUnisonVoices`, `UnisonLayout`, `unisonLayout(N)` | [unison.hpp](../../libs/dsp/include/anoesis/dsp/oscillators/unison.hpp) | The detune fractions and stereo sides of N voices, as a `constexpr` table built from the reported order strings. The detune fractions are exactly antisymmetric, so ±d pairs are mirror images bit for bit. |
 | `unisonPosition(pan, width, side)` | unison.hpp | O8: Pan + width × side, clipped; the width clamped to [0, 1]; NaN is 0 and the centre. |
 | `NoiseMix`, `unisonNoiseMix(voices, inverted)` | unison.hpp | The 2×2 symmetric square root above, in float. det C is clamped at 0 against rounding; only s² enters S², so an error in s cancels. |
-| `OscillatorSlot<Taps>` | [oscillator_slot.hpp](../../libs/dsp/include/anoesis/dsp/oscillators/oscillator_slot.hpp) | Up to 8 voices, each a `MinBlepOscillator` and a `StereoGain`, plus one `WhiteNoise` and three `LinearSmoother`s for the noise mix. New controls: `setVoices`, `setDetune`, `setStereo`. New queries: `voices()`, `soundingVoices()`, `isVoiceRunning(voice)`, `phaseIncrement(voice)`, `voiceGains(voice)`. |
+| `OscillatorSlot<Taps>` | [oscillator_slot.hpp](../../libs/dsp/include/anoesis/dsp/oscillators/oscillator_slot.hpp) | Up to 8 voices, each a `MinBlepOscillator` and a `StereoGain`, plus one `HeldNoise` (`WhiteNoise` until M1.8) and three `LinearSmoother`s for the noise mix. New controls: `setVoices`, `setDetune`, `setStereo`. New queries: `voices()`, `soundingVoices()`, `isVoiceRunning(voice)`, `phaseIncrement(voice)`, `voiceGains(voice)`. |
 
 ### Per-voice state
 
@@ -128,7 +128,7 @@ A voice count can change while a note sounds (an automated Voices knob, or a pre
 
 ### Noise
 
-With Noise selected, the oscillators are not rendered at all. The slot draws two values per sample from its `WhiteNoise` and mixes them with the three ramped coefficients. The coefficients are recomputed with every control change, from the current voices' target gains. Invert negates them, so it is still the exact negation. With 0 voices the mix ramps to 0 and then nothing is drawn. The sample at which that happens is exact, so a render is the same however it is split into blocks. The noise is seeded with the slot's seed XOR a fixed constant (`noiseSeedSalt`), so it is reproducible and independent of the phase draws.
+With Noise selected, the oscillators are not rendered at all. The slot takes two values per sample from its [`HeldNoise`](white-noise.md#the-same-level-at-every-rate) and mixes them with the three ramped coefficients. The coefficients are recomputed with every control change, from the current voices' target gains. Invert negates them, so it is still the exact negation. With 0 voices the mix ramps to 0 and then nothing is drawn. The sample at which that happens is exact, so a render is the same however it is split into blocks. The noise is seeded with the slot's seed XOR a fixed constant (`noiseSeedSalt`), so it is reproducible and independent of the phase draws.
 
 ### SIMD across voices (Phase 3)
 

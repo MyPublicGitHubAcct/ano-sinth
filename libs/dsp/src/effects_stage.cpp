@@ -110,9 +110,9 @@ void EffectsStage::setImmediately(Param p, float value, std::uint8_t index) noex
 }
 
 void EffectsStage::process(const AudioBlock& out, std::span<const EngineEvent> events, std::size_t base,
-                           std::uint64_t time, std::span<const GlobalSums> grid) noexcept
+                           std::uint64_t time, std::span<const GlobalSums> grid, std::size_t ratio) noexcept
 {
-    const Chunk c{.out = out, .events = events, .base = base, .time = time, .grid = grid};
+    const Chunk c{.out = out, .events = events, .base = base, .time = time, .grid = grid, .ratio = ratio};
     run<0>(c);
     run<1>(c);
     run<2>(c);
@@ -152,7 +152,7 @@ void EffectsStage::run(const Chunk& c) noexcept
             {
                 continue;
             }
-            const auto at = eventSample(e, c.base, n);
+            const auto at = eventSample(e, c.base, n, c.ratio);
             if (at > from)
             {
                 to = at;

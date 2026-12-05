@@ -45,7 +45,7 @@
 #include <anoesis/dsp/control/stereo_gain.hpp>
 #include <anoesis/dsp/core/audio_block.hpp>
 #include <anoesis/dsp/core/process_spec.hpp>
-#include <anoesis/dsp/generators/white_noise.hpp>
+#include <anoesis/dsp/generators/held_noise.hpp>
 #include <anoesis/dsp/math/fast_math.hpp>
 #include <anoesis/dsp/math/pan.hpp>
 #include <anoesis/dsp/math/pitch.hpp>
@@ -90,7 +90,6 @@ using dsp::unisonLayout;
 using dsp::unisonNoiseMix;
 using dsp::unisonPosition;
 using dsp::Waveform;
-using dsp::WhiteNoise;
 
 /// Where a modulated slot reads its own Volume and Pan knobs (question 1).
 enum class KnobSource : std::uint8_t
@@ -352,6 +351,7 @@ public:
         }
         volumeKnob.prepare(spec);
         panKnob.prepare(spec);
+        noise.prepare(spec);
         reset();
     }
 
@@ -1366,8 +1366,7 @@ private:
                 const float a = s.left + ((end.left - s.left) * t);
                 const float c = s.cross + ((end.cross - s.cross) * t);
                 const float b = s.right + ((end.right - s.right) * t);
-                const float n1 = noise.next();
-                const float n2 = noise.next();
+                const auto [n1, n2] = noise.next();
                 left[start + i] += gain[i] * ((a * n1) + (c * n2));
                 right[start + i] += gain[i] * ((c * n1) + (b * n2));
             }
@@ -1400,9 +1399,9 @@ private:
     {
         const bool sounding =
             std::ranges::any_of(presence, [](const LinearSmoother& p) { return p.currentValue() > 0.0f; });
-        for (std::size_t i = 0; sounding && i < 2 * numSamples; ++i)
+        if (sounding)
         {
-            static_cast<void>(noise.next());
+            noise.skip(numSamples);
         }
         skipRamps(numSamples);
         panCached = false;
@@ -1461,8 +1460,7 @@ private:
             const float b = mixRamps[2].currentValue();
             for (std::size_t i = 0; i < numSamples; ++i)
             {
-                const float n1 = noise.next();
-                const float n2 = noise.next();
+                const auto [n1, n2] = noise.next();
                 left[i] += (a * n1) + (c * n2);
                 right[i] += (c * n1) + (b * n2);
             }
@@ -1477,8 +1475,7 @@ private:
             {
                 return;
             }
-            const float n1 = noise.next();
-            const float n2 = noise.next();
+            const auto [n1, n2] = noise.next();
             left[i] += (a * n1) + (c * n2);
             right[i] += (c * n1) + (b * n2);
         }
@@ -1511,10 +1508,7 @@ private:
         {
             return;
         }
-        for (std::size_t i = 0; i < 2 * numSamples; ++i)
-        {
-            static_cast<void>(noise.next());
-        }
+        noise.skip(numSamples);
     }
 
     /// After a skip: each oscillator jumps to the phase it would have had.
@@ -1545,7 +1539,7 @@ private:
     std::array<float, maxUnisonVoices> ratios{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     std::array<VoiceState, maxUnisonVoices> states{VoiceState::on};
     std::array<LinearSmoother, 3> mixRamps{}; // the noise mix: left, cross, right
-    WhiteNoise noise;
+    dsp::HeldNoise noise;                     // held since M1.8 task 5
     Random random;
     Tuning tuning;
     std::size_t count = 1;

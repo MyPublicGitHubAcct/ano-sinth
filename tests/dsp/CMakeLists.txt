@@ -56,6 +56,7 @@ add_executable(anoesis_dsp_tests
     engine/state_report.cpp
     engine/voice_internals.cpp
     engine/synth_effects_test.cpp
+    engine/synth_oversampling_test.cpp
     engine/synth_midi_test.cpp
     engine/synth_modulation_test.cpp
     engine/synth_test.cpp
@@ -102,6 +103,7 @@ add_executable(anoesis_dsp_tests
     filters/keytrack_test.cpp
     filters/ladder_filter_test.cpp
     filters/ladder_stability_test.cpp
+    generators/held_noise_test.cpp
     generators/white_noise_test.cpp
     math/decibels_test.cpp
     math/fast_math_test.cpp
@@ -142,6 +144,7 @@ add_executable(anoesis_dsp_tests
     oscillators/unison_slot_test.cpp
     oscillators/waveform_test.cpp
     output/output_stage_test.cpp
+    resampling/decimator_test.cpp
     resampling/oversampler_test.cpp
     sequencing/arp_clock_candidates_test.cpp
     sequencing/arp_clock_report.cpp

@@ -51,8 +51,9 @@ public:
 
     /// The events of the chunk that starts at `base` in the host's block and
     /// at the absolute sample `time`; `grid` holds its grid points' sums.
+    /// `out` has `ratio` samples per host sample.
     void process(const AudioBlock& out, std::span<const EngineEvent> events, std::size_t base, std::uint64_t time,
-                 std::span<const GlobalSums> grid) noexcept;
+                 std::span<const GlobalSums> grid, std::size_t ratio = 1) noexcept;
 
     [[nodiscard]] effects::MasterEffects& effects() noexcept
     {
@@ -74,6 +75,7 @@ private:
         std::size_t base;
         std::uint64_t time;
         std::span<const GlobalSums> grid;
+        std::size_t ratio;
     };
 
     template <std::size_t I>

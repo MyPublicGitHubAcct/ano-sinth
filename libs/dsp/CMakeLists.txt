@@ -9,6 +9,7 @@ add_library(anoesis_dsp STATIC
     src/denormals.cpp
     src/chorus.cpp
     src/compressor.cpp
+    src/decimator.cpp
     src/delay.cpp
     src/distortion.cpp
     src/effects_stage.cpp

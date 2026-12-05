@@ -120,8 +120,16 @@ def main():
     pass1 = 20000.0 / 88200.0
     # Stage 2 (2x -> 4x): pass 0..20 kHz at 88.2 kHz; images start at 68.2 kHz.
     pass2 = 20000.0 / 176400.0
+    # Stages 3 and 4 (4x -> 8x -> 16x), the same band: the engine's decimator.
+    pass3 = 20000.0 / 352800.0
+    pass4 = 20000.0 / 705600.0
 
-    for label, pass_edge in (("stage 1 (1x <-> 2x)", pass1), ("stage 2 (2x <-> 4x)", pass2)):
+    for label, pass_edge in (
+        ("stage 1 (1x <-> 2x)", pass1),
+        ("stage 2 (2x <-> 4x)", pass2),
+        ("stage 3 (4x <-> 8x)", pass3),
+        ("stage 4 (8x <-> 16x)", pass4),
+    ):
         stop_edge = 0.5 - pass_edge  # a halfband filter is symmetric about 1/4
         transition = 2.0 * (stop_edge - 0.25)
         for count in range(1, 17):

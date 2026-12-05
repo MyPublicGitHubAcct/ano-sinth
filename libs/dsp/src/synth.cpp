@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -250,26 +251,46 @@ Synth::Synth(const MinBlepTable& table, std::uint64_t seed)
     }
 }
 
+void Synth::setOversampling(std::size_t factor) noexcept
+{
+    requestedRatio = std::bit_floor(std::clamp<std::size_t>(factor, 1, Decimator::maxRatio));
+}
+
 void Synth::prepare(const ProcessSpec& spec)
 {
     maxBlock = std::max<std::size_t>(spec.maxBlockSize, 1);
-    const ProcessSpec stereo{.sampleRate = spec.sampleRate, .maxBlockSize = maxBlock, .numChannels = 2};
+    ratio = requestedRatio;
+    const ProcessSpec host{.sampleRate = spec.sampleRate, .maxBlockSize = maxBlock, .numChannels = 2};
+    // The voices' and the effects', and every clock's: `ratio` times the host's.
+    const ProcessSpec stereo{
+        .sampleRate = spec.sampleRate * static_cast<float>(ratio),
+        .maxBlockSize = maxBlock * ratio,
+        .numChannels = 2,
+    };
     for (auto* r : ramps())
     {
         r->prepare(stereo);
     }
     partSolo.prepare(stereo);
     allocator->prepare(stereo);
-    mainVolume.prepare(stereo);
-    peakMeter.prepare(stereo);
-    guard.prepare(stereo);
+    for (auto& d : decimators)
+    {
+        d.setRatio(ratio);
+        d.reset();
+    }
+    const auto highLength = ratio > 1 ? stereo.maxBlockSize : 0;
+    highSamples.assign(highLength * highChannels.size(), 0.0f);
+    highChannels = {highSamples.data(), highSamples.data() + highLength};
+    mainVolume.prepare(host);
+    peakMeter.prepare(host);
+    guard.prepare(host);
     for (std::size_t c = 0; c < channelCount; ++c)
     {
-        arpRouters[c]->prepare(static_cast<double>(spec.sampleRate));
+        arpRouters[c]->prepare(static_cast<double>(stereo.sampleRate));
         auto& controllers = state->controllers[c];
-        controllers.modWheel.prepare(static_cast<double>(spec.sampleRate));
-        controllers.aftertouch.prepare(static_cast<double>(spec.sampleRate));
-        controllers.stepVelocity.prepare(static_cast<double>(spec.sampleRate));
+        controllers.modWheel.prepare(static_cast<double>(stereo.sampleRate));
+        controllers.aftertouch.prepare(static_cast<double>(stereo.sampleRate));
+        controllers.stepVelocity.prepare(static_cast<double>(stereo.sampleRate));
     }
     for (auto& l : state->freeLfos)
     {
@@ -277,9 +298,9 @@ void Synth::prepare(const ProcessSpec& spec)
     }
     globals->prepare(stereo);
     effectsStage->prepare(stereo);
-    globalSums.assign(GlobalSources::gridPoints(0, maxBlock) + 1, GlobalSums{});
-    sampleRate = static_cast<double>(spec.sampleRate);
-    fadeSamples = Voice::gridSamples * ((2 * modulation::routeCrossfadeSegments(spec.sampleRate)) + 2);
+    globalSums.assign(GlobalSources::gridPoints(0, stereo.maxBlockSize) + 1, GlobalSums{});
+    sampleRate = static_cast<double>(stereo.sampleRate);
+    fadeSamples = Voice::gridSamples * ((2 * modulation::routeCrossfadeSegments(stereo.sampleRate)) + 2);
     restartModulation();
     noteCount = 0;
     clock = 0;
@@ -311,6 +332,10 @@ void Synth::reset() noexcept
         r->reset();
     }
     partSolo.setImmediately(soloOn, selectedPart);
+    for (auto& d : decimators)
+    {
+        d.reset();
+    }
     mainVolume.reset();
     peakMeter.reset();
     guard.reset();
@@ -785,7 +810,8 @@ bool Synth::isAtRest() const noexcept
 {
     return allocator->activeNotes() == 0 && carriedCount == 0 &&
            std::ranges::none_of(arpRouters, [](const auto& r) { return r->arpeggiator().playing(); }) &&
-           effectsStage->effects().isAtRest();
+           effectsStage->effects().isAtRest() &&
+           std::ranges::all_of(decimators, [](const auto& d) { return d.isAtRest(); });
 }
 
 std::array<LinearSmoother*, 12> Synth::ramps() noexcept
@@ -840,11 +866,26 @@ void Synth::process(const AudioBlock& out, std::span<const EngineEvent> events) 
 
 void Synth::processChunk(const AudioBlock& out, std::span<const EngineEvent> events, std::size_t base) noexcept
 {
-    out.clear();
+    // At 1x the voices and the effects write straight into the host's block.
+    const bool direct = ratio == 1;
+    const auto high = direct ? out : AudioBlock{highChannels.data(), highChannels.size(), out.numSamples() * ratio};
+    high.clear();
     globalSumCount = 0;
-    renderVoices(out, events, base);
-    effectsStage->process(out, events, base, streamTime, std::span{globalSums}.first(globalSumCount));
+    renderVoices(high, events, base);
+    effectsStage->process(high, events, base, streamTime, std::span{globalSums}.first(globalSumCount), ratio);
+    if (!direct)
+    {
+        decimate(high, out);
+    }
     renderOutput(out, events, base);
+}
+
+void Synth::decimate(const AudioBlock& high, const AudioBlock& out) noexcept
+{
+    for (std::size_t c = 0; c < std::min(decimators.size(), out.numChannels()); ++c)
+    {
+        decimators[c].process(high.channel(c), out.channel(c));
+    }
 }
 
 void Synth::handOver(const AudioBlock& out, std::size_t from, std::size_t to) noexcept
@@ -930,7 +971,7 @@ void Synth::beginStream(std::span<const EngineEvent> events, std::size_t base, s
 
 std::size_t Synth::sampleIn(const EngineEvent& e) const noexcept
 {
-    const auto at = eventSample(e, streamBase, streamLength);
+    const auto at = eventSample(e, streamBase, streamLength, ratio);
     return atLastSampleAtLatest(e) ? std::min(at, std::max<std::size_t>(streamLength, 1) - 1) : at;
 }
 
@@ -944,7 +985,7 @@ std::size_t Synth::nextKnobSample() noexcept
         {
             continue;
         }
-        const auto at = eventSample(e, streamBase, streamLength);
+        const auto at = eventSample(e, streamBase, streamLength, ratio);
         if (splitsNow(e))
         {
             return at;
@@ -961,7 +1002,7 @@ std::size_t Synth::nextRouteChange() noexcept
     {
         ++routeCursor;
     }
-    return routeCursor < stream.size() ? eventSample(stream[routeCursor], streamBase, streamLength) : none;
+    return routeCursor < stream.size() ? eventSample(stream[routeCursor], streamBase, streamLength, ratio) : none;
 }
 
 std::size_t Synth::nextStepValue() const noexcept

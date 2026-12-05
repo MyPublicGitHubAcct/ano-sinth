@@ -98,7 +98,7 @@ The library enforces no Sylenth1 ranges, so it stays reusable, and the open ques
 
 - **Not in `MinBlepOscillator`.** The oscillator stays a mono, single-voice band-limited source. Putting volume and pan inside it would make every unison voice stereo and repeat the gain work 8 times per oscillator.
 - **Not in the voice.** The controls belong to each of the four oscillators, and unison detune and stereo spread sit between an oscillator's tuning and its pan. Drift is the voice's, not the slot's: one `PitchDrift` per voice, added to the note it gives all four slots ([oscillator-drift.md](oscillator-drift.md)).
-- **The slot is what unison extended.** It now holds up to 8 oscillators, each with its own `StereoGain`, plus one `WhiteNoise` for the Noise waveform ([oscillator-unison.md](oscillator-unison.md), [oscillator-waveforms.md](oscillator-waveforms.md#noise-lives-alongside-the-oscillator-not-in-it)).
+- **The slot is what unison extended.** It now holds up to 8 oscillators, each with its own `StereoGain`, plus one `HeldNoise` for the Noise waveform ([oscillator-unison.md](oscillator-unison.md), [oscillator-waveforms.md](oscillator-waveforms.md#noise-lives-alongside-the-oscillator-not-in-it)).
 
 The design leaves the later work open:
 

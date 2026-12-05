@@ -6,6 +6,25 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-04: M1.8 task 5, the oversampling options, as built
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-oversampling]"`, 100 samples per benchmark, three runs; the table gives each row's median.
+- **What is measured** ([engine-oversampling.md](../dsp/engine-oversampling.md#cpu-and-memory-as-built)): stage 1's setup on the library's `Synth`, beside the prototype in the same runs, µs a block.
+
+| | 1× | 2× | 4× | 8× | 16× |
+|---|---:|---:|---:|---:|---:|
+| 16 voices, every effect off, prototype | 1,034 | 1,923 | 3,408 | 6,478 | 12,790 |
+| 16 voices, every effect off, library | 1,040 | 1,984 | 3,382 | 6,506 | 12,789 |
+| no voice, every effect on, prototype | 224 | 455 | 952 | 2,018 | 4,102 |
+| no voice, every effect on, library | 225 | 451 | 946 | 1,997 | 4,088 |
+
+### Observations
+
+- A noise slot alone, the best of 20 timings: 1.96 ns a sample at 48 kHz (before `HeldNoise`: 2.16), and 1.20 at 192 kHz (before: 2.16).
+- Memory at `prepare()`: 2.5, 4.9, 9.9, 19.7 and 39.4 MiB at 1× to 16× (blocks of 512 at 48 kHz).
+
+---
+
 ## 2026-12-04: M1.8 task 5, the oversampling options, stage 1
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; `relwithdebinfo`. `tools/bench.sh "[engine-oversampling]"`, 100 samples per benchmark, three runs; the table gives each row's median.

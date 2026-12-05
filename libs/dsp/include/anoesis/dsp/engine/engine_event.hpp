@@ -239,10 +239,13 @@ struct EngineEvent
 };
 
 /// An event's sample in the chunk that starts at `base` and is `n` long: one
-/// before the chunk at its start, one past it at its end.
-[[nodiscard]] constexpr std::size_t eventSample(const EngineEvent& e, std::size_t base, std::size_t n) noexcept
+/// before the chunk at its start, one past it at its end. `ratio` is the
+/// chunk's samples per host sample (`n` counts them; offsets and `base` are the
+/// host's).
+[[nodiscard]] constexpr std::size_t eventSample(const EngineEvent& e, std::size_t base, std::size_t n,
+                                                std::size_t ratio = 1) noexcept
 {
-    return std::min(e.offset - std::min(e.offset, base), n);
+    return std::min(std::min(e.offset - std::min(e.offset, base), n) * ratio, n);
 }
 
 } // namespace anoesis::dsp::engine

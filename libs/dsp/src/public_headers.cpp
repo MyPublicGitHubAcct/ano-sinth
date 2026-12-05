@@ -35,6 +35,7 @@
 #include <anoesis/dsp/filters/keytrack.hpp>
 #include <anoesis/dsp/filters/ladder_filter.hpp>
 #include <anoesis/dsp/filters/ladder_solver.hpp>
+#include <anoesis/dsp/generators/held_noise.hpp>
 #include <anoesis/dsp/generators/white_noise.hpp>
 #include <anoesis/dsp/library.hpp>
 #include <anoesis/dsp/math/decibels.hpp>
@@ -60,6 +61,7 @@
 #include <anoesis/dsp/output/main_volume.hpp>
 #include <anoesis/dsp/output/output_guard.hpp>
 #include <anoesis/dsp/output/peak_meter.hpp>
+#include <anoesis/dsp/resampling/decimator.hpp>
 #include <anoesis/dsp/resampling/halfband.hpp>
 #include <anoesis/dsp/resampling/oversampler.hpp>
 #include <anoesis/dsp/sequencing/arp_clock.hpp>

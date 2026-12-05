@@ -6,7 +6,7 @@ M1.8 task 5. Sylenth1 v3.050 added two oversampling settings, one for real-time 
 - the prototype and its candidates;
 - what they measured, and the recommendations.
 
-**Status:** stage 1 done and decided by the project owner (2026-12-04; [the decision](#the-decision)): every recommendation.
+**Status:** done (2026-12-04). The project owner chose every recommendation ([the decision](#the-decision)), and stage 2 built it in `libs/dsp` ([as built](#as-built)).
 
 Read [oversampling.md](oversampling.md), [engine.md](engine.md) and [filters.md](filters.md) first.
 
@@ -139,7 +139,7 @@ A render sounds like the playback, "slightly different", as the developer says o
 
 ### 5. Noise
 
-**A flaw.** The Noise waveform loses 3 dB with each doubling. It already does so when the host itself runs at 96 kHz. The level of one voice, in dB relative to 1×:
+**A flaw, now fixed.** The Noise waveform lost 3 dB with each doubling, also when the host itself ran at 96 kHz. This table is from before the fix; the report now prints about 0 dB. The level of one voice, in dB relative to 1×:
 
 | Filter, band | 2× | 4× | 8× | 16× |
 |---|---:|---:|---:|---:|
@@ -152,7 +152,7 @@ Four ways to make the noise, through LP24 at 2 kHz, in dB relative to 1×. The l
 
 | Noise | Drive 1, 4× | Drive 1, 16× | Drive 8, 4× | Drive 8, 16× | 10–20 kHz, 16× |
 |---|---:|---:|---:|---:|---:|
-| drawn at N× (today) | −6.1 | −12.1 | −6.1 | −12.1 | −12.1 |
+| drawn at N× (before stage 2) | −6.1 | −12.1 | −6.1 | −12.1 | −12.1 |
 | the same, times √N | −2.7 | −7.1 | −5.8 | −11.7 | 0.0 |
 | **drawn at the host's rate, each value held N samples** | 0.0 | 0.0 | 0.0 | 0.0 | −1.5 |
 | drawn at the host's rate, upsampled | −0.4 | −0.4 | −0.6 | −0.6 | 0.0 |
@@ -198,6 +198,46 @@ The project owner chose every recommendation on 2026-12-04 (Decisions log):
 - **Noise (row 9): each value is held**, so its level doesn't depend on the rate. Nothing changes at 44.1 and 48 kHz.
 
 Rows 1–6 follow from the measurements and earlier decisions. The prototype's default settings are the decision. EN17–EN19 stay open for what Sylenth1 does.
+
+## As built
+
+Stage 2 (2026-12-04) built the decision in `libs/dsp`. It is bit for bit the prototype at 2×, 4×, 8× and 16× and at host blocks of 1, 37 and 4,096. At 1× the engine is what it was, but for the noise at host rates of 88.2 kHz and above.
+
+### The engine
+
+- **`Synth::setOversampling()`** takes 1, 2, 4, 8 or 16 and applies at the next `prepare()`. The engine itself starts at 1×. The 2× and 4× defaults are the plugin's, which picks one each time it is prepared.
+- **Everything before the decimator is prepared at N×.** Event offsets are multiplied by N as they are read, so the host still gives them in its own samples.
+- **[`Decimator`](../../libs/dsp/include/anoesis/dsp/resampling/decimator.hpp)** halves the rate once to four times. It is one channel, so the engine has two.
+- **`isAtRest()`** now waits for the decimators too, so silence is still exact.
+
+### The noise
+
+[`HeldNoise`](../../libs/dsp/include/anoesis/dsp/generators/held_noise.hpp) replaces `WhiteNoise` in the oscillator slots. It holds each value for the largest power of two of samples that keeps new values at 44.1 kHz or above: 2 samples at 96 kHz, 4 at 192 kHz. Below 88.2 kHz it gives `WhiteNoise`'s values to the bit. Below 1 kHz, the level is within 0.004 dB at every factor and rate.
+
+### CPU and memory as built
+
+Stage 1's setup, µs a block of 512 at 48 kHz (a block lasts 10,667 µs), the median of three runs.
+
+| | 1× | 2× | 4× | 8× | 16× |
+|---|---:|---:|---:|---:|---:|
+| 16 voices, prototype | 1,034 | 1,923 | 3,408 | 6,478 | 12,790 |
+| 16 voices, library | 1,040 | 1,984 | 3,382 | 6,506 | 12,789 |
+| every effect on, prototype | 224 | 455 | 952 | 2,018 | 4,102 |
+| every effect on, library | 225 | 451 | 946 | 1,997 | 4,088 |
+
+- 16 voices take 19% of a core at 2×, the default in real time, and 120% at 16×, which is for rendering only.
+- A noise slot costs 1.96 ns a sample at 48 kHz (before: 2.16) and 1.20 at 192 kHz.
+- `prepare()` allocates what stage 1's table says, 2.5 MiB at 1× to 39.4 MiB at 16×.
+
+### The tests
+
+- [`synth_oversampling_test.cpp`](../../tests/dsp/engine/synth_oversampling_test.cpp): the prototype's busy scripts to the bit, with no allocation, nothing dropped and the guard at 0; the factor taken at `prepare()`; exact rest; the meter; the noise's level.
+- [`decimator_test.cpp`](../../tests/dsp/resampling/decimator_test.cpp): the passband and the rejection, any block size, exact rest.
+- [`held_noise_test.cpp`](../../tests/dsp/generators/held_noise_test.cpp): the hold at each rate, and a skip in the middle of one.
+
+**Red against a stub:** 8 cases failed before the engine was built.
+
+**21 deliberate breaks.** The tests caught 14 at first. Six got through, and each now has a test: preparing again while a note rings, the meter's fall, a removed route's crossfade at N×, the decimator's flush grid after `reset()`, and the noise's `reset()` and `setSeed()` in the middle of a hold. The last one changes nothing, because the guard doesn't use the sample rate.
 
 ## What this pushes on
 

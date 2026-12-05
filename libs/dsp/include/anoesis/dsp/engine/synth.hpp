@@ -21,6 +21,7 @@
 #include <anoesis/dsp/output/main_volume.hpp>
 #include <anoesis/dsp/output/output_guard.hpp>
 #include <anoesis/dsp/output/peak_meter.hpp>
+#include <anoesis/dsp/resampling/decimator.hpp>
 #include <anoesis/dsp/sequencing/arp_clock.hpp>
 #include <anoesis/dsp/sequencing/arp_pattern.hpp>
 #include <anoesis/dsp/sequencing/arp_router.hpp>
@@ -50,7 +51,9 @@
 /// routes, the mod envelopes' and LFOs' knobs, and each channel's mod wheel,
 /// channel pressure and Step Velocity. Task 4, the master effects (decided
 /// 2026-12-04; docs/dsp/engine-effects.md): the chain, the global
-/// destinations and the at-rest check.
+/// destinations and the at-rest check. Task 5, the oversampling options
+/// (decided 2026-12-04; docs/dsp/engine-oversampling.md): everything before
+/// Main Volume at N times the host's rate.
 namespace anoesis::dsp::engine
 {
 
@@ -101,6 +104,16 @@ public:
     void configureArp(const sequencing::PatternSettings& pattern, const sequencing::ArpSteps& steps,
                       const sequencing::ArpClockSettings& clock) noexcept;
 
+    /// How many times the host's rate the voices and the master effects run at
+    /// (the v3 oversampling options): 1, 2, 4, 8 or 16; anything else, the one
+    /// below. Takes effect at the next prepare().
+    void setOversampling(std::size_t factor) noexcept;
+    /// The factor prepare() took.
+    [[nodiscard]] std::size_t oversampling() const noexcept
+    {
+        return ratio;
+    }
+
     /// Call before processing, and again for a new sample rate. Allocates the
     /// effects' buffers; nothing allocates after it.
     void prepare(const ProcessSpec& spec);
@@ -142,12 +155,12 @@ public:
     {
         return guard.count();
     }
-    /// Samples rendered since reset().
+    /// Samples rendered since reset(), oversampling() of them to a host sample.
     [[nodiscard]] std::uint64_t time() const noexcept
     {
         return clock;
     }
-    /// A channel's Step Velocity, a ramp at absolute samples.
+    /// A channel's Step Velocity, a ramp at time()'s samples.
     [[nodiscard]] const modulation::ControllerRamp& stepVelocity(int channel = 0) const noexcept
     {
         return state->controllers[channelIndex(channel)].stepVelocity;
@@ -243,6 +256,7 @@ private:
     }
     [[nodiscard]] std::array<LinearSmoother*, 12> ramps() noexcept;
     [[nodiscard]] VoiceKnobs knobs() const noexcept;
+    void decimate(const AudioBlock& high, const AudioBlock& out) noexcept;
     void processChunk(const AudioBlock& out, std::span<const EngineEvent> events, std::size_t base) noexcept;
     void renderVoices(const AudioBlock& out, std::span<const EngineEvent> events, std::size_t base) noexcept;
     void renderOutput(const AudioBlock& out, std::span<const EngineEvent> events, std::size_t base) noexcept;
@@ -265,7 +279,7 @@ private:
     OutputGuard guard;
     std::array<VoiceEvent, noteCapacity> notes{};
     std::size_t noteCount = 0;
-    std::size_t maxBlock = 4096;
+    std::size_t maxBlock = 4096; ///< host samples
     std::uint64_t clock = 0;
 
     // Task 2.
@@ -299,6 +313,13 @@ private:
     std::unique_ptr<EffectsStage> effectsStage;
     std::vector<GlobalSums> globalSums; ///< the chunk's grid points'
     std::size_t globalSumCount = 0;
+
+    // Task 5.
+    std::size_t requestedRatio = 1;
+    std::size_t ratio = 1;
+    std::array<Decimator, 2> decimators{};
+    std::vector<float> highSamples; ///< the chunk at `ratio` times the host's rate
+    std::array<float*, 2> highChannels{};
 
     // The stream over one chunk.
     std::span<const EngineEvent> stream;

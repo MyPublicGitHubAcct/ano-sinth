@@ -7,7 +7,7 @@
 #include <anoesis/dsp/control/stereo_gain.hpp>
 #include <anoesis/dsp/core/audio_block.hpp>
 #include <anoesis/dsp/core/process_spec.hpp>
-#include <anoesis/dsp/generators/white_noise.hpp>
+#include <anoesis/dsp/generators/held_noise.hpp>
 #include <anoesis/dsp/math/pan.hpp>
 #include <anoesis/dsp/math/pitch.hpp>
 #include <anoesis/dsp/math/random.hpp>
@@ -60,9 +60,10 @@ namespace anoesis::dsp
 /// - Changing the voice count while the slot sounds fades the voices that go
 ///   in or out over the gain ramp (10 ms), so it does not click. The voices
 ///   that stay keep running, at their new detune and position.
-/// - Noise: one WhiteNoise per slot. Two independent noise draws per sample
-///   are mixed (unisonNoiseMix()) to the power and the left/right
-///   correlation that N noise voices at the voices' gains would have.
+/// - Noise: one HeldNoise per slot, as loud at every sample rate. Its two
+///   independent values per sample are mixed (unisonNoiseMix()) to the power
+///   and the left/right correlation that N noise voices at the voices' gains
+///   would have.
 ///   Detune, Phase, and Retrig do not apply.
 ///
 /// Volume, pan, and invert are smoothed per voice by a StereoGain (10 ms
@@ -171,6 +172,7 @@ public:
         {
             ramp.prepare(spec);
         }
+        noise.prepare(spec);
         reset();
     }
 
@@ -1136,8 +1138,7 @@ private:
                 const float a = s.left + ((end.left - s.left) * t);
                 const float c = s.cross + ((end.cross - s.cross) * t);
                 const float b = s.right + ((end.right - s.right) * t);
-                const float n1 = noise.next();
-                const float n2 = noise.next();
+                const auto [n1, n2] = noise.next();
                 left[start + i] += gain[i] * ((a * n1) + (c * n2));
                 right[start + i] += gain[i] * ((c * n1) + (b * n2));
             }
@@ -1160,9 +1161,9 @@ private:
         catchUp();
         const bool sounding =
             std::ranges::any_of(presence, [](const LinearSmoother& p) { return p.currentValue() > 0.0f; });
-        for (std::size_t i = 0; sounding && i < 2 * numSamples; ++i)
+        if (sounding)
         {
-            static_cast<void>(noise.next());
+            noise.skip(numSamples);
         }
         lagging += numSamples;
         panCached = false;
@@ -1221,8 +1222,7 @@ private:
             const float b = mixRamps[2].currentValue();
             for (std::size_t i = 0; i < numSamples; ++i)
             {
-                const float n1 = noise.next();
-                const float n2 = noise.next();
+                const auto [n1, n2] = noise.next();
                 left[i] += (a * n1) + (c * n2);
                 right[i] += (c * n1) + (b * n2);
             }
@@ -1237,8 +1237,7 @@ private:
             {
                 return;
             }
-            const float n1 = noise.next();
-            const float n2 = noise.next();
+            const auto [n1, n2] = noise.next();
             left[i] += (a * n1) + (c * n2);
             right[i] += (c * n1) + (b * n2);
         }
@@ -1271,10 +1270,7 @@ private:
         {
             return;
         }
-        for (std::size_t i = 0; i < 2 * numSamples; ++i)
-        {
-            static_cast<void>(noise.next());
-        }
+        noise.skip(numSamples);
     }
 
     /// After a skip: each oscillator jumps to the phase it would have had.
@@ -1305,7 +1301,7 @@ private:
     std::array<float, maxUnisonVoices> ratios{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     std::array<VoiceState, maxUnisonVoices> states{VoiceState::on};
     std::array<LinearSmoother, 3> mixRamps{}; // the noise mix: left, cross, right
-    WhiteNoise noise;
+    HeldNoise noise;
     Random random;
     Tuning tuning;
     std::size_t count = 1;
