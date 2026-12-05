@@ -6,7 +6,7 @@ M1.8 task 5. Sylenth1 v3.050 added two oversampling settings, one for real-time 
 - the prototype and its candidates;
 - what they measured, and the recommendations.
 
-**Status:** stage 1 done (2026-12-04). The recommendations wait for the project owner.
+**Status:** stage 1 done and decided by the project owner (2026-12-04; [the decision](#the-decision)): every recommendation.
 
 Read [oversampling.md](oversampling.md), [engine.md](engine.md) and [filters.md](filters.md) first.
 
@@ -189,6 +189,15 @@ For the project owner to choose:
 7. **What runs at N×: the whole engine.** It is what Sylenth1 does (the reverb improves), and the distortion then improves too. At 2× it costs 2.1% of a core more than the voices alone. The alternatives: the first three effects (no improvement in the reverb), or the voices alone (none in any effect).
 8. **The defaults: 2× in real time, 4× for rendering.** Sylenth1's filters run at 2× even at its default setting, so 2× is our match for it. The cost is real: 16 voices go from 10% of a core to 19%. The alternative is 1× in real time, as M1.3 decided before this evidence.
 9. **Noise: each value held**, for as many samples as the rate is above 44.1 or 48 kHz. The level is then the same at every factor and host rate. Renders at 44.1 and 48 kHz don't change. Upsampled noise has a flatter top octave, and needs filters in every noise slot.
+
+## The decision
+
+The project owner chose every recommendation on 2026-12-04 (Decisions log):
+- **What runs at N× (row 7): the whole engine**, the voices and every effect.
+- **The defaults (row 8): 2× in real time, 4× for rendering.** This replaces M1.3's 1×.
+- **Noise (row 9): each value is held**, so its level doesn't depend on the rate. Nothing changes at 44.1 and 48 kHz.
+
+Rows 1–6 follow from the measurements and earlier decisions. The prototype's default settings are the decision. EN17–EN19 stay open for what Sylenth1 does.
 
 ## What this pushes on
 
