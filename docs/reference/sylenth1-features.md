@@ -1195,7 +1195,7 @@ Source: [official changelog](https://lennardigital.com/sylenth1/whatsnew.php). T
 - v3.029 and later: drag-and-drop preset loading. Option to load presets by file name.
 
 **Host and MIDI**
-- v3.008: sample-accurate automation, "if the host supports it" (the developer, 2016). See [§16](#16-the-engine-m18) (EN1–EN3).
+- v3.008: sample-accurate automation, "if the host supports it" (the developer, 2016). See [§16](#16-the-engine-m18) (EN1–EN3) and [§17](#the-host-bridge-what-is-known) (HB1–HB4).
 - v3.008, v3.050, v3.063, v3.072: MIDI learn by Ctrl-click, a MIDI-learn auto-switch option, MIDI learn for bank and program select, and MIDI learn for pitch bend.
 - v3.050: better host automation of buttons and option controls.
 
@@ -1225,7 +1225,7 @@ What Sylenth1's sources say about how the engine as a whole takes its events, an
 
 | # | Question | Working hypothesis | Measurement that settles it |
 |---|---|---|---|
-| EN1 | Does an automation step take effect at its sample, at any buffer size? | Yes, in a host that sends offsets (v3.008). | In a DAW that sends sample-accurate VST3 automation (Reaper, Bitwig), step Main Volume from 0 to 10 at a known sample in the middle of a block, render at buffer sizes 64, 512 and 2048, and find the output's onset against the step's sample. The same in a host or format that sends block-start values (AU). |
+| EN1 | Does an automation step take effect at its sample, at any buffer size? | Yes, in a host that sends offsets (v3.008). *M1.9 task 3 (2026-12-06, [host-bridge.md](../interop/host-bridge.md)): JUCE 9.0.5 drops every offset, so ours needs a patch to its wrappers to match (measured: block-start delivery −29 dB from exact at a block of 64, as loud as the output at 4096). The protocol now has a second part for dense automation (HB4).* | In a DAW that sends sample-accurate VST3 automation (Reaper, Bitwig), step Main Volume from 0 to 10 at a known sample in the middle of a block, render at buffer sizes 64, 512 and 2048, and find the output's onset against the step's sample. The same in a host or format that sends block-start values (AU). Then dense automation (HB4): a 1/32 gate on Main Volume and a drawn Cutoff curve at buffers 64 and 2048, against the lane. |
 | EN2 | Is a stepped automation change ramped (v3.008's "Clicks and pops… fixed"), and over how long? | Every knob ramps over about 10 ms (E8, the knobs' 10 ms ramps). | The same render with a sustained saw and a Cutoff step: the time from the step's sample to 90% of the new response. |
 | EN3 | When a parameter changes at a note-on's sample, does the note start with the new value? | Yes. | Automate Attack from 0 to 5 at the note-on's sample (the DAW's automation point exactly on the note); render; compare the attack with the note played after the change. |
 
@@ -1267,7 +1267,7 @@ The prototypes and measurements are in [engine-midi.md](../dsp/engine-midi.md) (
 
 ## 17. The parameter layer (M1.9)
 
-Gathered for M1.9 task 1 (2026-12-05): what Sylenth1 shows a host, for the parameter layer between the host and the engine. The prototypes and measurements are in [parameters.md](../interop/parameters.md). What JUCE 9.0.5 does with parameters is read in `external/JUCE` and recorded there, not here.
+Gathered for M1.9 task 1 (2026-12-05): what Sylenth1 shows a host, for the parameter layer between the host and the engine. The prototypes and measurements are in [parameters.md](../interop/parameters.md). Task 2 added [the parameter table](#the-parameter-table-what-is-known), task 3 [the host bridge](#the-host-bridge-what-is-known) (HB1–HB4). What JUCE 9.0.5 does with parameters is read in `external/JUCE` and recorded there, not here.
 
 ### Host parameters: what is known
 
@@ -1300,3 +1300,23 @@ Gathered for M1.9 task 2 (2026-12-06). The prototype and its measurements are in
 
 No new questions: what the demo must still settle for the table is HP2, HP3, L1 (stepped or smoothed), L6, S1, S14, K13 and V9.
 
+
+### The host bridge: what is known
+
+Gathered for M1.9 task 3 (2026-12-06): what Sylenth1 does with what a host says about time (automation points, the tempo, the transport). The prototype and its measurements are in [host-bridge.md](../interop/host-bridge.md), which also records what JUCE 9.0.5's wrappers do. The automation entries of [§16](#the-engines-events-what-is-known) stand; this adds the tempo and the transport.
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| Automation | v3.008: "Sample accurate automation added", "if the host supports it" (the developer, 2016); v3.067 fixed an AU automation issue. See [§16](#the-engines-events-what-is-known) and EN1. | Official changelog; Lennard, KVR | High that points take effect at their samples where the host sends offsets. Nothing on how a slope between points is followed (HB4). |
+| The tempo | "Sylenth1 locks to host tempo, but not to song position" (the developer, 2017). v3.040: an "Arpeggiator host tempo sync problem" fixed. See [§8](#8-tempo-sync-pp-12-20). | Lennard, KVR; official changelog | High that sync follows the tempo and never the position (decided for ours in M1.2 and M1.6). Nothing on a tempo that changes inside a block. |
+| A start in Logic | Urs Heckmann (u-he): "I quickly tried Serum, Sylenth and Logic instruments in Logic, and all of them reset on playback start. Notes that are held are cut off." | U. Heckmann, KVR [p=8878105](https://www.kvraudio.com/forum/viewtopic.php?p=8878105), 1 April 2024 | Medium–low for Sylenth1 on its own: one third-party quick test in one host, and Logic resets its AUs at a start (`AudioUnitReset`), so it says what Logic does to Sylenth1, not whether Sylenth1 resets itself (HB1). |
+| A stop, a loop, a locate | Nothing found: not in the manual, the changelog, or the developer's posts. | The manual, the changelog, KVR and web searches (2026-12-06) | — (HB2, HB3). |
+
+### The host bridge: questions
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| HB1 | Does Sylenth1 reset itself (its delay and reverb tails, its free LFOs, held notes) when playback starts, in a host that doesn't reset it? | **No**: it follows the host's reset (Logic's, Urs's report) and reads nothing of the transport (the developer's "not to song position"). *M1.9 task 3 (2026-12-06, [host-bridge.md](../interop/host-bridge.md)): the prototype's reset at a start makes a passage the same to the bit whatever came before, and cuts a loop's delay tail in one sample.* | In a VST3 host that doesn't reset at a start (REAPER, with "Reset plugins on stop" off): delay at Feedback 60%, a note that ends 0.1 s before the song's start, played to its end, stopped and started again: does the tail come back at the start? Repeat in Logic (AU) for Urs's case. |
+| HB2 | What does a stop do to notes still held and to tails? | **Nothing of its own**: the host's note-offs release the notes; the tails ring on. | A long Release and the delay on; a MIDI note that spans the stop point; stop: does the note release, is it cut, or does it hold? Then a host that sends no note-off at a stop (or a note held on a keyboard during the stop). |
+| HB3 | A loop or a locate while the delay rings: does the tail cross the jump? | **Yes**: nothing of the position is read. | A loop of one bar with a note that ends 0.1 s before the loop's end, delay at Feedback 60%: the 0.1 s after the loop point, against the same bar played once. Then a locate during the tail. |
+| HB4 | How finely does it follow dense automation: a step per host point, or the host's line? | **The host's line** (v3.008; ours: ramps on a 32-sample grid, recommended). | EN1's protocol extended: a 1/32 gate on Main Volume and a drawn Cutoff curve, rendered at buffers 64 and 2048 in a VST3 host that sends offsets: the output's envelope against the lane, and the two renders against each other. A staircase at 2048 that isn't there at 64 means steps per point. |

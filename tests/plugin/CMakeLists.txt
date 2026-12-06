@@ -11,6 +11,11 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.9 task 2, stage 2: the parameter table as decided.
     parameter_table_test.cpp
     menu_keys_test.cpp
+    # M1.9 task 3, stage 1: the host bridge's candidates on task 2's plugin
+    # (docs/interop/host-bridge.md).
+    bridge_candidates.cpp
+    bridge_candidates_test.cpp
+    bridge_report.cpp
     # M1.9 task 2, stage 1: the full parameter table on task 1's layer
     # (docs/interop/parameter-table.md).
     table_candidates.cpp

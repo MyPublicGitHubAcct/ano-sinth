@@ -19,3 +19,7 @@
 *.ttf  binary
 *.otf  binary
 *.pdf  binary
+
+# Patches against upstream sources keep their bytes: JUCE's VST3 wrapper has
+# CRLF line endings, and a normalised patch no longer applies to it.
+*.patch -text

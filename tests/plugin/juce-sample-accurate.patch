@@ -1,0 +1,141 @@
+diff --git a/modules/juce_audio_plugin_client/juce_audio_plugin_client_AU_1.mm b/modules/juce_audio_plugin_client/juce_audio_plugin_client_AU_1.mm
+index 374e623c24..e9ea6b83fc 100644
+--- a/modules/juce_audio_plugin_client/juce_audio_plugin_client_AU_1.mm
++++ b/modules/juce_audio_plugin_client/juce_audio_plugin_client_AU_1.mm
+@@ -1200,7 +1200,9 @@ ComponentResult SetParameter (AudioUnitParameterID inID,
+ 
+     // No idea what this method actually does or what it should return. Current Apple docs say nothing about it.
+     // (Note that this isn't marked 'override' in case older versions of the SDK don't include it)
+-    bool CanScheduleParameters() const override          { return false; }
++    // Patched: the host's scheduled events are kept for Render() to pass on
++    // with their offsets (immediate events are still applied at once).
++    bool CanScheduleParameters() const override          { return true; }
+ 
+     //==============================================================================
+     bool SupportsTail() override                         { return true; }
+@@ -1545,6 +1547,32 @@ ComponentResult Render (AudioUnitRenderActionFlags& ioActionFlags,
+             incomingEvents.swapWith (midiEvents);
+         }
+ 
++        // pass on the scheduled parameter events, with their offsets
++        for (const auto& event : GetParamEventList())
++        {
++            if (event.scope != kAudioUnitScope_Global)
++                continue;
++
++            if (auto* param = getParameterForAUParameterID (event.parameter))
++            {
++                const auto index = param->getParameterIndex();
++                const auto scale = getMaximumParameterValue (param);
++
++                if (event.eventType == kParameterEvent_Immediate)
++                {
++                    juceFilter->automationPoint (index, (int) event.eventValues.immediate.bufferOffset,
++                                                 event.eventValues.immediate.value / scale, 0);
++                }
++                else
++                {
++                    const auto& ramp = event.eventValues.ramp;
++                    juceFilter->automationPoint (index, (int) ramp.startBufferOffset, ramp.startValue / scale, 0);
++                    juceFilter->automationPoint (index, (int) ramp.startBufferOffset + (int) ramp.durationInFrames,
++                                                 ramp.endValue / scale, (int) ramp.durationInFrames);
++                }
++            }
++        }
++
+         // process audio
+         processBlock (audioBuffer.getBuffer (nFrames), midiEvents);
+ 
+diff --git a/modules/juce_audio_plugin_client/juce_audio_plugin_client_AUv3.mm b/modules/juce_audio_plugin_client/juce_audio_plugin_client_AUv3.mm
+index 511b9e8774..ecc704a9c9 100644
+--- a/modules/juce_audio_plugin_client/juce_audio_plugin_client_AUv3.mm
++++ b/modules/juce_audio_plugin_client/juce_audio_plugin_client_AUv3.mm
+@@ -1522,6 +1522,12 @@ void processEvents (const AURenderEvent *__nullable realtimeEventListHead, [[may
+                     if (auto* p = getJuceParameterForAUAddress (paramEvent.parameterAddress))
+                     {
+                         auto normalisedValue = paramEvent.value / getMaximumParameterValue (*p);
++                        const auto ramp = event->head.eventType == AURenderEventParameterRamp
++                                              ? (int) paramEvent.rampDurationSampleFrames
++                                              : 0;
++                        getAudioProcessor().automationPoint (p->getParameterIndex(),
++                                                             (int) (paramEvent.eventSampleTime - startTime) + ramp,
++                                                             normalisedValue, ramp);
+                         setAudioProcessorParameter (p, normalisedValue);
+                     }
+                 }
+diff --git a/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp b/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
+index a673652621..3262e38c65 100644
+--- a/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
++++ b/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
+@@ -3556,7 +3556,7 @@ public:
+     }
+ 
+     //==============================================================================
+-    void processParameterChanges (Vst::IParameterChanges& paramChanges)
++    void processParameterChanges (Vst::IParameterChanges& paramChanges, Steinberg::int32 numSamples)
+     {
+         jassert (pluginInstance != nullptr);
+ 
+@@ -3594,9 +3594,24 @@ public:
+                 }
+                 else
+                #endif
+-                if (const auto change = getPointFromQueue (paramQueue, numPoints - 1))
++                if (auto* param = comPluginInstance->getParamForVSTParamID (vstParamID))
+                 {
+-                    if (auto* param = comPluginInstance->getParamForVSTParamID (vstParamID))
++                    // Every point, each a linear section from the one before
++                    // it (from -1, the last value, for the first).
++                    Steinberg::int32 previous = -1;
++
++                    // None for a flush (no samples): its points belong to no block.
++                    for (Steinberg::int32 point = 0; numSamples > 0 && point < numPoints; ++point)
++                    {
++                        if (const auto change = getPointFromQueue (paramQueue, point))
++                        {
++                            pluginInstance->automationPoint (param->getParameterIndex(), (int) change->offsetSamples,
++                                                             (float) change->value, (int) (change->offsetSamples - previous));
++                            previous = change->offsetSamples;
++                        }
++                    }
++
++                    if (const auto change = getPointFromQueue (paramQueue, numPoints - 1))
+                         setValueAndNotifyIfChanged (*param, (float) change->value);
+                 }
+             }
+@@ -3651,7 +3666,7 @@ public:
+         midiBuffer.clear();
+ 
+         if (data.inputParameterChanges != nullptr)
+-            processParameterChanges (*data.inputParameterChanges);
++            processParameterChanges (*data.inputParameterChanges, data.numSamples);
+ 
+        #if JucePlugin_WantsMidiInput
+         if (isMidiInputBusEnabled && data.inputEvents != nullptr)
+diff --git a/modules/juce_audio_processors_headless/processors/juce_AudioProcessor.h b/modules/juce_audio_processors_headless/processors/juce_AudioProcessor.h
+index 320fa05d54..cd8822ef89 100644
+--- a/modules/juce_audio_processors_headless/processors/juce_AudioProcessor.h
++++ b/modules/juce_audio_processors_headless/processors/juce_AudioProcessor.h
+@@ -943,6 +943,22 @@ public:
+     */
+     virtual void reset();
+ 
++    /** Patched for sample-accurate automation (not part of JUCE).
++
++        The VST3, AU and AUv3 wrappers call this on the audio thread before
++        processBlock(), once for each automation point of the coming block, in
++        each parameter's order: from `sampleOffset` within the block the
++        parameter at `parameterIndex` holds the normalised `value`, reached
++        linearly over the `rampSamples` samples before it (0: a step at
++        `sampleOffset`). A ramp that starts in an earlier block may end past
++        this one. The wrappers still set each parameter to its last value
++        before processBlock(), as they always have. The default does nothing.
++    */
++    virtual void automationPoint (int parameterIndex, int sampleOffset, float value, int rampSamples)
++    {
++        ignoreUnused (parameterIndex, sampleOffset, value, rampSamples);
++    }
++
+     //==============================================================================
+     /** Returns the parameter that controls the AudioProcessor's bypass state.
+ 
