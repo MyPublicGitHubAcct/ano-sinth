@@ -8,6 +8,13 @@ target_sources(brutalis_plugin_tests PRIVATE
     plugin_engine_test.cpp
     parameter_ids_test.cpp
     render_script.cpp
+    # M1.9 task 2, stage 1: the full parameter table on task 1's layer
+    # (docs/interop/parameter-table.md).
+    table_candidates.cpp
+    table_candidates_test.cpp
+    table_processor.cpp
+    table_report.cpp
+    menu_keys_test.cpp
     # M1.9 task 1, stage 1: the Synth in a processor, on the binding
     # prototype (docs/interop/parameters.md).
     processor_candidates.cpp
