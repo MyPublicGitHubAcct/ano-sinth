@@ -7,6 +7,8 @@ M1.9 task 1: how `libs/interop` describes a parameter, and how a change made by 
 - **The prototype:** six bindings and a processor running the `Synth`, in `tests/interop/` and `tests/plugin/`.
 - **What they measured**, the **recommendations** for the project owner, and what this pushes on to tasks 2–7.
 
+**Status:** stage 1 done and decided by the project owner (2026-12-05; [the decision](#the-decision)): every recommendation. Stage 2 is in progress.
+
 ## Theory
 
 ### A host parameter
@@ -178,6 +180,20 @@ With one seed for every instance, two instances that double a part (a common lay
 | 8 | **`-Wswitch-enum`** | **Add it to `libs/dsp`'s own warning set** and make its switches name every enumerator (Clang and GCC). | The plugin includes the engine from now on, so `libs/dsp` must build under the plugin's warnings anyway. The warning is also what catches a Phase 2 row (a waveform, a filter, a source) that a `default:` would swallow silently. | Include `libs/dsp` as a system directory in JUCE targets (hides every warning in its headers there); exempt the plugin's engine sources. |
 | 9 | **The threading tests** | **The `tsan` preset** (added in this stage, as approved) runs the interop and plugin tests, and **each hand-off gets a stress test** like the binding's (writers on the host's and the message thread, the audio thread draining, the last values checked). | ThreadSanitizer sees races a stress test passes by luck. | Stress tests under ASan only. |
 | 10 | **Listeners on parameters** | **The plugin adds no `AudioProcessorParameter::Listener` of its own**; what the GUI needs (M1.11) it reads from the atomics. | Each listener is called on the audio thread under `listenerLock` for VST3 automation, and adding or removing one contends with it. | JUCE's `ParameterAttachment`s (they add listeners). |
+
+## The decision
+
+The project owner chose every recommendation on 2026-12-05 (Decisions log):
+- **The mechanism (row 1): our own parameter class** in `libs/interop`, configured by the plugin's table. No `AudioProcessorValueTreeState`.
+- **Delivery (row 2): dirty bits.** The audio thread sends each marked row's current value.
+- **What the binding delivers (row 3): the row's value in its own range**, snapped to its steps. `libs/interop` sees rows by index.
+- **The IDs (row 4): strings in `a-z0-9._`, dotted by section, version hint 1**, checked against `tests/golden/parameters/ids.txt`.
+- **The processor (row 5): the `Synth` in `processBlock`** with a 1024-event buffer, a block whose events don't fit split as built.
+- **The minBLEP table (row 6): one per process.**
+- **The seed (row 7): one per instance**, saved with the session in task 4. Until then, each instance draws its own.
+- **`-Wswitch-enum` (row 8): in `libs/dsp`'s own warning set.** Asked again once measured, since naming every enumerator turned out to mean about 700 `case` lines: 13 switches fail it, 2 in `voice.hpp` (8 and 12 values to `default:`) and 11 in `synth.cpp` and `effects_stage.cpp`, each dispatching one group of the 115 `Param`s. The project owner chose: **the headers' switches name every enumerator** (all the plugin includes); **in the 11 `Param` switches, the parameter a `default:` stood for gets its own `case`**, so `default:` means only "not this group" and a new `Param` can't fall into another's; **those two sources are exempt from the flag**, with a comment saying why.
+- **The threading tests (row 9): the `tsan` preset**, and a stress test per hand-off.
+- **Listeners (row 10): none of the plugin's own.**
 
 ## What this pushes on
 
