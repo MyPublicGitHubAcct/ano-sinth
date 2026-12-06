@@ -6,9 +6,10 @@ M1.9 task 3: how what the host knows about time reaches the engine. This page co
 - **The evidence:** what Sylenth1's sources say (inventory [§17](../reference/sylenth1-features.md#the-host-bridge-what-is-known), HB1–HB4, and EN1) and what JUCE 9.0.5's VST3, AU and AUv3 wrappers do, read in `external/JUCE`.
 - **The prototype:** four ways to deliver automation, three ways to send the tempo, three answers to the transport and two to the host's `reset()`, on task 2's plugin, plus a patch to JUCE's wrappers, built and validated.
 - **What they measured**, round 1's recommendations, and **the project owner's decision on them**: no patch to JUCE, and the transport not ignored.
-- **Round 2:** the ways to the host's offsets that leave JUCE unchanged, the one built (shims in front of JUCE's VST3 and AU entry points, validated and tested end to end through two minimal hosts), a delivery that needs no offsets at all, the transport's events told apart, each with its own rule, **round 2's recommendations**, the project owner's decision on them, and what this pushes on.
+- **Round 2:** the ways to the host's offsets that leave JUCE unchanged, the one built (shims in front of JUCE's VST3 and AU entry points, validated and tested end to end through two minimal hosts), a delivery that needs no offsets at all, the transport's events told apart, each with its own rule, **round 2's recommendations**, and the project owner's decision on them.
+- **As built:** stage 2, the host bridge in `libs/interop` and `plugin/`, its tests, and what this pushes on.
 
-**Status:** stage 1 done in two rounds (2026-12-06). Round 1's patch and its ignored transport were turned down by the project owner the same day; round 2's recommendations were all chosen ([the decision](#the-project-owners-decision-on-round-2-2026-12-06)). Stage 2 is in progress.
+**Status:** done (2026-12-06). Stage 1 took two rounds: the project owner turned down round 1's patch and its ignored transport the same day, and chose all of round 2's recommendations ([the decision](#the-project-owners-decision-on-round-2-2026-12-06)). Stage 2 built them ([as built](#as-built)).
 
 ## Theory
 
@@ -262,11 +263,11 @@ So: hosts differ on whether they reset at a start (Logic does; others may not, o
 
 ### The shims
 
-In [tests/plugin/shims/](../../tests/plugin/shims/), as an experiment: [try-shims.sh](../../tests/plugin/shims/try-shims.sh) copies the repository, applies [experiment.patch](../../tests/plugin/shims/experiment.patch) (the processor taking the points, the targets taking the shims), builds, validates, and runs both hosts.
+Round 2 built them as an experiment in `tests/plugin/shims/`: a script copied the repository, applied a patch (the processor taking the points, the targets taking the shims), built, validated, and ran both hosts. Stage 2 moved them into [plugin/source/shims/](../../plugin/source/shims/) ([as built](#as-built)) and removed the experiment (it stays in the history, at commit 1c9f53f). The line counts below are the experiment's.
 
-- **What the processor sees** ([host_points.hpp](../../tests/plugin/shims/host_points.hpp)): one call per point, `hostPoint(index, offset, value, ramp)`, the same as round 1's `automationPoint()`. The processor attaches to the shim creating it from its constructor (JUCE's wrapper constructs it inside the shim's call, on the same thread), and the shim maps the format's parameter IDs to indices as JUCE makes them: `VST3ClientExtensions::convertJuceParameterId()` (public) for VST3, the ID's `hashCode()` with Studio One's bit cleared for AU.
-- **VST3** ([vst3_shim.cpp](../../tests/plugin/shims/vst3_shim.cpp), 458 lines): the VST3 target compiles JUCE's wrapper with `GetPluginFactory=juceVst3GetPluginFactory`. Our `GetPluginFactory` returns a factory proxy that forwards everything; for the audio component it returns a proxy for every interface JUCE's component offers the host (`IComponent`, `IAudioProcessor`, `IUnitInfo`, `IConnectionPoint`, `IProcessContextRequirements`), each call forwarded. Its `process()` passes each queue's points (the ramp from the point before, from −1 for the first), then calls JUCE's. A flush (no samples) passes none.
-- **AU v2** ([au_shim.cpp](../../tests/plugin/shims/au_shim.cpp), 204 lines): the AU target compiles JUCE's wrapper with `BrutalisAUFactory=juceBrutalisAUFactory`, so the factory the Info.plist names is ours. It calls `JuceAUFactory` (exported under that fixed name since 2021) and replaces the instance's `Open`, `Close` and `Lookup`: `Lookup` hands back JUCE's methods except `SetParameter` (a point when it has a buffer offset) and `ScheduleParameters` (immediate and ramped events), which pass their events on first. JUCE's AU drops ramped events, so the shim then sets their end value through JUCE's `SetParameter`.
+- **What the processor sees** ([host_points.hpp](../../plugin/source/shims/host_points.hpp)): one call per point, `hostPoint(index, offset, value, ramp)`, the same as round 1's `automationPoint()`. The processor attaches to the shim creating it from its constructor (JUCE's wrapper constructs it inside the shim's call, on the same thread), and the shim maps the format's parameter IDs to indices as JUCE makes them: `VST3ClientExtensions::convertJuceParameterId()` (public) for VST3, the ID's `hashCode()` with Studio One's bit cleared for AU.
+- **VST3** (now [vst3_proxies.hpp](../../plugin/source/shims/vst3_proxies.hpp) and [vst3_shim.cpp](../../plugin/source/shims/vst3_shim.cpp); 458 lines in the experiment): the VST3 target compiles JUCE's wrapper with `GetPluginFactory=juceVst3GetPluginFactory`. Our `GetPluginFactory` returns a factory proxy that forwards everything; for the audio component it returns a proxy for every interface JUCE's component offers the host (`IComponent`, `IAudioProcessor`, `IUnitInfo`, `IConnectionPoint`, `IProcessContextRequirements`), each call forwarded. Its `process()` passes each queue's points (the ramp from the point before, from −1 for the first), then calls JUCE's. A flush (no samples) passes none.
+- **AU v2** ([au_shim.cpp](../../plugin/source/shims/au_shim.cpp); 204 lines in the experiment): the AU target compiles JUCE's wrapper with `BrutalisAUFactory=jucePluginBrutalisAUFactory`, so the factory the Info.plist names is ours. It calls `JuceAUFactory` (exported under that fixed name since 2021) and replaces the instance's `Open`, `Close` and `Lookup`: `Lookup` hands back JUCE's methods except `SetParameter` (a point when it has a buffer offset) and `ScheduleParameters` (immediate and ramped events), which pass their events on first. JUCE's AU drops ramped events, so the shim then sets their end value through JUCE's `SetParameter`.
 
 | | VST3 shim | AU shim |
 |---|---|---|
@@ -303,13 +304,73 @@ The project owner chose every recommendation of round 2 ("Do recommended"; Decis
 - **The transport (R3): start, locate and loop a reset crossfaded over 3 ms; stop releases the notes** (CC 123 on every channel), the tails ringing; read from `AudioPlayHead` once a block.
 - **Round 1's 3, 5, 6, 8 and 9 as they were:** a row with points takes them and ignores its dirty bit there, a point passed on only when its host value changes; the tempo read once a block and sent on change, again after `prepareToPlay()` and `reset()`; the in-block tempo as decided (M1.2); the host's reset honoured on the next block; EN1's protocol extended and HB1–HB4 for the demo.
 
+## As built
+
+Stage 2 (2026-12-06) built round 2's decision, with the tests written before the code was compiled. At the decided settings the plugin renders the prototype's output to the bit, through every delivery the prototype measured. All 13 deliberate breaks were caught: no crossfade, no CC 123 at a stop, the tempo not sent, the host's reset ignored, the points at the block's start, points not overriding the dirty bits, points as steps, the grid counted from each block, every value passed, a loop taken for a locate, the VST3 proxy passing no points, the AU shim dropping a ramp's line (caught by `offsets:AU` alone), and AU IDs keeping Studio One's bit.
+
+**In `libs/interop`** (`anoesis::interop`, [host/](../../libs/interop/anoesis_interop/host/)), knowing nothing about Brutalis:
+- [automation_timeline.hpp](../../libs/interop/anoesis_interop/host/automation_timeline.hpp): `AutomationTimeline`, the host's points turned into values at samples.
+  - `add()` takes a point (`HostPoint`: the row, its offset in the next block, its value, and its ramp: the samples since the point before it). `build(n)` gives the block's changes in sample order (`TimedValue`: offset, row, value).
+  - A point with a ramp of more than one sample ends a line from the row's value `ramp` samples earlier (at −1 at the earliest). The line is sampled every 32nd sample counted from `prepare()`, an absolute grid, so how the host splits its blocks moves nothing. A point past the block gives the line's value at the block's last sample, where the next block's line starts. An offset outside the block is clamped into it.
+  - Only bitwise changes are passed on. A row with points ignores everything else that reached it in that block (round 1's 3).
+  - Storage is fixed before the audio thread runs: the points (4096 in the plugin) at construction, and the values along lines (rows × (block ÷ 32 + 2), at most 65,536) in `prepare()`. Past either, `dropped()` counts what was lost. A row whose points don't fit drops all of them for that block, and takes the caller's value at the block's start.
+  - `skip(n)` moves the grid on for a block that isn't rendered (bypassed, or with fewer than two channels).
+- [transport_reader.hpp](../../libs/interop/anoesis_interop/host/transport_reader.hpp): `TransportReader`, the host's time once a block.
+  - `position()` reads the play head.
+  - `read()` gives the block's `TransportEvents`. A start or a stop is a change in "playing". While playing, a jump is when the time isn't where the last block ended. A jump to within half a sample of the loop's start, while looping, is a loop; any other jump is a locate.
+  - `tempo()` gives the tempo when it differs, bitwise, from the last one sent, or when none has been sent. `forgetTempo()` makes the next block send it again, after the engine's reset put it back to 120 BPM.
+
+**In `plugin/`**:
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp): each block, in order:
+  1. the host's `reset()`, deferred from whatever thread called it to here: the engine reset and a running fade dropped;
+  2. the transport. A start, a loop or a locate captures the fade, then resets the engine. A stop sends CC 123 on all 16 channels at sample 0. The tempo goes out at sample 0;
+  3. the rows changed without points, at sample 0;
+  4. the timeline's values at their samples, with the MIDI between them (a parameter before a note at the same sample);
+  5. the fade mixed in.
+
+  `hostPoint()` is what the shims call; the processor attaches to the shim creating it from its constructor. `tempoEvents()`, `droppedPoints()`, `resets()` and `transportCounts()` are for tests. `Options::pointCapacity` sets the timeline's size (4096).
+- [reset_fade.hpp](../../plugin/source/reset_fade.hpp): `ResetFade`, the crossfaded reset. `prepareToPlay()` allocates 3 ms of buffer.
+  - `capture()` renders the engine 3 ms ahead, with no new input, just before the reset.
+  - `mix()` adds that render over the new sound with a gain falling linearly, (1 − (i + ½)/length), in the prototype's expression, so Apple Clang's fused multiply-add rounds the same.
+  - An event inside a running fade carries the rest of the first fade on with the second. The prototype drops it (below).
+- [shims/](../../plugin/source/shims/): the shims, with a [.clang-tidy](../../plugin/source/shims/.clang-tidy) that turns off five checks a C interface can't meet, each with its reason.
+  - [host_points.hpp](../../plugin/source/shims/host_points.hpp): `PointSink`, which the processor implements, and `Shim`, which maps each format's parameter IDs to rows. `vst3ParameterId()` is JUCE's public `convertJuceParameterId()`; `auParameterId()` is the ID's `hashCode()` with bit 31 cleared, as JUCE's AU wrapper makes it. `creatingShim()` is the shim whose factory call is running on this thread.
+  - [vst3_proxies.hpp](../../plugin/source/shims/vst3_proxies.hpp) and [vst3_shim.cpp](../../plugin/source/shims/vst3_shim.cpp): the factory proxy and the component proxy, header-only so the tests can put them in front of a fake. Our `GetPluginFactory` wraps JUCE's.
+  - [instance_registry.hpp](../../plugin/source/shims/instance_registry.hpp) and [au_shim.cpp](../../plugin/source/shims/au_shim.cpp): the AU's instances and their shims, in 128 lock-free slots (an instance past them runs without points). The AU shim wraps `JuceAUFactory` and replaces `Open`, `Close` and `Lookup`. Its `ScheduleParameters` passes a ramp as its start (when it begins in this render) and its end, with the duration as the ramp; a ramp resent with a negative start passes only its end.
+  - [plugin/CMakeLists.txt](../../plugin/CMakeLists.txt) renames JUCE's entry points on the format targets (`GetPluginFactory=juceVst3GetPluginFactory`, `BrutalisAUFactory=jucePluginBrutalisAUFactory`). It sets `AU_EXPORT_PREFIX` to `BrutalisAU` explicitly, so the shim and the offset host share the factory's name.
+
+**The tests.**
+- [tests/interop/host_bridge_test.cpp](../../tests/interop/host_bridge_test.cpp) (`[host-bridge]`, 6 cases):
+  - the timeline: points at their samples, only changes, in order, AU's out-of-order events, clamping;
+  - the line on the absolute grid, across `skip()` and across two blocks;
+  - overflow, and no allocation once prepared (220 rows, 4096 points);
+  - the reader's four events, and its tempo rules.
+- [tests/plugin/host_bridge_test.cpp](../../tests/plugin/host_bridge_test.cpp) (`[host-bridge]`, 7 cases):
+  - **the plugin is the prototype at the decided settings, to the bit**, sparse and dense automation at host blocks 1, 37, 512 and 4096, and a session with every transport event, a tempo change and a host reset at 37, 512 and 4096;
+  - the transport's counts, no hung note after a stop with the tails ringing, and no step at a loop;
+  - the host's reset from another thread while the plugin renders;
+  - no allocation on the audio thread under dense points, a tempo changing every block, and loops, stops and starts (each a crossfaded reset or released notes);
+  - a row whose points don't fit;
+  - the shims' IDs against JUCE's formulas, unique, and for every row in `getParameters()`'s order;
+  - attaching only to the shim creating the processor, on its own thread.
+- [tests/plugin/vst3_proxies_test.cpp](../../tests/plugin/vst3_proxies_test.cpp) (`[host-bridge]`): the proxies in front of a fake factory and component. Only the audio class is wrapped, and every call reaches the component. Interfaces the component lacks stay absent. `process()` passes each queue's points (their offsets, and the ramps from the point before) before the component's own `process()`, and a flush passes none. The references balance.
+- [tests/plugin/hosts/](../../tests/plugin/hosts/): the two offset hosts as CTest tests, label `offsets`, run by `tools/check.sh` beside pluginval and auval ([plugin-validation.md](../development/plugin-validation.md#the-offset-hosts)).
+  - `offsets:VST3` loads the built VST3 as a host does on each platform. It checks that a jump at offset 0, 200 and 511 of a block first moves the output at that sample.
+  - `offsets:AU` registers the built AU in-process. It checks `SetParameter` and an immediate event at 0 and 200, and a ramp from 200 first moving the output at 224, the grid's first sample on its line.
+  - Each host also checks that the same render twice is identical.
+- [bridge_candidates_test.cpp](../../tests/plugin/bridge_candidates_test.cpp): the prototype stays in `tests/plugin/` as the reference. Its test that JUCE's delivery is the plugin now renders the plugin without points (a format with no shim, such as the standalone), with the decided transport.
+
+**One difference from the prototype.** When a second event comes during a fade (the session's locate 100 samples after a start), the prototype drops the first fade's remainder, and the plugin carries it on. The comparison checks every sample up to the second event and after both fades end (144 samples at 48 kHz).
+
+**Not yet seen:** the VST3 shim and its host on Linux and Windows (Version CI builds and runs them at the next `vX.Y.0`); real DAWs; an AU ramp spanning two renders end to end (the timeline's half is tested).
+
 ## What this pushes on
 
-- **Stage 2, the shims:** the shims in `plugin/`, their compile definitions on the VST3 and AU targets, the processor's points (a fixed buffer, dropped and counted past it) taken as ramps; AU ramps that start before the block or end after it, carried to the next block; the AU registry's lock-free slots; the tests in R2. Version CI's first Linux and Windows builds of the VST3 shim.
-- **Stage 2, the transport:** the four events from the play head, a crossfade buffer of 3 ms (allocated in `prepareToPlay()`), CC 123 at a stop.
 - **Task 4 (the state):** the seed and the oversampling settings are restored before the first block; the deferred reset sends the tempo again; whether the transport's resets get a global setting.
-- **Task 5 (MIDI):** a CC that moves a knob is a point at its offset (as `JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS` gives VST3's MIDI CCs), through the same path as automation.
-- **M1.12:** pluginval, `auval -strict` and the offset hosts on every build.
+- **Task 5 (MIDI):** a CC that moves a knob is a point at its offset (as `JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS` gives VST3's MIDI CCs), through the same timeline as automation.
+- **A JUCE upgrade:** the offset hosts, the proxies' test and the validators say whether the shims still hold: JUCE's entry points' names, the interfaces its VST3 component offers, and its parameter-ID formulas.
+- **M1.12:** pluginval, `auval -strict` and the offset hosts on every build; Steinberg's validator.
+- **The demo:** EN1's protocol extended, and HB1–HB4.
 
 ## References
 

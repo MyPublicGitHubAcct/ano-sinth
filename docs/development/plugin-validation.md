@@ -77,9 +77,28 @@ tools/auval-test.sh <Plugin.component> aumu   # by hand (needs BRUTALIS_AU_MANUF
 |---|---|---|
 | `BRUTALIS_AUVAL` | ON | Registers the auval test (macOS only). |
 
+## The offset hosts
+
+pluginval and auval check that the plugin behaves as a plugin. They don't check that an automation point reaches the output at its sample, which needs the shims in front of JUCE's entry points ([host-bridge.md](../interop/host-bridge.md#as-built)). Two minimal hosts in [tests/plugin/hosts/](../../tests/plugin/hosts/) check that end to end, on the built plugin:
+
+- **`offsets:VST3`** ([vst3_offsets.cpp](../../tests/plugin/hosts/vst3_offsets.cpp)) loads the built VST3 the way a host does on each platform:
+  - macOS: the bundle, through `bundleEntry`;
+  - Windows: the DLL, through `InitDll`;
+  - Linux: the `.so`, through `ModuleEntry`.
+
+  It renders a held chord in blocks of 512 and checks that a jump in Main Volume at offset 0, 200 or 511 first moves the output at that sample.
+- **`offsets:AU`** ([au_offsets.cpp](../../tests/plugin/hosts/au_offsets.cpp), macOS) registers the built AU's factory in its own process, under a made-up description, so nothing is installed. It checks `AudioUnitSetParameter` and an immediate scheduled event at offsets 0 and 200. It also checks that a 64-frame ramp from offset 200 first moves the output at 224, the plugin's 32-sample grid.
+- Each host renders every case twice without the change, and the two renders must be identical.
+
+Both are labeled `offsets`, so every route that runs tests runs them, `tools/check.sh` included. Like pluginval and auval, they are skipped in sanitizer builds.
+
+```sh
+ctest --preset debug -L offsets        # only the offset hosts
+```
+
 ## What is not covered (yet)
 
-- **Sanitizer builds** (`asan`) skip pluginval and auval. An ASan-instrumented plugin can't be loaded into a host that wasn't built with ASan: the ASan runtime has to be present from process start.
+- **Sanitizer builds** (`asan`, `tsan`) skip pluginval, auval and the offset hosts. An ASan-instrumented plugin can't be loaded into a host that wasn't built with ASan: the ASan runtime has to be present from process start.
 - **AU through pluginval.** pluginval validates the VST3 only. auval covers the AU, and the processing code behind the two formats is the same.
 - **Steinberg's VST3 validator.** pluginval can call it (`--vst3validator`), but the VST3 SDK's validator isn't built here. Consider adding it with M1.12.
 - **Random seed.** pluginval uses a different random seed each run and prints it in the log. To reproduce a failure, rerun with `--random-seed <seed>`.

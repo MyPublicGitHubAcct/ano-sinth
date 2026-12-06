@@ -11,6 +11,10 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.9 task 2, stage 2: the parameter table as decided.
     parameter_table_test.cpp
     menu_keys_test.cpp
+    # M1.9 task 3, stage 2: the host bridge as decided, and the VST3 shim's
+    # proxies.
+    host_bridge_test.cpp
+    vst3_proxies_test.cpp
     # M1.9 task 3, stage 1: the host bridge's candidates on task 2's plugin
     # (docs/interop/host-bridge.md).
     bridge_candidates.cpp
@@ -36,6 +40,9 @@ target_include_directories(brutalis_plugin_tests PRIVATE
 target_link_libraries(brutalis_plugin_tests PRIVATE brutalis_plugin_common anoesis::test_support Catch2::Catch2WithMain)
 anoesis_configure_juce_target(brutalis_plugin_tests)
 anoesis_register_tests(brutalis_plugin_tests)
+
+# The offset hosts: the built plugin, end to end through its shims.
+add_subdirectory(hosts)
 
 # The plugin targets (shared code plus every format wrapper) are in the default
 # build, except in sanitizer builds, where nothing can load them

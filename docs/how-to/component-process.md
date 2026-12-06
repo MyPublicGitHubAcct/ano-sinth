@@ -246,6 +246,8 @@ Headers are checked through the `.cpp` files that include them.
 - DeMorgan: `a <= 0.0f && a >= 0.0f`, not `!(a > 0.0f || a < 0.0f)`.
 - A declaration's parameter names match the definition's.
 - `const` on locals that aren't modified, spans included.
+- A `noexcept` function that calls `push_back` fails `bugprone-exception-escape`, even into a reserved vector. On the audio thread, size the storage ahead and fill it by count (M1.9 task 3's `AutomationTimeline`).
+- Code at a C interface (a plugin format's entry points, COM objects, AU's unions) can't meet a few checks: union access, a `char[16]` ID decaying to a pointer, a generic function pointer cast back, ownership through reference counts. Turn exactly those off in a `.clang-tidy` for that directory, with a reason for each ([plugin/source/shims/.clang-tidy](../../plugin/source/shims/.clang-tidy)). A header there is checked under the config of the file that includes it, so give the header its own `NOLINTBEGIN`/`NOLINTEND` for the same checks.
 
 ### Float in tests
 

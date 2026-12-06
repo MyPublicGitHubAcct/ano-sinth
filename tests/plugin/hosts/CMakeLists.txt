@@ -1,0 +1,41 @@
+# Two minimal hosts (M1.9 task 3, stage 2; docs/interop/host-bridge.md#as-built)
+# that send the built plugin parameter changes at sample offsets and check the
+# output moves at those samples: through the shims, end to end. CTest label
+# "offsets". The VST3 host runs on every platform, the AU host on macOS.
+#
+# Skipped in sanitizer builds, where the plugin isn't built (nothing could
+# load it).
+if(BRUTALIS_SANITIZING)
+    message(STATUS "offset hosts: skipped (sanitizer build)")
+    return()
+endif()
+
+set(vst3_sdk "${PROJECT_SOURCE_DIR}/external/JUCE/modules/juce_audio_processors_headless/format_types/VST3_SDK")
+
+add_executable(vst3_offsets vst3_offsets.cpp)
+target_compile_features(vst3_offsets PRIVATE cxx_std_23)
+# The SDK is third-party: its headers (and funknown.cpp, which defines the
+# interface IDs) keep their own warnings.
+target_include_directories(vst3_offsets SYSTEM PRIVATE "${vst3_sdk}")
+anoesis_set_warnings(vst3_offsets)
+if(APPLE)
+    target_link_libraries(vst3_offsets PRIVATE "-framework CoreFoundation")
+elseif(UNIX)
+    target_link_libraries(vst3_offsets PRIVATE ${CMAKE_DL_LIBS})
+endif()
+add_test(NAME "offsets:VST3"
+    COMMAND vst3_offsets "$<GENEX_EVAL:$<TARGET_PROPERTY:brutalis_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>")
+set_tests_properties("offsets:VST3" PROPERTIES TIMEOUT 120 LABELS "offsets")
+
+if(APPLE)
+    add_executable(au_offsets au_offsets.cpp)
+    target_compile_features(au_offsets PRIVATE cxx_std_23)
+    anoesis_set_warnings(au_offsets)
+    target_link_libraries(au_offsets PRIVATE "-framework AudioToolbox" "-framework CoreFoundation")
+    # The factory the AU's Info.plist names: JUCE's AU_EXPORT_PREFIX and
+    # "Factory" (plugin/CMakeLists.txt), the AU shim's.
+    add_test(NAME "offsets:AU"
+        COMMAND au_offsets "$<GENEX_EVAL:$<TARGET_PROPERTY:brutalis_AU,JUCE_PLUGIN_ARTEFACT_FILE>>"
+                "${BRUTALIS_AU_EXPORT_PREFIX}Factory")
+    set_tests_properties("offsets:AU" PROPERTIES TIMEOUT 120 LABELS "offsets")
+endif()

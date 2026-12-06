@@ -16,7 +16,9 @@ target_sources(brutalis_plugin_common INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/source/parameter_laws.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/parameter_table.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/parameter_text.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/source/plugin_processor.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/plugin_processor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/reset_fade.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/shims/host_points.cpp)
 target_include_directories(brutalis_plugin_common INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/source
     ${CMAKE_CURRENT_BINARY_DIR}/generated)
@@ -25,6 +27,10 @@ target_link_libraries(brutalis_plugin_common INTERFACE
     anoesis::anoesis_gui
     anoesis::anoesis_interop
     juce::juce_audio_utils)
+
+# The AU's factory: JUCE names it after this prefix ("<prefix>Factory") in the
+# Info.plist, and the AU shim exports it (below). The offset hosts call it.
+set(BRUTALIS_AU_EXPORT_PREFIX BrutalisAU CACHE INTERNAL "The AU factory's name, less \"Factory\"")
 
 # AU exists only on macOS.
 set(brutalis_formats VST3 Standalone)
@@ -47,9 +53,22 @@ juce_add_plugin(brutalis
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD  FALSE
     NEEDS_WEB_BROWSER        FALSE
-    NEEDS_CURL               FALSE)
+    NEEDS_CURL               FALSE
+    AU_EXPORT_PREFIX         ${BRUTALIS_AU_EXPORT_PREFIX})
 
 target_link_libraries(brutalis PRIVATE brutalis_plugin_common)
+
+# The shims (docs/interop/host-bridge.md#as-built): our entry points in front
+# of JUCE's, which a compile definition renames on the format target (no JUCE
+# file changes), so the host's automation points reach the processor with their
+# sample offsets.
+target_sources(brutalis_VST3 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/source/shims/vst3_shim.cpp)
+target_compile_definitions(brutalis_VST3 PRIVATE GetPluginFactory=juceVst3GetPluginFactory)
+if(APPLE)
+    target_sources(brutalis_AU PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/source/shims/au_shim.cpp)
+    target_compile_definitions(brutalis_AU PRIVATE
+        ${BRUTALIS_AU_EXPORT_PREFIX}Factory=jucePlugin${BRUTALIS_AU_EXPORT_PREFIX}Factory)
+endif()
 anoesis_configure_juce_target(brutalis)
 
 # Sanitizer builds leave the plugin out of the default build. No host can load

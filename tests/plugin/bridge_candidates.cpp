@@ -528,7 +528,7 @@ namespace
 
 /// The host: see render().
 template <typename P>
-std::vector<float> renderWith(P& p, const Session& s, int block)
+std::vector<float> renderWith(P& p, const Session& s, int block, [[maybe_unused]] bool passPoints = true)
 {
     p.setRateAndBufferSizeDetails(rate, block);
     p.prepareToPlay(rate, block);
@@ -591,6 +591,14 @@ std::vector<float> renderWith(P& p, const Session& s, int block)
                     p.automationPoint(static_cast<int>(q.row), q.offset, q.value, q.ramp);
                 }
             }
+            else if (passPoints)
+            {
+                // The plugin as built: what its shims pass on.
+                for (const auto& q : queue)
+                {
+                    p.hostPoint(static_cast<int>(q.row), q.offset, q.value, q.ramp);
+                }
+            }
             p.parameter(lane.row).setValueNotifyingHost(queue.back().value);
         }
 
@@ -638,9 +646,9 @@ std::vector<float> render(BridgeProcessor& p, const Session& s, int block)
     return renderWith(p, s, block);
 }
 
-std::vector<float> render(brutalis::PluginProcessor& p, const Session& s, int block)
+std::vector<float> render(brutalis::PluginProcessor& p, const Session& s, int block, bool points)
 {
-    return renderWith(p, s, block);
+    return renderWith(p, s, block, points);
 }
 
 std::vector<float> renderExact(const Session& s)

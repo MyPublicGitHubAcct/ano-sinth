@@ -5,6 +5,8 @@ target_sources(anoesis_interop_tests PRIVATE
     library_test.cpp
     # M1.9 task 1, stage 2: the parameter class and the binding as decided.
     parameter_binding_test.cpp
+    # M1.9 task 3, stage 2: the host bridge's timeline and transport reader.
+    host_bridge_test.cpp
     # M1.9 task 1, stage 1: the binding candidates (docs/interop/parameters.md).
     binding_candidates.cpp
     binding_candidates_test.cpp

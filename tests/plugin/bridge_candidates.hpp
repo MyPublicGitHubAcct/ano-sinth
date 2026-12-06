@@ -385,8 +385,10 @@ private:
 /// do) and, for the patched candidates, every point passed on; the play head
 /// reporting the tempo at the block's start and the transport. Interleaved.
 [[nodiscard]] std::vector<float> render(BridgeProcessor& p, const Session& s, int block);
-/// The same through the plugin as built (JUCE's wrappers, unpatched).
-[[nodiscard]] std::vector<float> render(brutalis::PluginProcessor& p, const Session& s, int block);
+/// The same through the plugin as built (stage 2): every point passed on as
+/// its shims do, or none (`points` false: a format without them, JUCE's
+/// delivery alone).
+[[nodiscard]] std::vector<float> render(brutalis::PluginProcessor& p, const Session& s, int block, bool points = true);
 
 /// The reference: the Synth alone, every lane's value at every sample where
 /// an output changes as an event at that sample, the tempo at every sample

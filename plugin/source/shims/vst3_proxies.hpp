@@ -1,39 +1,47 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Anoesis Audio
 
-// The VST3 shim (M1.9 task 3, round 2, an experiment). The plugin's VST3
-// target compiles JUCE's wrapper with GetPluginFactory renamed to
-// juceVst3GetPluginFactory (a compile definition: no JUCE file changes), so
-// the module's entry point is this file's. Its factory hands the host JUCE's
-// factory's answers, except that the audio component comes wrapped: a proxy
-// for every interface JUCE's component offers the host, forwarding each call,
-// whose process() first passes every parameter queue's points to the
-// processor with their offsets.
+// The VST3 shim's proxies (docs/interop/host-bridge.md#as-built). The
+// factory proxy hands the host the answers of the factory it wraps (JUCE's),
+// except that the audio component comes wrapped: a component proxy offers the
+// host every interface JUCE's component offers it, forwarding each call, and
+// its process() first passes every parameter queue's points, with their
+// offsets, to the processor. Header-only, so the tests can put them in front
+// of a fake component.
+
+#pragma once
 
 #include "host_points.hpp"
 
-#define JUCE_VST3HEADERS_INCLUDE_HEADERS_ONLY 1
+// The headers only: the plugin's VST3 wrapper defines the interface IDs. A
+// test that includes the full header first keeps its definitions.
+#ifndef JUCE_VST3HEADERS_INCLUDE_HEADERS_ONLY
+#define JUCE_VST3HEADERS_INCLUDE_HEADERS_ONLY 1 // NOLINT(cppcoreguidelines-macro-usage): JUCE's switch
+#endif
 #include <juce_audio_processors_headless/format_types/juce_VST3Headers.h>
 
-#undef GetPluginFactory
-
 #include <atomic>
+#include <cstdint>
 #include <cstring>
+
+namespace brutalis::shim::vst3
+{
+
+// COM at the VST3 SDK's interfaces: interface IDs are char[16] arrays its
+// functions take as pointers, and objects own themselves through their
+// reference counts (plugin/source/shims/.clang-tidy, which a file that
+// includes this header from elsewhere doesn't see).
+// NOLINTBEGIN(cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-owning-memory)
 
 using namespace Steinberg;
 
-extern "C" IPluginFactory* PLUGIN_API juceVst3GetPluginFactory();
-
-namespace
-{
-
-bool same(const TUID a, const TUID b) noexcept
+inline bool same(const TUID a, const TUID b) noexcept
 {
     return FUnknownPrivate::iidEqual(a, b);
 }
 
 template <typename I>
-I* query(FUnknown* from) noexcept
+[[nodiscard]] I* query(FUnknown* from) noexcept
 {
     void* obj = nullptr;
     if (from != nullptr && from->queryInterface(I::iid, &obj) == kResultOk)
@@ -53,12 +61,13 @@ void drop(I*& p) noexcept
     }
 }
 
+/// JUCE's audio component, wrapped.
 class ComponentProxy final : public Vst::IComponent,
                              public Vst::IAudioProcessor,
                              public Vst::IUnitInfo,
                              public Vst::IConnectionPoint,
                              public Vst::IProcessContextRequirements,
-                             public brutalis::shim::Shim
+                             public Shim
 {
 public:
     ComponentProxy() = default;
@@ -319,10 +328,10 @@ public:
         return requirements->getProcessContextRequirements();
     }
 
-private:
+protected:
     [[nodiscard]] std::uint32_t formatId(const juce::String& id) const override
     {
-        return juce::VST3ClientExtensions::convertJuceParameterId(id, JUCE_USE_STUDIO_ONE_COMPATIBLE_PARAMETERS != 0);
+        return vst3ParameterId(id);
     }
 
     std::atomic<uint32> references{1};
@@ -333,6 +342,7 @@ private:
     Vst::IProcessContextRequirements* requirements = nullptr;
 };
 
+/// A plugin factory (JUCE's), wrapped.
 class FactoryProxy final : public IPluginFactory3
 {
 public:
@@ -412,11 +422,12 @@ public:
         // The proxy waits while JUCE's component is made: the processor's
         // constructor attaches to it.
         auto* proxy = new ComponentProxy;
-        auto*& creating = brutalis::shim::creatingShim();
-        creating = proxy;
         void* made = nullptr;
-        const auto result = inner->createInstance(cid, Vst::IComponent::iid, &made);
-        creating = nullptr;
+        tresult result = kResultFalse;
+        {
+            const Creating creating{*proxy};
+            result = inner->createInstance(cid, Vst::IComponent::iid, &made);
+        }
         if (result != kResultOk || made == nullptr)
         {
             proxy->release();
@@ -430,7 +441,7 @@ public:
     }
 
 private:
-    bool isAudioComponent(FIDString cid) noexcept
+    [[nodiscard]] bool isAudioComponent(FIDString cid) noexcept
     {
         for (int32 i = 0; i < inner->countClasses(); ++i)
         {
@@ -450,9 +461,6 @@ private:
     IPluginFactory3* inner3 = nullptr;
 };
 
-} // namespace
+// NOLINTEND(cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-owning-memory)
 
-extern "C" SMTG_EXPORT_SYMBOL IPluginFactory* PLUGIN_API GetPluginFactory()
-{
-    return new FactoryProxy(juceVst3GetPluginFactory());
-}
+} // namespace brutalis::shim::vst3

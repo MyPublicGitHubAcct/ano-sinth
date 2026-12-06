@@ -3,7 +3,7 @@
 
 // The host bridge prototype's own tests (M1.9 task 3, stage 1;
 // docs/interop/host-bridge.md): the host model sends what the VST3 spec
-// defines; JUCE's delivery is the plugin as built; every candidate is the
+// defines; JUCE's delivery is the plugin without points; every candidate is the
 // reference where the host's blocks are one sample long, and the patched ones
 // at any block where the automation jumps; the tempo and the transport do
 // what each candidate says; nothing allocates.
@@ -202,19 +202,27 @@ TEST_CASE("the host sends a lane as the VST3 spec defines its queues", "[bridge]
     }
 }
 
-TEST_CASE("JUCE's delivery is the plugin as built, to the bit", "[bridge]")
+TEST_CASE("JUCE's delivery is the plugin without its shims' points, to the bit", "[bridge]")
 {
+    // Stage 2 (host_bridge_test.cpp) checks the plugin against the decided
+    // settings; without points (a format with no shim, such as the
+    // standalone) it is JUCE's delivery, with the decided tempo and
+    // transport.
     auto session = br::denseSession();
     session.setup = {{br::row("fx.chorus.on"), 1.0f}};
     br::Settings asBuilt = with(br::Delivery::blockStart);
-    asBuilt.tempo = br::Tempo::none;
-    asBuilt.hostReset = br::HostReset::ignore;
+    asBuilt.transport = {
+        .start = br::Action::crossfade,
+        .stop = br::Action::releaseNotes,
+        .loop = br::Action::crossfade,
+        .locate = br::Action::crossfade,
+    };
     for (const int block : {1, 37, 4096})
     {
         br::BridgeProcessor candidate{asBuilt};
         brutalis::PluginProcessor plugin{brutalis::PluginProcessor::Options{.seed = 1}};
         const auto a = br::render(candidate, session, block);
-        const auto b = br::render(plugin, session, block);
+        const auto b = br::render(plugin, session, block, false);
         CHECK(std::isinf(br::differenceDb(a, b)));
     }
 }

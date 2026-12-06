@@ -19,6 +19,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "core/library.hpp"
+#include "host/automation_timeline.hpp"
+#include "host/transport_reader.hpp"
 #include "parameters/dirty_bits.hpp"
 #include "parameters/parameter.hpp"
 #include "parameters/parameter_binding.hpp"

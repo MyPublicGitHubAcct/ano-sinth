@@ -1,0 +1,22 @@
+# The offset hosts load the built plugin through its C interfaces, as a DAW
+# does (docs/interop/host-bridge.md): the checks the shims turn off for the same
+# reasons (plugin/source/shims/.clang-tidy), plus three a C host meets:
+# - printf: GCC 12 (the Linux CI) has no <print>, and a host's report is two
+#   lines.
+# - Implicit bool conversion: CoreFoundation's Boolean and the VST3 SDK's TBool
+#   are C integers.
+# - Concise preprocessor directives: the platform branches would need
+#   #elifdef, which is C++23 and not yet in every compiler the CI uses.
+---
+InheritParentConfig: true
+Checks: >
+  -cppcoreguidelines-pro-type-union-access,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-pro-type-vararg,
+  -modernize-use-std-print,
+  -readability-implicit-bool-conversion,
+  -readability-use-concise-preprocessor-directives
+...

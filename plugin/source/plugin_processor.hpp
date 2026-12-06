@@ -6,6 +6,8 @@
 #include "engine_feed.hpp"
 #include "engine_outputs.hpp"
 #include "parameter_table.hpp"
+#include "reset_fade.hpp"
+#include "shims/host_points.hpp"
 
 #include <anoesis/dsp/engine/synth.hpp>
 #include <anoesis/dsp/oscillators/min_blep.hpp>
@@ -13,6 +15,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -27,14 +30,26 @@ namespace brutalis
 
 /// The Brutalis audio processor: the engine (anoesis::dsp::engine::Synth)
 /// driven by the host's parameters and MIDI (docs/interop/parameters.md),
-/// through the parameter table (docs/interop/parameter-table.md).
-class PluginProcessor final : public juce::AudioProcessor
+/// through the parameter table (docs/interop/parameter-table.md), and by the
+/// host's time (docs/interop/host-bridge.md#as-built): its automation points
+/// at their samples, through the shims in front of JUCE's wrappers; its tempo;
+/// its transport (a start, a loop and a locate reset the engine, crossfaded;
+/// a stop releases the notes); its reset.
+class PluginProcessor final : public juce::AudioProcessor, public shim::PointSink
 {
 public:
     /// Engine events per Synth::process() call; a block with more is rendered
     /// in pieces (EngineFeed). At least one more than the table's outputs, so
     /// a block's parameter events always fit in its first piece.
     static constexpr std::size_t defaultEventCapacity = 1024;
+    /// The host's automation points a block holds; a row whose points don't
+    /// fit takes its value at the block's start.
+    static constexpr std::size_t defaultPointCapacity = 4096;
+    /// The samples between values along a host's line, on a grid counted from
+    /// prepareToPlay(): the engine's modulation grid (M1.5).
+    static constexpr int rampGrid = 32;
+    /// A transport reset's crossfade.
+    static constexpr double fadeSeconds = 0.003;
 
     struct Options
     {
@@ -42,6 +57,16 @@ public:
         /// it with the session).
         std::optional<std::uint64_t> seed;
         std::size_t eventCapacity = defaultEventCapacity;
+        std::size_t pointCapacity = defaultPointCapacity;
+    };
+
+    /// The transport's events seen since construction.
+    struct TransportCounts
+    {
+        std::size_t starts = 0;
+        std::size_t stops = 0;
+        std::size_t loops = 0;
+        std::size_t locates = 0;
     };
 
     PluginProcessor();
@@ -55,8 +80,21 @@ public:
     void prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock) override;
     void releaseResources() override;
 
+    /// The host's reset (VST3's setProcessing(false), AU's Reset), from any
+    /// thread: the next block resets the engine before it renders.
+    void reset() override;
+
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override;
     using juce::AudioProcessor::processBlock;
+    /// The host's bypass (JUCE's): the points that came for the block are
+    /// dropped.
+    void processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override;
+    using juce::AudioProcessor::processBlockBypassed;
+
+    /// A host automation point for the next block, from a shim, on the audio
+    /// thread before the block: from `offset`, parameter `index` holds
+    /// `value`, reached along a line over the `ramp` samples before it.
+    void hostPoint(int index, int offset, float value, int ramp) noexcept override;
 
     /// The host parameter for a row of parameterTable().rows.
     [[nodiscard]] anoesis::interop::Parameter& parameter(std::size_t row) const noexcept;
@@ -86,6 +124,26 @@ public:
     {
         return feed.pieces();
     }
+    /// Tempo events sent to the engine since construction.
+    [[nodiscard]] std::size_t tempoEvents() const noexcept
+    {
+        return tempoCount;
+    }
+    /// Host points dropped since construction (a block with more than the
+    /// capacity).
+    [[nodiscard]] std::size_t droppedPoints() const noexcept
+    {
+        return timeline.dropped();
+    }
+    /// Engine resets since construction (the transport's and the host's).
+    [[nodiscard]] std::size_t resets() const noexcept
+    {
+        return resetCount;
+    }
+    [[nodiscard]] const TransportCounts& transportCounts() const noexcept
+    {
+        return counts;
+    }
 
     bool hasEditor() const override;
 
@@ -112,12 +170,22 @@ private:
     // createEditorAndMakeActive() so the processor tracks its active editor.
     juce::AudioProcessorEditor* createEditor() override;
 
+    void resetEngine() noexcept;
+    void addMidi(const juce::MidiMessage& m, int at) noexcept;
+
     std::uint64_t engineSeed;
     std::unique_ptr<anoesis::dsp::engine::Synth> synth;
     anoesis::interop::ParameterBinding binding;
     EngineOutputs outputs; ///< the audio thread's
     std::size_t parameterEventCount = 0;
     EngineFeed feed;
+    anoesis::interop::AutomationTimeline timeline; ///< the audio thread's
+    anoesis::interop::TransportReader transport;   ///< the audio thread's
+    ResetFade fade;
+    std::atomic<bool> resetPending{false};
+    std::size_t tempoCount = 0;
+    std::size_t resetCount = 0;
+    TransportCounts counts;
 
     JUCE_LEAK_DETECTOR(PluginProcessor)
 };

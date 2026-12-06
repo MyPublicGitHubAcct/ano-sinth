@@ -4,6 +4,8 @@
 #include "anoesis_interop.hpp"
 
 #include "core/library.cpp"
+#include "host/automation_timeline.cpp"
+#include "host/transport_reader.cpp"
 #include "parameters/dirty_bits.cpp"
 #include "parameters/parameter.cpp"
 #include "parameters/parameter_binding.cpp"

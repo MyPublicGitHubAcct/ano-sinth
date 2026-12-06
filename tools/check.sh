@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The local gate: run this before every commit (macOS, for now).
 # It configures, builds, and runs all tests (including pluginval on the built
-# VST3 and auval on the AU, which is installed temporarily), then runs clang-tidy, the format check, the identity-leak check,
+# VST3, auval on the AU, which is installed temporarily, and the offset hosts), then runs clang-tidy, the format check, the identity-leak check,
 # and the no-published-builds check.
 # It stops at the first failure.
 #

@@ -1,0 +1,22 @@
+# The shims sit at the hosts' C interfaces (docs/interop/host-bridge.md): the
+# AU's plug-in interface and the VST3 COM interfaces. Five checks cannot be met
+# there, so they are off for this directory only; everything else applies.
+# - Union access: an AU parameter event is a union, by its C definition.
+# - Array-to-pointer decay: a VST3 interface ID (TUID) is a char[16], and the
+#   SDK's functions take it as a pointer.
+# - reinterpret_cast: AU methods come back as one generic function pointer
+#   type, and each selector's method has its own signature.
+# - Owning memory: COM objects own themselves through their reference counts,
+#   not through gsl::owner.
+# - Non-const globals: an AU instance reaches its C callbacks with nothing but
+#   its own pointer, so JUCE's methods and the instances' shims are process-wide
+#   tables (atomics, written once or claimed lock-free).
+---
+InheritParentConfig: true
+Checks: >
+  -cppcoreguidelines-pro-type-union-access,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-avoid-non-const-global-variables
+...
