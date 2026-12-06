@@ -4,10 +4,10 @@
 # always removes it afterwards (restoring any copy that was there before).
 # See docs/development/plugin-validation.md.
 #
-# Skipped in sanitizer builds: an ASan-instrumented plugin can't be loaded into
-# a host that wasn't built with ASan.
+# Skipped in sanitizer builds: an ASan- or TSan-instrumented plugin can't be loaded into
+# a host that wasn't built with the same sanitizer.
 
-if(BRUTALIS_SANITIZERS)
+if(BRUTALIS_SANITIZING)
     message(STATUS "auval: skipped (sanitizer build)")
     return()
 endif()

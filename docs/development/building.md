@@ -49,6 +49,7 @@ All configurations live in [CMakePresets.json](../../CMakePresets.json). Every p
 | `relwithdebinfo` | RelWithDebInfo | Profiling and benchmarks. Placeholder identity allowed. |
 | `release` | Release | Shippable builds. Universal binary (arm64 + x86_64) on macOS. **Requires the real identity** (see [product-identity.md](product-identity.md)). |
 | `asan` | Debug + ASan/UBSan | Memory and undefined-behavior checking. macOS and Linux only. Builds the libraries and test runners but not the plugin itself (shared code and format wrappers): no host can load an ASan plugin, and `brutalis_plugin_tests` compiles the plugin's sources anyway. Build them by name if you need them (`cmake --build --preset asan --target brutalis_VST3`). |
+| `tsan` | Debug + ThreadSanitizer | Data races between threads: the parameter layer's hand-offs from the host's, the message and the GUI threads to the audio thread (M1.9). macOS and Linux only. Builds and runs only `anoesis_interop_tests` and `brutalis_plugin_tests` (the DSP has no threads), and, as `asan`, not the plugin itself. |
 
 Each name works as a configure, build, test, and **workflow** preset:
 
@@ -78,6 +79,7 @@ Plugins are not copied into the system plugin folders automatically (`COPY_PLUGI
 |---|---|---|
 | `BRUTALIS_WARNINGS_AS_ERRORS` | ON | Turns on `-Werror` or `/WX` for project targets. |
 | `BRUTALIS_SANITIZERS` | OFF | ASan + UBSan across the whole build (the `asan` preset). |
+| `BRUTALIS_TSAN` | OFF | ThreadSanitizer across the whole build (the `tsan` preset). Not with `BRUTALIS_SANITIZERS`. |
 | `BRUTALIS_BUILD_TESTS` | ON | Builds the Catch2 targets. |
 | `BRUTALIS_BUILD_PLUGIN` | ON | Builds JUCE, `libs/gui`, `libs/interop`, and the plugin. Turn it off to build only `libs/dsp` and its tests: fast, with no JUCE involved. |
 | `BRUTALIS_REQUIRE_REAL_IDENTITY` | OFF (ON in `release`) | Fails configure if a placeholder identity value is in use. |

@@ -2,14 +2,14 @@
 # part of ctest after the plugin is built. See cmake/AnoesisPluginval.cmake and
 # docs/development/plugin-validation.md.
 #
-# Skipped in sanitizer builds: an ASan-instrumented plugin can't be loaded into
-# a host that wasn't built with ASan.
+# Skipped in sanitizer builds: an ASan- or TSan-instrumented plugin can't be loaded into
+# a host that wasn't built with the same sanitizer.
 #
 # AU is not validated here. macOS only finds AUs that are installed in a
 # Components folder, and the build doesn't install anything. That is a
 # separate auval step (M0.6/M1.12).
 
-if(BRUTALIS_SANITIZERS)
+if(BRUTALIS_SANITIZING)
     message(STATUS "pluginval: skipped (sanitizer build)")
     return()
 endif()

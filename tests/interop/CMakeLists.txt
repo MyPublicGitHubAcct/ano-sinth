@@ -2,7 +2,14 @@
 # the JUCE module (and the JUCE modules it depends on) into itself.
 juce_add_console_app(anoesis_interop_tests)
 target_sources(anoesis_interop_tests PRIVATE
-    library_test.cpp)
+    library_test.cpp
+    # M1.9 task 1, stage 1: the binding candidates (docs/interop/parameters.md).
+    binding_candidates.cpp
+    binding_candidates_test.cpp
+    binding_report.cpp
+    # Counts the audio side's allocations (replaces operator new in this runner).
+    ${PROJECT_SOURCE_DIR}/tests/dsp/support/allocation_counter.cpp)
+target_include_directories(anoesis_interop_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests/dsp/support)
 
 target_link_libraries(anoesis_interop_tests PRIVATE anoesis::anoesis_interop Catch2::Catch2WithMain)
 anoesis_configure_juce_target(anoesis_interop_tests)

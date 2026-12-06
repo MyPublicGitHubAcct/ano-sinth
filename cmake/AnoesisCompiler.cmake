@@ -85,3 +85,14 @@ macro(anoesis_enable_sanitizers)
     add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
     add_link_options(-fsanitize=address,undefined)
 endmacro()
+
+# ThreadSanitizer for the whole build (M1.9: the parameter layer's hand-offs
+# between the host's threads and the audio thread). It can't be combined
+# with ASan.
+macro(anoesis_enable_thread_sanitizer)
+    if(MSVC)
+        message(FATAL_ERROR "BRUTALIS_TSAN supports Clang and GCC only.")
+    endif()
+    add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=thread)
+endmacro()

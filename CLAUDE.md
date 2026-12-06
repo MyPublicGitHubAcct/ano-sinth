@@ -71,7 +71,7 @@ Reproduce Sylenth1's *behavior and feature set*, not its implementation or asset
 
 ## Commands
 
-Presets: `debug`, `relwithdebinfo`, `release` (needs the real identity; universal on macOS), `asan` (not Windows). Details: [docs/development/building.md](docs/development/building.md).
+Presets: `debug`, `relwithdebinfo`, `release` (needs the real identity; universal on macOS), `asan` and `tsan` (not Windows; `tsan` builds and runs only the interop and plugin tests). Details: [docs/development/building.md](docs/development/building.md).
 
 ```sh
 git submodule update --init --recursive
@@ -85,7 +85,7 @@ tools/format.sh                         # clang-format 23 (--check to verify onl
 tools/tidy.sh build/debug               # clang-tidy 23 (after a build)
 tools/check-identity-leak.sh            # no private codes in tracked files/commits
 tools/check-no-published-builds.sh      # no workflow step publishes build output
-tools/check.sh [--asan]                 # the local gate: all of the above, run before every commit
+tools/check.sh [--asan] [--tsan]        # the local gate: all of the above, run before every commit
 tools/bench.sh ["[area]"]               # [!benchmark] tests of both test executables in relwithdebinfo -> Markdown table (docs/performance/)
 ```
 

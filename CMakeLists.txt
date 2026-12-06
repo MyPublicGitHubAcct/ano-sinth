@@ -19,6 +19,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 # --- Options ------------------------------------------------------------------
 option(BRUTALIS_WARNINGS_AS_ERRORS   "Treat compiler warnings as errors in project code" ON)
 option(BRUTALIS_SANITIZERS           "Build everything with ASan + UBSan (Clang/GCC only)" OFF)
+option(BRUTALIS_TSAN                 "Build everything with ThreadSanitizer (Clang/GCC only; not with BRUTALIS_SANITIZERS)" OFF)
 option(BRUTALIS_BUILD_TESTS          "Build the Catch2 test targets" ON)
 option(BRUTALIS_BUILD_PLUGIN         "Build the plugin target (needs JUCE)" ON)
 option(BRUTALIS_REQUIRE_REAL_IDENTITY "Fail configure if any placeholder identity value is in use (release builds)" OFF)
@@ -40,8 +41,18 @@ include(AnoesisJuce)
 include(AnoesisPluginval)
 anoesis_check_platform_compiler()
 
+if(BRUTALIS_SANITIZERS AND BRUTALIS_TSAN)
+    message(FATAL_ERROR "ThreadSanitizer can't be combined with ASan: pick BRUTALIS_SANITIZERS or BRUTALIS_TSAN.")
+endif()
+# Either sanitizer build: no host can load the instrumented plugin.
+set(BRUTALIS_SANITIZING OFF)
 if(BRUTALIS_SANITIZERS)
     anoesis_enable_sanitizers()
+    set(BRUTALIS_SANITIZING ON)
+endif()
+if(BRUTALIS_TSAN)
+    anoesis_enable_thread_sanitizer()
+    set(BRUTALIS_SANITIZING ON)
 endif()
 
 # --- Product identity ---------------------------------------------------------

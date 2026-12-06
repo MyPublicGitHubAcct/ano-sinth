@@ -115,6 +115,10 @@ This section fills up during Phase 1 (oscillators, filters, envelopes, effects, 
 52. [The oversampling options](dsp/engine-oversampling.md): running a whole synth at N times the rate; why it needs a decimator and no upsampler; what must not change with the rate, and why white noise gets quieter. Built in `dsp::engine::Synth`.
 53. [Golden renders and floating-point reproducibility](dsp/golden-renders.md): what a golden render is for; why float audio differs between compilers and C libraries (contraction into fused multiply-adds, libm's last bits, constant folding) and what amplifies a last-bit difference (chaos, self-oscillation, decisions); a render tool with reference patches of our own; what changes the bits on macOS and what would on Linux and Windows, measured by building the tool ten ways and replacing its libm; hashes, fingerprints and tolerances compared by what they catch and what they cost; the golden renders as built: a hash and a fingerprint per case, one CTest test each, and how to re-record them.
 
+**The interop library (M1.9)**
+
+54. [Host parameters and the binding layer](interop/parameters.md): what a host parameter is (an ID, a value from 0 to 1, text, steps, gestures) and the three representations a value crosses; who changes a value on which thread; three ways to hand changes to the audio thread (polling, dirty bits, a lock-free queue) and what each does with a burst; parameter IDs in VST3 and AU, and AU's version hint; what JUCE 9.0.5 locks on the audio thread. Stage 1 of task 1: our own parameter class against `AudioProcessorValueTreeState`, each with the three deliveries; the `Synth` in a processor, a block split where its events don't fit, the minBLEP table's cost, and per-instance seeds. The recommendations await the project owner's decision.
+
 ### 3. Performance
 
 1. [Benchmarking: measuring CPU cost](performance/benchmarking.md): the harness, its pitfalls, and the real-time budget.

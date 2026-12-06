@@ -6,7 +6,7 @@
 #
 # TARGET_STATES gives each plugin target's EXCLUDE_FROM_ALL value. Sanitizer
 # builds leave the plugin (shared code and every format wrapper) out of the
-# default build: no host can load an ASan-instrumented plugin, so pluginval and
+# default build: no host can load an ASan- or TSan-instrumented plugin, so pluginval and
 # auval are skipped there, and brutalis_plugin_tests already compiles the
 # plugin's own sources under the sanitizers. Every other build must build them.
 

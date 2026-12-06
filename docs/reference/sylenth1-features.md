@@ -1156,6 +1156,7 @@ Gathered for M1.7 task 8 (2026-11-29). The prototypes and their measurements are
 
 - Every main knob has a **default CC** assignment (the table is on pp. 31–32, CC 1–127, including CC 123 All Notes Off). *M1.5 task 5 (2026-11-23): the table has no modulation control: no amount, no source or destination selector, and no Mod Envelope knob ([Global destinations, parameters and CCs](#global-destinations-parameters-and-ccs)).*
 - **MIDI Learn and Forget** are available from each knob's right-click menu. Learned assignments **persist across sessions** (global, not stored per preset).
+- *M1.9 task 1 (2026-12-05): what a host sees of these controls is in [§17](#17-the-parameter-layer-m19) (HP1–HP4).*
 
 ## 13. UI interaction (p. 10)
 
@@ -1261,3 +1262,27 @@ The prototypes and measurements are in [engine-midi.md](../dsp/engine-midi.md) (
 | EN19 | Does the setting move the output in time? | **By a sample or two**, unreported. Nothing found. | A click at setting 1 and 16: the offset between the renders. |
 | EN20 | Does Sylenth1 render the same project to the same bits twice, and on Windows as on macOS? | **Twice, yes; across platforms, not to the bit** (ours: every macOS build agrees, and contraction and the C library move the last bits; [golden-renders.md](../dsp/golden-renders.md)). Nothing found. M1.13's comparisons with the demo depend on it: if its renders differ run to run (free-running phases, a random seed), they must be compared by spectrum, not by sample. | Render one project twice offline, and on both platforms: subtract the files. |
 | EN21 | How much CPU does Sylenth1 take on our benchmark patches, at each oversampling setting? | **Less than ours at every patch**: it is SSE and assembler throughout (the developer, 2006: "All time-critical parts have been heavily optimized using assembler, SSE processor instructions and innovative DSP algorithms"), and users call it among the "Absolute cpu winners", heavy only "if you use 32 waves per voice and turn all the effects on". No number found for a voice, a filter or a patch ([engine-baselines.md](../performance/engine-baselines.md#what-is-known-about-sylenth1)). Phase 3's targets would use it. | On one machine, build [engine-baselines.md](../performance/engine-baselines.md)'s six patches in the demo (its disabled modulation options leave fewer routes in `modulation` and `everything`: note which), hold the same keys, and time a 60 s offline render at settings 1, 2 and 4, against `anoesis_render bench` on the same machine. Report each patch's seconds of CPU per second of audio. |
+
+---
+
+## 17. The parameter layer (M1.9)
+
+Gathered for M1.9 task 1 (2026-12-05): what Sylenth1 shows a host, for the parameter layer between the host and the engine. The prototypes and measurements are in [parameters.md](../interop/parameters.md). What JUCE 9.0.5 does with parameters is read in `external/JUCE` and recorded there, not here.
+
+### Host parameters: what is known
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| Host automation | "Sylenth1 fully supports both parameter automation and midi automation on all its controls" (2010). v3.050: "Improved host automation for buttons and option controls." See [Global destinations, parameters and CCs](#global-destinations-parameters-and-ccs). | Lennard, KVR; [changelog](https://lennardigital.com/sylenth1/whatsnew.php) | High that every control is automatable, switches and menus included (v3.050). Nothing on their names, order, count or IDs (HP1). |
+| The preset's fields | A third-party template of the v2.x `.fxp` lists **242 fields per preset**: 163 floats and 79 switches or menus (39 on/off, 40 menus of 15 kinds). The fields are in alphabetical order of their names (`AmpEnvAAttack` … `YPartSelect`), each a 32-bit float, menus included: a menu's entries are floats (`Part_A` 0.0, `Part_B` 1.0). A newer version adds `ZEQMode` after the rest. | [FXPSylenth1Preset.bt](https://github.com/perivar/AudioVSTToolbox/blob/master/PresetConverter/Assorted/FXPSylenth1Preset.bt), rev. 1.3 | Medium for the v2 preset's contents (a third party's reading of the file). It says nothing on which fields are host parameters or in what order a host lists them. |
+| What the preset holds besides the knobs | `Solo`, `YPartSelect`, `ModWheel`, `PitchBend`, `PitchBendRange`, `Polyphony`, `MonoLegato`, `Sync`, the 16 destination menus (`YMod…Dest…`) and the 4 misc source menus (`XModMisc…Source`), the 48 step fields and the 8 switches (`XSw…OnOff`, the arpeggiator's among them). **No field** for the AmpEnv link, locking, master tuning, oversampling or drift. | The same template | Medium. Solo and Part select stored in the v2 preset is evidence against PS4's hypothesis for Sylenth1, not for ours (decided: interface state). The v3 options are global (master tuning and drift in `Settings.xml`, §15) or newer than the template. |
+| The preset container | VST2's `.fxp`/`.fxb` chunk (`CcnK`, `FPCh`/`FBCh`), `fxID` `syl1`, a version field (2011, 2202, 2211) choosing the layout. | The same template | Medium. Our format is our own (D7, M1.10). |
+
+### Questions
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| HP1 | Which controls a host lists, how many, in what order, and under what names. | Every control the preset holds except Solo and Part select, about 240, named as on the panel ("Osc A1 Volume"). | Load the demo in a host with a generic parameter list (REAPER's "Param" menu, or Live's Configure). Copy the names in order, count them, and look for Solo, Part select, Mod Wheel, Pitch Bend and the modulation menus. |
+| HP2 | How a host value maps to a menu or a switch: equal bands, or the entry at round(v × (n − 1)). | Equal bands of 1/n, each entry the middle of its band (VST2's usual reading of a float menu). | Automate Osc A1 Wave over host values 0, 1/64, …, 1 and read the waveform at each; the band edges give the law. The same for a switch (Invert) at 0.49, 0.5, 0.51. |
+| HP3 | What text a host shows for a value (the LCD's "1.25 s", or a bare number). | The LCD's text with its unit. | The host's generic editor: read Attack, Cutoff, Detune and a menu at three positions. |
+| HP4 | Does a host's automation of a menu step at once, and does v3.050's change show (a menu automatable at all before it)? | Steps at its sample (v3.008). | Automate Filter A Type between two entries under a held note; the output's change against the lane's step. |

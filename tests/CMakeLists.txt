@@ -10,10 +10,10 @@ include(Catch)
 # universal binary never has to run during the build.
 #
 # The time limit catches a hang. The sanitizers slow the tests down about three
-# times, so their build gets three times as long.
+# times (ThreadSanitizer more), so their builds get three times as long.
 function(anoesis_register_tests target)
     set(timeout 120)
-    if(BRUTALIS_SANITIZERS)
+    if(BRUTALIS_SANITIZING)
         set(timeout 360)
     endif()
     catch_discover_tests(${target}

@@ -3,9 +3,19 @@
 # library, so the tests exercise exactly the same code without format wrappers.
 juce_add_console_app(brutalis_plugin_tests)
 target_sources(brutalis_plugin_tests PRIVATE
-    plugin_processor_test.cpp)
+    plugin_processor_test.cpp
+    # M1.9 task 1, stage 1: the Synth in a processor, on the binding
+    # prototype (docs/interop/parameters.md).
+    processor_candidates.cpp
+    processor_candidates_test.cpp
+    processor_report.cpp
+    ${PROJECT_SOURCE_DIR}/tests/interop/binding_candidates.cpp
+    ${PROJECT_SOURCE_DIR}/tests/dsp/support/allocation_counter.cpp)
+target_include_directories(brutalis_plugin_tests PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests/interop
+    ${PROJECT_SOURCE_DIR}/tests/dsp/support)
 
-target_link_libraries(brutalis_plugin_tests PRIVATE brutalis_plugin_common Catch2::Catch2WithMain)
+target_link_libraries(brutalis_plugin_tests PRIVATE brutalis_plugin_common anoesis::test_support Catch2::Catch2WithMain)
 anoesis_configure_juce_target(brutalis_plugin_tests)
 anoesis_register_tests(brutalis_plugin_tests)
 
@@ -21,6 +31,16 @@ endforeach()
 list(JOIN brutalis_target_states "," brutalis_target_states)
 add_test(NAME "brutalis_plugin_tests:plugin targets are built unless sanitizing"
     COMMAND ${CMAKE_COMMAND}
-            -DEXPECT_EXCLUDED=$<BOOL:${BRUTALIS_SANITIZERS}>
+            -DEXPECT_EXCLUDED=$<BOOL:${BRUTALIS_SANITIZING}>
             -DTARGET_STATES=${brutalis_target_states}
             -P ${PROJECT_SOURCE_DIR}/tests/cmake/check_plugin_targets_in_all.cmake)
+
+# M1.9 task 1, stage 1 finding (docs/interop/parameters.md): JUCE's
+# recommended warnings add -Wswitch-enum, which libs/dsp's own warning set
+# doesn't, and two switches in voice.hpp fail it once a JUCE target includes
+# the engine. Until the decision settles it, only the prototype's sources that
+# include the engine are exempt.
+if(NOT MSVC)
+    set_source_files_properties(processor_candidates.cpp processor_candidates_test.cpp processor_report.cpp
+        PROPERTIES COMPILE_OPTIONS "-Wno-switch-enum")
+endif()
