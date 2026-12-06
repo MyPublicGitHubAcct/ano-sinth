@@ -19,3 +19,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "core/library.hpp"
+#include "parameters/dirty_bits.hpp"
+#include "parameters/parameter.hpp"
+#include "parameters/parameter_binding.hpp"
+#include "parameters/parameter_spec.hpp"

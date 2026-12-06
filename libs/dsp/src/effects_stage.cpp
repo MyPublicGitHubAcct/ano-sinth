@@ -291,8 +291,10 @@ void EffectsStage::setDistortion(Param p, float v, bool now) noexcept
             knob(e, v, now, &E::setAmount, &E::setAmountImmediately);
         }
         break;
-    default:
+    case Param::distortionMix:
         knob(e, v, now, &E::setDryWet, &E::setDryWetImmediately);
+        break;
+    default: // not this effect's
         break;
     }
 }
@@ -331,8 +333,10 @@ void EffectsStage::setPhaser(Param p, float v, bool now) noexcept
         phaserTime = listIndex(v, syncNoteValues.size());
         updatePhaserRate();
         break;
-    default:
+    case Param::phaserMix:
         knob(e, v, now, &E::setDryWet, &E::setDryWetImmediately);
+        break;
+    default: // not this effect's
         break;
     }
 }
@@ -364,8 +368,10 @@ void EffectsStage::setChorus(Param p, float v, bool now) noexcept
     case Param::chorusWidth:
         knob(e, v, now, &E::setWidth, &E::setWidthImmediately);
         break;
-    default:
+    case Param::chorusMix:
         knob(e, v, now, &E::setDryWet, &E::setDryWetImmediately);
+        break;
+    default: // not this effect's
         break;
     }
 }
@@ -391,8 +397,10 @@ void EffectsStage::setEq(Param p, float v, bool now) noexcept
     case Param::eqTrebleFrequency:
         knob(e, v, now, &E::setTrebleFrequency, &E::setTrebleFrequencyImmediately);
         break;
-    default:
+    case Param::eqTwoPole:
         now ? e.setTwoPoleImmediately(on(v)) : e.setTwoPole(on(v));
+        break;
+    default: // not this effect's
         break;
     }
 }
@@ -418,8 +426,10 @@ void EffectsStage::setReverb(Param p, float v, bool now) noexcept
     case Param::reverbWidth:
         knob(e, v, now, &E::setWidth, &E::setWidthImmediately);
         break;
-    default:
+    case Param::reverbMix:
         knob(e, v, now, &E::setDryWet, &E::setDryWetImmediately);
+        break;
+    default: // not this effect's
         break;
     }
 }
@@ -467,8 +477,10 @@ void EffectsStage::setDelay(Param p, float v, std::uint8_t index, bool now) noex
     case Param::delaySmear:
         knob(e, v, now, &E::setSmear, &E::setSmearImmediately);
         break;
-    default:
+    case Param::delayMix:
         knob(e, v, now, &E::setDryWet, &E::setDryWetImmediately);
+        break;
+    default: // not this effect's
         break;
     }
 }
@@ -491,8 +503,10 @@ void EffectsStage::setCompressor(Param p, float v, bool now) noexcept
     case Param::compressorAttack:
         e.setAttackSeconds(v);
         break;
-    default:
+    case Param::compressorRelease:
         e.setReleaseSeconds(v);
+        break;
+    default: // not this effect's
         break;
     }
 }

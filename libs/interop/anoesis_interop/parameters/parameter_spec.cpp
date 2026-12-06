@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Anoesis Audio
+
+#include "parameter_spec.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace anoesis::interop
+{
+
+float intervalOf(const ParameterSpec& row) noexcept
+{
+    switch (row.kind)
+    {
+    case ParameterKind::continuous:
+        return 0.0f;
+    case ParameterKind::stepped:
+        return (row.maximum - row.minimum) / static_cast<float>(std::max(row.steps - 1, 1));
+    case ParameterKind::toggle:
+    case ParameterKind::choice:
+        return 1.0f;
+    }
+    return 0.0f;
+}
+
+float denormalise(const ParameterSpec& row, float normalised) noexcept
+{
+    const float n = std::clamp(normalised, 0.0f, 1.0f);
+    float v = row.minimum + ((row.maximum - row.minimum) * n);
+    const float interval = intervalOf(row);
+    if (interval > 0.0f)
+    {
+        v = row.minimum + (interval * std::floor(((v - row.minimum) / interval) + 0.5f));
+    }
+    return std::clamp(v, row.minimum, row.maximum);
+}
+
+float normalise(const ParameterSpec& row, float value) noexcept
+{
+    const float span = row.maximum - row.minimum;
+    return span > 0.0f ? std::clamp((value - row.minimum) / span, 0.0f, 1.0f) : 0.0f;
+}
+
+bool isValidParameterId(std::string_view id) noexcept
+{
+    if (id.empty() || id.front() < 'a' || id.front() > 'z' || id.back() == '.')
+    {
+        return false;
+    }
+    char previous = '.';
+    for (const char c : id)
+    {
+        const bool allowed = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
+        const bool emptySection = c == '.' && previous == '.';
+        if (!allowed || emptySection)
+        {
+            return false;
+        }
+        previous = c;
+    }
+    return true;
+}
+
+} // namespace anoesis::interop

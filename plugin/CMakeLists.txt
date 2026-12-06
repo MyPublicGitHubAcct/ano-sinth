@@ -10,6 +10,9 @@ configure_file(brutalis_info.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/generated/bruta
 # each compiles these sources (and JUCE) once. Nothing else may link this.
 add_library(brutalis_plugin_common INTERFACE)
 target_sources(brutalis_plugin_common INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_feed.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_midi.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/parameter_table.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/plugin_processor.cpp)
 target_include_directories(brutalis_plugin_common INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/source

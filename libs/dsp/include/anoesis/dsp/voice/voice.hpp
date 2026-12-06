@@ -1325,9 +1325,17 @@ private:
             const auto* ramp = controllerOf(s, knobs, context);
             return ramp == nullptr || ramp->isSteadyFrom(t);
         }
-        default:
+        case Source::none:
+        case Source::ampEnvA:
+        case Source::ampEnvB:
+        case Source::modEnv1:
+        case Source::modEnv2:
+        case Source::lfo1:
+        case Source::lfo2:
+        case Source::count:
             return false;
         }
+        return false;
     }
 
     /// The per-sample targets' sums: Pitch, Mix, Volume, Phase.
@@ -1342,9 +1350,21 @@ private:
             return 1;
         case Target::volume:
             return 2;
-        default:
-            return 3; // phase
+        case Target::phase:
+        case Target::none:
+        case Target::pan:
+        case Target::cutoff:
+        case Target::controlCutoff:
+        case Target::resonance:
+        case Target::controlResonance:
+        case Target::lfoRate:
+        case Target::lfoGain:
+        case Target::phaserFrequency:
+        case Target::distortionAmount:
+        case Target::count:
+            return 3; // phase: only the per-sample targets come here
         }
+        return 3;
     }
     static constexpr std::array perSampleTargets{Target::pitch, Target::mix, Target::volume, Target::phase};
 

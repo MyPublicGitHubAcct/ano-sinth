@@ -7,7 +7,7 @@ M1.9 task 1: how `libs/interop` describes a parameter, and how a change made by 
 - **The prototype:** six bindings and a processor running the `Synth`, in `tests/interop/` and `tests/plugin/`.
 - **What they measured**, the **recommendations** for the project owner, and what this pushes on to tasks 2–7.
 
-**Status:** stage 1 done and decided by the project owner (2026-12-05; [the decision](#the-decision)): every recommendation. Stage 2 is in progress.
+**Status:** done (2026-12-05). Stage 1 was decided by the project owner ([the decision](#the-decision)), every recommendation, and stage 2 built it ([as built](#as-built)).
 
 ## Theory
 
@@ -202,6 +202,32 @@ The project owner chose every recommendation on 2026-12-05 (Decisions log):
 - **Task 4:** the seed in the session state (recommendation 7).
 - **M1.11:** the GUI reads parameter values from the atomics and adds no parameter listeners (recommendation 10).
 - **M1.12:** pluginval and auval on the plugin with its whole table.
+
+## As built
+
+Stage 2 (2026-12-05) builds the decision test first. The library is checked against the stage-1 prototype in its decided settings (own parameters, dirty bits, split, the shared table) to the bit.
+
+**In `libs/interop`** ([anoesis_interop/parameters/](../../libs/interop/anoesis_interop/parameters/)), knowing nothing about Brutalis:
+- [parameter_spec.hpp](../../libs/interop/anoesis_interop/parameters/parameter_spec.hpp): `ParameterSpec`, a row of a plugin's table (ID, name, kind, range, steps, default, version hint, a choice's labels); `denormalise()` and `normalise()`, which snap as JUCE's `NormalisableRange` does; `isValidParameterId()`, the ID's form.
+- [dirty_bits.hpp](../../libs/interop/anoesis_interop/parameters/dirty_bits.hpp): `DirtyBits`, one bit per row. Any thread marks a row with a release `fetch_or`; the audio thread clears each 64-row word with one acquire exchange.
+- [parameter.hpp](../../libs/interop/anoesis_interop/parameters/parameter.hpp): `Parameter`, an `AudioProcessorParameterWithID` holding the normalised value in one `std::atomic<float>`. `setValue()` stores the value, then marks its row. Its text: two decimals, On and Off, or a choice's label (task 2 gives each row its own).
+- [parameter_binding.hpp](../../libs/interop/anoesis_interop/parameters/parameter_binding.hpp): `ParameterBinding` adds one `Parameter` per row to a processor and, once a block, `drain(f)` calls `f({row, value})` for every changed row, with the row's value in its own range. Several changes to a row since the last block arrive as its last.
+
+**In `plugin/`**:
+- [parameter_table.hpp](../../plugin/source/parameter_table.hpp): `EngineRow`, a spec with its `engine::Param`, index and law (a placeholder scale until task 2), and `parameterTable()`: the prototype's eight rows. Task 2 completes it.
+- [engine_midi.hpp](../../plugin/source/engine_midi.hpp): `toEngineMidi()`, JUCE's parsed message as the engine's.
+- [engine_feed.hpp](../../plugin/source/engine_feed.hpp): `EngineFeed`, a block's events in a fixed buffer, rendered in pieces when it is full. A piece ends before every event at the sample that didn't fit.
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp): `PluginProcessor` owns the `Synth`, built on `sharedMinBlepTable()` (a function-local static) with a seed drawn per instance from `std::random_device` (task 4 saves it). `processBlock()` flushes denormals, sends the changed rows as parameter events at offset 0, then the MIDI at its samples, through a feed of 1024 events. `sentValue(row)` is what the engine last received, for tests.
+
+**The tracked list.** [tests/golden/parameters/ids.txt](../../tests/golden/parameters/ids.txt) holds each ID and its version hint. [parameter_ids_test.cpp](../../tests/plugin/parameter_ids_test.cpp) fails if a row's ID is missing from it or has another hint (append it), if a listed ID is no longer in the table (removed or renamed), or if an ID repeats or breaks the form. The list is edited by hand, never regenerated.
+
+**`-Wswitch-enum`** is in `libs/dsp`'s own warnings ([AnoesisCompiler.cmake](../../cmake/AnoesisCompiler.cmake)). The two switches in [voice.hpp](../../libs/dsp/include/anoesis/dsp/voice/voice.hpp) name every enumerator. The seven effect switches in [effects_stage.cpp](../../libs/dsp/src/effects_stage.cpp) give the parameter their `default:` stood for (Mix, the EQ's two-pole switch, the compressor's Release) its own `case`, and `default:` is only "not this effect's". `effects_stage.cpp` and `synth.cpp`, which dispatch groups of the 115 `Param`s, are exempt. The prototype's exemption in `tests/plugin/` is gone.
+
+**The tests.**
+- [parameter_binding_test.cpp](../../tests/interop/parameter_binding_test.cpp) (`[interop][parameters]`): values the prototype's to the bit over every kind's range; steps; the ID form; what the host sees, as the prototype's parameters; the text; 200 blocks of random changes delivered as the prototype delivered them; two changes as one; no allocation; two writers and a draining audio thread ending at every row's last value (`[threads]`, run under `tsan`).
+- [plugin_engine_test.cpp](../../tests/plugin/plugin_engine_test.cpp) (`[plugin][engine]`): the table the prototype's; the plugin rendering as the prototype to the bit at host blocks 1/37/4096, for the busy script and for every row stepped over its range; a split block as the prototype's at capacity 16, and as an unsplit one; the split's pieces; a block longer than announced; no allocation with 1,500 notes in a block; a seed per instance; one table; and a host and a message thread writing while the audio thread runs, ending with the engine at every row's last value (`[threads]`).
+- [parameter_ids_test.cpp](../../tests/plugin/parameter_ids_test.cpp) (`[plugin][parameters]`): the tracked list, and every row shown to the host with its ID and hint.
+- The stage-1 prototypes stay in `tests/interop/` and `tests/plugin/` as the reference, their script helpers shared in [render_script.hpp](../../tests/plugin/render_script.hpp).
 
 ## References
 

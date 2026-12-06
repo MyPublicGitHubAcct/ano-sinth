@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Anoesis Audio
+
+#pragma once
+
+#include "dirty_bits.hpp"
+#include "parameter_spec.hpp"
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include <atomic>
+#include <cstdint>
+
+namespace anoesis::interop
+{
+
+/// A host parameter described by a ParameterSpec (docs/interop/parameters.md).
+/// It holds the normalised value in one atomic, and marks its row in a
+/// DirtyBits on every change, on whichever thread the change comes (the
+/// host's, the message thread, or the audio thread, before the block). It
+/// has no listeners of its own and takes no lock; JUCE's
+/// setValueNotifyingHost() still takes its own `listenerLock` around the
+/// call.
+class Parameter final : public juce::AudioProcessorParameterWithID
+{
+public:
+    /// `spec` and `dirty` must outlive the parameter; `rowIndex` is its bit.
+    Parameter(const ParameterSpec& spec, std::uint32_t rowIndex, DirtyBits& dirty);
+
+    /// The row's value, in its own range and snapped to its steps.
+    [[nodiscard]] float value() const noexcept;
+    [[nodiscard]] const ParameterSpec& spec() const noexcept
+    {
+        return *row;
+    }
+
+    float getValue() const override;
+    void setValue(float newValue) override;
+    float getDefaultValue() const override;
+    int getNumSteps() const override;
+    bool isDiscrete() const override;
+    bool isBoolean() const override;
+    juce::String getText(float normalisedValue, int maximumStringLength) const override;
+    float getValueForText(const juce::String& text) const override;
+
+private:
+    const ParameterSpec* row;
+    std::uint32_t index;
+    DirtyBits* changes;
+    std::atomic<float> normalised;
+};
+
+} // namespace anoesis::interop

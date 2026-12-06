@@ -4,3 +4,7 @@
 #include "anoesis_interop.hpp"
 
 #include "core/library.cpp"
+#include "parameters/dirty_bits.cpp"
+#include "parameters/parameter.cpp"
+#include "parameters/parameter_binding.cpp"
+#include "parameters/parameter_spec.cpp"

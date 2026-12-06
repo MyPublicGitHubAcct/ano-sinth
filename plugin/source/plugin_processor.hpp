@@ -1,23 +1,79 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Anoesis Audio
+
 #pragma once
 
+#include "engine_feed.hpp"
+#include "parameter_table.hpp"
+
+#include <anoesis/dsp/engine/synth.hpp>
+#include <anoesis/dsp/oscillators/min_blep.hpp>
+#include <anoesis_interop/anoesis_interop.hpp>
+
 #include <juce_audio_processors/juce_audio_processors.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
 
 namespace brutalis
 {
 
-/// The Brutalis audio processor. In Phase 0 it is an empty instrument: it
-/// accepts MIDI, has a stereo output, and renders silence.
+/// The process-wide minBLEP table, built on first use and shared read-only by
+/// every instance (32 ms and 33 KB to build: docs/interop/parameters.md).
+[[nodiscard]] const anoesis::dsp::MinBlepTable& sharedMinBlepTable();
+
+/// The Brutalis audio processor: the engine (anoesis::dsp::engine::Synth)
+/// driven by the host's parameters and MIDI (docs/interop/parameters.md).
 class PluginProcessor final : public juce::AudioProcessor
 {
 public:
+    /// Engine events per Synth::process() call; a block with more is rendered
+    /// in pieces (EngineFeed).
+    static constexpr std::size_t defaultEventCapacity = 1024;
+
+    struct Options
+    {
+        /// The engine's seed; none draws one for this instance (task 4 saves
+        /// it with the session).
+        std::optional<std::uint64_t> seed;
+        std::size_t eventCapacity = defaultEventCapacity;
+    };
+
     PluginProcessor();
-    ~PluginProcessor() override = default;
+    explicit PluginProcessor(Options options);
+    ~PluginProcessor() override;
+    PluginProcessor(const PluginProcessor&) = delete;
+    PluginProcessor& operator=(const PluginProcessor&) = delete;
+    PluginProcessor(PluginProcessor&&) = delete;
+    PluginProcessor& operator=(PluginProcessor&&) = delete;
 
     void prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock) override;
     void releaseResources() override;
 
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override;
     using juce::AudioProcessor::processBlock;
+
+    /// The host parameter for a row of parameterTable().
+    [[nodiscard]] anoesis::interop::Parameter& parameter(std::size_t row) const noexcept;
+    /// The engine's seed.
+    [[nodiscard]] std::uint64_t seed() const noexcept
+    {
+        return engineSeed;
+    }
+    /// The value last sent to the engine for a row, in the row's range. Read
+    /// it only while no block is being processed.
+    [[nodiscard]] float sentValue(std::size_t row) const noexcept
+    {
+        return sent[row];
+    }
+    /// Synth::process() calls in the last block.
+    [[nodiscard]] std::size_t pieces() const noexcept
+    {
+        return feed.pieces();
+    }
 
     bool hasEditor() const override;
 
@@ -44,7 +100,13 @@ private:
     // createEditorAndMakeActive() so the processor tracks its active editor.
     juce::AudioProcessorEditor* createEditor() override;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginProcessor)
+    std::uint64_t engineSeed;
+    std::unique_ptr<anoesis::dsp::engine::Synth> synth;
+    anoesis::interop::ParameterBinding binding;
+    std::vector<float> sent; ///< audio thread: each row's value last sent
+    EngineFeed feed;
+
+    JUCE_LEAK_DETECTOR(PluginProcessor)
 };
 
 } // namespace brutalis

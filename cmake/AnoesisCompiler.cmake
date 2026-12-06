@@ -65,14 +65,22 @@ function(anoesis_set_warnings target)
     endif()
 endfunction()
 
-# Extra warnings for libs/dsp only. -Wdouble-promotion flags every implicit
-# float -> double promotion: on a Cortex-M4F (single-precision FPU only) each
-# one becomes a slow software double operation. Test code is exempt, because
-# Catch2's matchers take double arguments.
+# Extra warnings for libs/dsp only:
+#   -Wdouble-promotion  every implicit float -> double promotion: on a
+#                       Cortex-M4F (single-precision FPU only) each one becomes
+#                       a slow software double operation. Test code is exempt,
+#                       because Catch2's matchers take double arguments.
+#   -Wswitch-enum       a switch over an enum names every enumerator, even with
+#                       a default: (M1.9 task 1, docs/interop/parameters.md).
+#                       JUCE's recommended warnings include it, so the plugin's
+#                       targets need libs/dsp's headers to pass it; it also
+#                       catches a Phase 2 row that a default: would swallow.
+#                       The two sources that dispatch groups of the 115
+#                       engine::Params are exempt (libs/dsp/CMakeLists.txt).
 function(anoesis_set_dsp_warnings target)
     anoesis_set_warnings(${target})
     if(NOT MSVC)
-        target_compile_options(${target} PRIVATE -Wdouble-promotion)
+        target_compile_options(${target} PRIVATE -Wdouble-promotion -Wswitch-enum)
     endif()
 endfunction()
 

@@ -1,0 +1,13 @@
+# Brutalis's host parameter IDs and their AU version hints: "<id> <hint>".
+# Permanent once released (docs/interop/parameters.md#as-built):
+# never remove, rename or reuse a line. A new parameter is appended here in
+# the same change that adds its row; tests/plugin/parameter_ids_test.cpp
+# checks the table against this list.
+filter.a.cutoff 1
+filter.a.resonance 1
+filter.a.type 1
+osc.a1.wave 1
+osc.a1.volume 1
+lfo.1.gain 1
+main.volume 1
+arp.on 1

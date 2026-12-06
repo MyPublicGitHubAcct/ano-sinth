@@ -28,3 +28,12 @@ target_include_directories(anoesis_dsp PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_compile_features(anoesis_dsp PUBLIC cxx_std_23)
 anoesis_set_dsp_warnings(anoesis_dsp)
+
+# -Wswitch-enum (cmake/AnoesisCompiler.cmake) except where a switch dispatches
+# one group of the 115 engine::Params: naming every other enumerator would be
+# about 700 case labels, each new Param added to all of them. There every
+# parameter of the group has its own case, and default: means only "not this
+# group" (decided 2026-12-05, docs/interop/parameters.md#the-decision).
+if(NOT MSVC)
+    set_source_files_properties(src/effects_stage.cpp src/synth.cpp PROPERTIES COMPILE_OPTIONS "-Wno-switch-enum")
+endif()
