@@ -14,7 +14,7 @@ ParameterBinding::ParameterBinding(juce::AudioProcessor& processor, std::span<co
     parameters.reserve(table.size());
     for (std::uint32_t r = 0; r < table.size(); ++r)
     {
-        auto p = std::make_unique<Parameter>(table[r], r, changes);
+        auto p = std::make_unique<Parameter>(table[r], r, changes, *this);
         parameters.push_back(p.get());
         processor.addParameter(p.release());
     }

@@ -41,14 +41,12 @@ PluginProcessor::PluginProcessor(Options options)
       engineSeed(options.seed.has_value() ? *options.seed : drawSeed()),
       synth(std::make_unique<anoesis::dsp::engine::Synth>(sharedMinBlepTable(), engineSeed)),
       binding(*this, parameterSpecs()),
-      feed(std::max(options.eventCapacity, parameterTable().size() + 1))
+      outputs(parameterTable()),
+      feed(std::max(options.eventCapacity, parameterTable().outputs.size() + 1))
 {
-    // The engine starts at the table's defaults, which count as sent.
-    for (const auto& row : parameterTable())
-    {
-        synth->setImmediately(row.param, row.toEngine(row.spec.defaultValue), row.index);
-        sent.push_back(row.spec.defaultValue);
-    }
+    // The engine starts at the init patch, the table's defaults, which count
+    // as sent.
+    outputs.applyDefaults(*synth);
 }
 
 PluginProcessor::~PluginProcessor() = default;
@@ -87,20 +85,11 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     feed.begin(*synth, anoesis::dsp::AudioBlock{channels.data(), channels.size(), n});
 
     // The changed parameters first, at the block's start: JUCE's wrappers
-    // set them before the block and give no offsets (task 3).
-    const auto table = parameterTable();
-    binding.drain(
-        [&](anoesis::interop::ParameterChange c)
-        {
-            const auto& row = table[c.row];
-            anoesis::dsp::engine::EngineEvent e;
-            e.kind = anoesis::dsp::engine::EventKind::parameter;
-            e.param = row.param;
-            e.index = row.index;
-            e.value = row.toEngine(c.value);
-            sent[c.row] = c.value;
-            feed.add(0, e);
-        });
+    // set them before the block and give no offsets (task 3). Each changed
+    // row marks the outputs that read it; each output whose value changed is
+    // one event.
+    binding.drain([&](anoesis::interop::ParameterChange c) { outputs.receive(c.row, c.value); });
+    parameterEventCount = outputs.send([&](const anoesis::dsp::engine::EngineEvent& e) { feed.add(0, e); });
 
     // Then the MIDI at its samples.
     for (const auto meta : midi)

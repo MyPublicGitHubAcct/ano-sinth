@@ -27,8 +27,9 @@ struct ParameterChange
 /// A processor's host parameters, one per row of the plugin's table, and the
 /// dirty bits that tell the audio thread which rows changed
 /// (docs/interop/parameters.md). It knows rows by index, never what a row
-/// means: the plugin maps a row to its engine.
-class ParameterBinding
+/// means: the plugin maps a row to its engine. It is the RowValues its rows'
+/// text and parse functions read.
+class ParameterBinding final : public RowValues
 {
 public:
     /// Adds one Parameter per row to `processor`, which owns them. Every
@@ -39,7 +40,7 @@ public:
     ParameterBinding& operator=(const ParameterBinding&) = delete;
     ParameterBinding(ParameterBinding&&) = delete;
     ParameterBinding& operator=(ParameterBinding&&) = delete;
-    ~ParameterBinding() = default;
+    ~ParameterBinding() override = default;
 
     [[nodiscard]] Parameter& parameter(std::size_t row) const noexcept
     {
@@ -52,6 +53,11 @@ public:
     [[nodiscard]] std::span<const ParameterSpec> specs() const noexcept
     {
         return table;
+    }
+    /// A row's value now, in its own range. Any thread.
+    [[nodiscard]] float rowValue(std::size_t row) const noexcept override
+    {
+        return parameters[row]->value();
     }
 
     /// The audio thread, once a block: f(ParameterChange) for every row

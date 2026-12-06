@@ -3,65 +3,106 @@
 
 #include "parameter_table.hpp"
 
+#include "parameter_text.hpp"
+
+#include <memory>
+#include <string>
+#include <utility>
+
 namespace brutalis
 {
 
 namespace
 {
 
-using anoesis::dsp::engine::Param;
-using anoesis::interop::ParameterKind;
-using anoesis::interop::ParameterSpec;
+namespace io = anoesis::interop;
 
-ParameterSpec knob(const char* id, const char* name, float defaultValue)
+/// The table and the storage its composed IDs and names live in.
+struct BuiltTable
 {
-    return {.id = id, .name = name, .kind = ParameterKind::continuous, .maximum = 10.0f, .defaultValue = defaultValue};
-}
+    detail::Names names{};
+    Table table;
+};
 
-std::vector<EngineRow> makeTable()
+/// A row's range, kind and steps, for the binding's snapping.
+[[nodiscard]] io::ParameterSpec rangeOf(const Row& row)
 {
-    const ParameterSpec filterType{
-        .id = "filter.a.type",
-        .name = "Filter A Type",
-        .kind = ParameterKind::choice,
-        .maximum = 5.0f,
-        .steps = 6,
-    };
-    const ParameterSpec oscWave{
-        .id = "osc.a1.wave",
-        .name = "Osc A1 Wave",
-        .kind = ParameterKind::choice,
-        .maximum = 7.0f,
-        .steps = 8,
-    };
-    const ParameterSpec arpOn{.id = "arp.on", .name = "Arp On", .kind = ParameterKind::toggle, .maximum = 1.0f};
-    return {
-        {.spec = knob("filter.a.cutoff", "Cutoff A", 5.0f), .param = Param::cutoff},
-        {.spec = knob("filter.a.resonance", "Resonance A", 0.0f), .param = Param::resonance},
-        {.spec = filterType, .param = Param::filterResponse},
-        {.spec = oscWave, .param = Param::slotWaveform},
-        // Placeholder laws: knob / 10 to a linear gain (task 2).
-        {.spec = knob("osc.a1.volume", "Osc A1 Volume", 10.0f), .param = Param::slotVolume, .scale = 0.1f},
-        {.spec = knob("lfo.1.gain", "LFO 1 Gain", 10.0f), .param = Param::lfoGain},
-        {.spec = knob("main.volume", "Main Volume", 10.0f), .param = Param::mainVolume, .scale = 0.1f},
-        {.spec = arpOn, .param = Param::arpSwitch},
-    };
+    io::ParameterSpec spec;
+    spec.kind = row.kind;
+    spec.minimum = row.minimum;
+    spec.maximum = row.maximum;
+    spec.defaultValue = row.defaultValue;
+    spec.steps = row.steps;
+    return spec;
 }
 
 } // namespace
 
-std::span<const EngineRow> parameterTable()
+const Table& parameterTable()
 {
-    static const auto table = makeTable();
-    return table;
+    static const auto built = []
+    {
+        auto b = std::make_unique<BuiltTable>();
+        b->table = makeTable(b->names);
+        return b;
+    }();
+    return built->table;
 }
 
-std::vector<ParameterSpec> parameterSpecs()
+std::optional<std::size_t> rowIndex(std::string_view id)
 {
-    std::vector<ParameterSpec> specs;
-    for (const auto& row : parameterTable())
+    const auto& rows = parameterTable().rows;
+    for (std::size_t r = 0; r < rows.size(); ++r)
     {
-        specs.push_back(row.spec);
+        if (rows[r].id == id)
+        {
+            return r;
+        }
+    }
+    return std::nullopt;
+}
+
+float rowValueOf(const Row& row, float normalised) noexcept
+{
+    return io::denormalise(rangeOf(row), normalised);
+}
+
+float normalisedOf(const Row& row, float value) noexcept
+{
+    return io::normalise(rangeOf(row), value);
+}
+
+float outputValue(const Output& o, std::span<const float> values) noexcept
+{
+    const float a = values[static_cast<std::size_t>(o.a)];
+    const float b = o.b >= 0 ? values[static_cast<std::size_t>(o.b)] : 0.0f;
+    return o.law(a, b);
+}
+
+std::vector<io::ParameterSpec> parameterSpecs()
+{
+    const auto& table = parameterTable();
+    std::vector<io::ParameterSpec> specs;
+    specs.reserve(table.rows.size());
+    for (const auto& row : table.rows)
+    {
+        auto spec = rangeOf(row);
+        spec.id = std::string{row.id};
+        spec.name = std::string{row.name};
+        for (const auto label : row.labels)
+        {
+            spec.labels.emplace_back(label);
+        }
+        const Row* r = &row;
+        spec.text = [r, &table](float value, const io::RowValues& rows)
+        {
+            return toText(*r, value, showsNote(table, *r, rows));
+        };
+        spec.parse = [r, &table](std::string_view text, const io::RowValues& rows)
+        {
+            return fromText(*r, text, showsNote(table, *r, rows));
+        };
+        specs.push_back(std::move(spec));
     }
     return specs;
 }

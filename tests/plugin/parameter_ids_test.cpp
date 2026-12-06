@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Anoesis Audio
 
 // Host parameter IDs are permanent (M1.9 task 1, stage 2;
-// docs/interop/parameters.md#as-built): the table's IDs and version hints are
+// docs/interop/parameters.md#as-built; the full table from task 2,
+// docs/interop/parameter-table.md#as-built): the table's IDs and version hints are
 // checked against the tracked list tests/golden/parameters/ids.txt. A row
 // removed or renamed, or a version hint changed, fails; a new row is appended
 // to the list in the same change. The list is edited by hand, never
@@ -64,19 +65,19 @@ TEST_CASE("every parameter ID is in the tracked list, with its version hint", "[
     CHECK(duplicates.empty());
 
     std::set<std::string> inTable;
-    for (const auto& row : brutalis::parameterTable())
+    for (const auto& spec : brutalis::parameterSpecs())
     {
-        const auto& id = row.spec.id;
+        const auto& id = spec.id;
         CAPTURE(id);
         CHECK(anoesis::interop::isValidParameterId(id));
         CHECK(inTable.insert(id).second); // no ID twice
-        CHECK(row.spec.versionHint >= 1);
+        CHECK(spec.versionHint >= 1);
         const auto entry = list.find(id);
         // A new row: append "<id> <hint>" to tests/golden/parameters/ids.txt.
         CHECK(entry != list.end());
         if (entry != list.end())
         {
-            CHECK(entry->second == row.spec.versionHint);
+            CHECK(entry->second == spec.versionHint);
         }
     }
     for (const auto& [id, hint] : list)
@@ -90,15 +91,15 @@ TEST_CASE("every parameter ID is in the tracked list, with its version hint", "[
 TEST_CASE("the processor shows the host every row, with its ID", "[plugin][parameters]")
 {
     const brutalis::PluginProcessor processor;
-    const auto table = brutalis::parameterTable();
+    const auto specs = brutalis::parameterSpecs();
     const auto& parameters = processor.getParameters();
-    REQUIRE(static_cast<std::size_t>(parameters.size()) == table.size());
-    for (std::size_t r = 0; r < table.size(); ++r)
+    REQUIRE(static_cast<std::size_t>(parameters.size()) == specs.size());
+    for (std::size_t r = 0; r < specs.size(); ++r)
     {
         const auto* p = dynamic_cast<const juce::HostedAudioProcessorParameter*>(parameters[static_cast<int>(r)]);
         REQUIRE(p != nullptr);
-        CHECK(p->getParameterID().toStdString() == table[r].spec.id);
-        CHECK(p->getVersionHint() == table[r].spec.versionHint);
+        CHECK(p->getParameterID().toStdString() == specs[r].id);
+        CHECK(p->getVersionHint() == specs[r].versionHint);
         CHECK(p->isAutomatable());
     }
 }

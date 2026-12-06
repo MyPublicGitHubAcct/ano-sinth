@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Anoesis Audio
 
-// The engine in the plugin's processor, as decided (M1.9 task 1, stage 2;
-// docs/interop/parameters.md#as-built): the stage-1 prototype in its decided
-// settings (own parameters, dirty bits, split, the shared table) to the bit,
-// at host blocks 1/37/4096; no allocation on the audio thread; a seed per
-// instance; and every host value reaching the engine.
+// The engine in the plugin's processor (M1.9 tasks 1 and 2, stage 2;
+// docs/interop/parameters.md#as-built, docs/interop/parameter-table.md#as-built):
+// the parameter table's stage-1 processor at the decided settings, to the bit,
+// at host blocks 1/37/4096, for busy and sweeping scripts and split blocks; no
+// allocation on the audio thread; a seed per instance; and every host value
+// reaching the engine.
 
+#include "parameter_table.hpp"
 #include "plugin_processor.hpp"
-#include "processor_candidates.hpp"
+#include "table_processor.hpp"
 
 #include "allocation_counter.hpp"
+#include "binding_candidates.hpp"
 #include "render_script.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -24,9 +27,9 @@
 #include <thread>
 #include <vector>
 
-namespace pc = anoesis::test::processor;
+namespace tb = anoesis::test::table;
 namespace sc = anoesis::test::script;
-namespace io = anoesis::interop;
+using anoesis::test::binding::same;
 
 namespace
 {
@@ -44,44 +47,48 @@ brutalis::PluginProcessor::Options seededOne(std::size_t capacity = brutalis::Pl
     return {.seed = 1, .eventCapacity = capacity};
 }
 
+std::size_t rowCount()
+{
+    return brutalis::parameterTable().rows.size();
+}
+
 std::vector<float> defaultsNormalised()
 {
     std::vector<float> v;
-    for (const auto& row : brutalis::parameterTable())
+    for (const auto& row : brutalis::parameterTable().rows)
     {
-        v.push_back(io::normalise(row.spec, row.spec.defaultValue));
+        v.push_back(brutalis::normalisedOf(row, row.defaultValue));
     }
     return v;
 }
 
-} // namespace
-
-TEST_CASE("the plugin's table is the prototype's", "[plugin][engine]")
+/// Every row's value as the audio thread received it is the host's, and
+/// every output its law of those values.
+void checkReceived(const brutalis::PluginProcessor& plugin)
 {
-    const auto table = brutalis::parameterTable();
-    const auto prototype = pc::smallTable();
-    REQUIRE(table.size() == prototype.size());
-    for (std::size_t r = 0; r < table.size(); ++r)
+    const auto& t = brutalis::parameterTable();
+    std::vector<float> values;
+    for (std::size_t r = 0; r < t.rows.size(); ++r)
     {
-        CHECK(table[r].spec.id == prototype[r].row.id);
-        CHECK(table[r].param == prototype[r].param);
-        CHECK(table[r].index == prototype[r].index);
-        for (int i = 0; i <= 100; ++i)
-        {
-            const float n = static_cast<float>(i) / 100.0f;
-            const float expected = anoesis::test::binding::denormalise(prototype[r].row, n) * prototype[r].scale;
-            CHECK(anoesis::test::binding::same(table[r].toEngine(io::denormalise(table[r].spec, n)), expected));
-        }
+        CAPTURE(r);
+        CHECK(same(plugin.receivedValue(r), plugin.parameter(r).value()));
+        values.push_back(plugin.receivedValue(r));
+    }
+    for (std::size_t i = 0; i < t.outputs.size(); ++i)
+    {
+        CHECK(same(plugin.sentOutput(i), brutalis::outputValue(t.outputs[i], values)));
     }
 }
+
+} // namespace
 
 TEST_CASE("the plugin renders as the prototype, to the bit, at any host block", "[plugin][engine]")
 {
     const int block = GENERATE(1, 37, 4096);
     CAPTURE(block);
-    const auto script = sc::busyScript(brutalis::parameterTable().size());
+    const auto script = sc::busyScript(rowCount());
     brutalis::PluginProcessor plugin{seededOne()};
-    pc::CandidateProcessor prototype;
+    tb::TableProcessor prototype;
     const auto out = renderFlushed(plugin, script, block, block);
     CHECK(sc::peak(out) > 0.01f);
     CHECK(sc::differing(out, renderFlushed(prototype, script, block, block)) == 0);
@@ -92,52 +99,70 @@ TEST_CASE("every row over its range reaches the engine as the prototype's did", 
     const int block = GENERATE(1, 37, 4096);
     CAPTURE(block);
     const auto script = sc::sweepScript(defaultsNormalised());
+    // Every row's last change, back to its value at the start, inside the render.
+    REQUIRE(script.changes.back().sample < sc::length);
     brutalis::PluginProcessor plugin{seededOne()};
-    pc::CandidateProcessor prototype;
+    tb::TableProcessor prototype;
     const auto out = renderFlushed(plugin, script, block, block);
     CHECK(sc::differing(out, renderFlushed(prototype, script, block, block)) == 0);
-    for (std::size_t r = 0; r < brutalis::parameterTable().size(); ++r)
-    {
-        CHECK(anoesis::test::binding::same(plugin.sentValue(r), plugin.parameter(r).value()));
-    }
+    checkReceived(plugin);
 }
 
-TEST_CASE("a block whose events don't fit is split as the prototype splits it", "[plugin][engine]")
+TEST_CASE("a block whose events don't fit is split, and renders as one that fits", "[plugin][engine]")
 {
     const int block = GENERATE(37, 512, 4096);
     CAPTURE(block);
-    const auto script = sc::busyScript(brutalis::parameterTable().size(), 300);
+    // 300 events in one burst; the tight buffer holds the outputs and one more.
+    const auto script = sc::busyScript(rowCount(), 300);
     brutalis::PluginProcessor roomy{seededOne()};
     brutalis::PluginProcessor tight{seededOne(16)};
-    pc::CandidateProcessor prototype{pc::Settings{.eventCapacity = 16}};
+    tb::TableProcessor prototype;
     const auto a = renderFlushed(roomy, script, block, block);
     const auto b = renderFlushed(tight, script, block, block);
     CHECK(sc::differing(a, b) == 0);
-    CHECK(sc::differing(b, renderFlushed(prototype, script, block, block)) == 0);
+    CHECK(sc::differing(a, renderFlushed(prototype, script, block, block)) == 0);
+}
+
+TEST_CASE("a block's parameter events always fit in its first piece", "[plugin][engine]")
+{
+    brutalis::PluginProcessor plugin{seededOne(16)};
+    plugin.setRateAndBufferSizeDetails(sc::rate, 64);
+    plugin.prepareToPlay(sc::rate, 64);
+    juce::AudioBuffer<float> buffer(2, 64);
+    juce::MidiBuffer none;
+    for (std::size_t r = 0; r < rowCount(); ++r)
+    {
+        plugin.parameter(r).setValueNotifyingHost(0.9f);
+    }
+    plugin.processBlock(buffer, none);
+    CHECK(plugin.parameterEvents() > 200);
+    CHECK(plugin.pieces() == 1);
 }
 
 TEST_CASE("the split puts a piece's end before the events at its sample", "[plugin][engine]")
 {
-    // 40 notes at sample 10 in a buffer of 16: the first piece ends at 10.
+    // 600 events at sample 10 in a buffer of 228 (the table's 227 outputs and
+    // one more): the first piece ends at 10.
     brutalis::PluginProcessor plugin{seededOne(16)};
     plugin.setRateAndBufferSizeDetails(sc::rate, 64);
     plugin.prepareToPlay(sc::rate, 64);
     juce::AudioBuffer<float> buffer(2, 64);
     juce::MidiBuffer midi;
-    for (int i = 0; i < 40; ++i)
+    for (int i = 0; i < 600; ++i)
     {
-        midi.addEvent(juce::MidiMessage::controllerEvent(1, 1, i), 10);
+        midi.addEvent(juce::MidiMessage::controllerEvent(1, 1, i % 128), 10);
     }
     plugin.processBlock(buffer, midi);
-    // [0, 10) alone; then the events at 10 in empty pieces of 16; then the rest.
+    // [0, 10) alone; then the events at 10 in two empty pieces of 228; then
+    // the rest.
     CHECK(plugin.pieces() == 4);
 }
 
 TEST_CASE("a block longer than announced renders as the prototype", "[plugin][engine]")
 {
-    const auto script = sc::busyScript(brutalis::parameterTable().size());
+    const auto script = sc::busyScript(rowCount());
     brutalis::PluginProcessor plugin{seededOne()};
-    pc::CandidateProcessor prototype;
+    tb::TableProcessor prototype;
     CHECK(sc::differing(renderFlushed(plugin, script, 4096, 64), renderFlushed(prototype, script, 4096, 64)) == 0);
 }
 
@@ -154,7 +179,7 @@ TEST_CASE("the plugin's processBlock allocates nothing", "[plugin][engine]")
         midi.addEvent(juce::MidiMessage::noteOn(1, 40 + (i % 30), static_cast<juce::uint8>(100)), i / 3);
     }
     plugin.processBlock(buffer, midi);
-    for (std::size_t r = 0; r < brutalis::parameterTable().size(); ++r)
+    for (std::size_t r = 0; r < rowCount(); ++r)
     {
         plugin.parameter(r).setValueNotifyingHost(0.9f);
     }
@@ -165,6 +190,7 @@ TEST_CASE("the plugin's processBlock allocates nothing", "[plugin][engine]")
         allocations = counter.count();
     }
     CHECK(plugin.pieces() > 1);
+    CHECK(plugin.parameterEvents() > 200);
     CHECK(allocations == 0);
 }
 
@@ -198,7 +224,7 @@ TEST_CASE("under host and message-thread writers the engine ends with every row'
     brutalis::PluginProcessor plugin;
     plugin.setRateAndBufferSizeDetails(sc::rate, 64);
     plugin.prepareToPlay(sc::rate, 64);
-    const auto rows = brutalis::parameterTable().size();
+    const auto rows = rowCount();
 
     std::atomic<bool> writing{true};
     std::thread audio{[&]
@@ -230,8 +256,5 @@ TEST_CASE("under host and message-thread writers the engine ends with every row'
     juce::AudioBuffer<float> buffer(2, 64);
     juce::MidiBuffer none;
     plugin.processBlock(buffer, none);
-    for (std::size_t r = 0; r < rows; ++r)
-    {
-        CHECK(anoesis::test::binding::same(plugin.sentValue(r), plugin.parameter(r).value()));
-    }
+    checkReceived(plugin);
 }

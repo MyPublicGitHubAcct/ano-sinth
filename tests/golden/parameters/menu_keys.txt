@@ -1,0 +1,67 @@
+# Brutalis's persisted menu keys: "<menu> <key>", one per entry.
+# Permanent once released (docs/interop/parameter-table.md#as-built): a preset
+# stores these menus by key, never by position. Never remove, rename or reuse a
+# key; a new entry's key is added here in the same change that adds it.
+# tests/plugin/menu_keys_test.cpp checks the plugin's menus against this list.
+# The arpeggiator's modes and the distortion's types are libs/dsp's registries'
+# keys.
+destination none
+destination osc.volume.a
+destination osc.volume.b
+destination osc.volume.ab
+destination osc.pitch.a
+destination osc.pitch.b
+destination osc.pitch.ab
+destination osc.phase.a
+destination osc.phase.b
+destination osc.phase.ab
+destination osc.pan.a
+destination osc.pan.b
+destination osc.pan.ab
+destination filter.cutoff.a
+destination filter.cutoff.b
+destination filter.cutoff.ab
+destination filter.resonance.a
+destination filter.resonance.b
+destination filter.resonance.ab
+destination fx.phaser.frequency
+destination mix.a
+destination mix.b
+destination mix.ab
+destination lfo.1.rate
+destination lfo.1.gain
+destination lfo.2.rate
+destination lfo.2.gain
+destination fx.distortion.amount
+source none
+source velocity
+source mod_wheel
+source keytrack
+source amp_env.a
+source amp_env.b
+source mod_env.1
+source mod_env.2
+source lfo.1
+source lfo.2
+source aftertouch
+source step_velocity
+arp_velocity key
+arp_velocity hold
+arp_velocity step
+arp_velocity step_key
+arp_velocity step_hold
+arp_mode up
+arp_mode down
+arp_mode up_down
+arp_mode up_down_2
+arp_mode down_up
+arp_mode down_up_2
+arp_mode random
+arp_mode ordered
+arp_mode step
+arp_mode chord
+distortion_type overdrive
+distortion_type foldback
+distortion_type clip
+distortion_type decimate
+distortion_type bitcrush

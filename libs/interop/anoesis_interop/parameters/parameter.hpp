@@ -24,8 +24,9 @@ namespace anoesis::interop
 class Parameter final : public juce::AudioProcessorParameterWithID
 {
 public:
-    /// `spec` and `dirty` must outlive the parameter; `rowIndex` is its bit.
-    Parameter(const ParameterSpec& spec, std::uint32_t rowIndex, DirtyBits& dirty);
+    /// `spec`, `dirty` and `rows` must outlive the parameter; `rowIndex` is
+    /// its bit. `rows` is what the spec's text and parse functions read.
+    Parameter(const ParameterSpec& spec, std::uint32_t rowIndex, DirtyBits& dirty, const RowValues& rows);
 
     /// The row's value, in its own range and snapped to its steps.
     [[nodiscard]] float value() const noexcept;
@@ -47,6 +48,7 @@ private:
     const ParameterSpec* row;
     std::uint32_t index;
     DirtyBits* changes;
+    const RowValues* others;
     std::atomic<float> normalised;
 };
 

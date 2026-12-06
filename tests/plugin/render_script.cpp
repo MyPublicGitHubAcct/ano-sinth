@@ -3,6 +3,7 @@
 
 #include "render_script.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -58,16 +59,21 @@ Script sweepScript(std::span<const float> startValues)
 {
     Script s;
     addNotes(s);
-    int at = 200;
+    constexpr int first = 200;
+    constexpr int tail = 2400; // the last change's effect, rendered
+    constexpr int changesPerRow = 12;
+    const auto changes = std::max(1, static_cast<int>(startValues.size()) * changesPerRow);
+    const int every = std::clamp((length - first - tail) / changes, 1, 97);
+    int at = first;
     for (std::size_t r = 0; r < startValues.size(); ++r)
     {
         for (int step = 0; step <= 10; ++step)
         {
             s.changes.push_back({.sample = at, .row = r, .normalised = static_cast<float>(step) / 10.0f});
-            at += 97;
+            at += every;
         }
         s.changes.push_back({.sample = at, .row = r, .normalised = startValues[r]});
-        at += 97;
+        at += every;
     }
     return s;
 }

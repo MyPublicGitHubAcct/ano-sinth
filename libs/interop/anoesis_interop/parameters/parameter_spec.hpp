@@ -3,7 +3,10 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,6 +22,22 @@ enum class ParameterKind : std::uint8_t
     stepped,    ///< `steps` values, evenly spaced from minimum to maximum
     toggle,     ///< off (0) or on (1)
     choice,     ///< `steps` entries, 0 to steps - 1
+};
+
+/// Every row's current value, in its own range, for a row's text and parsing
+/// (a synced knob's text follows a Sync switch). ParameterBinding is one.
+class RowValues
+{
+public:
+    RowValues() = default;
+    RowValues(const RowValues&) = delete;
+    RowValues& operator=(const RowValues&) = delete;
+    RowValues(RowValues&&) = delete;
+    RowValues& operator=(RowValues&&) = delete;
+    virtual ~RowValues() = default;
+
+    /// Any thread.
+    [[nodiscard]] virtual float rowValue(std::size_t row) const noexcept = 0;
 };
 
 /// One host parameter as a plugin's table describes it
@@ -39,6 +58,14 @@ struct ParameterSpec
     int versionHint = 1;
     /// Choice rows: each entry's text (empty: the entry's number).
     std::vector<std::string> labels;
+    /// The row's own text for its value (in its range), which may read other
+    /// rows; empty for its kind's: two decimals, On and Off, a choice's label.
+    /// Called on any thread, never by the audio thread's processing.
+    std::function<std::string(float value, const RowValues& rows)> text;
+    /// The row's own parsing of a host's text to its value, or nothing for
+    /// text it can't read (the parameter then keeps its value); empty for its
+    /// kind's.
+    std::function<std::optional<float>(std::string_view text, const RowValues& rows)> parse;
 };
 
 /// The spacing of the row's legal values: 0 for a continuous row.

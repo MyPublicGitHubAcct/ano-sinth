@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Anoesis Audio
 
-// The menus stored by key, a prototype (M1.9 task 2, stage 1;
-// docs/interop/parameter-table.md): each modulation destination's and
-// source's persisted key, label and popup group (M1.5 task 2's hand-off), the
-// arpeggiator's velocity modes' keys, and the labels of the menus whose keys
-// libs/dsp's registries already hold (the arpeggiator's modes, the
-// distortion's types), each tied to its enum by static_asserts: one row per
-// enum value, in the enum's order; keys unique and in a-z 0-9 . _; a lookup
-// by key, never by label.
+// The menus stored by key (M1.9 task 2; docs/interop/parameter-table.md):
+// each modulation destination's and source's persisted key, label and popup
+// group (M1.5 task 2's hand-off) and the arpeggiator's velocity modes' keys,
+// each tied to its enum by static_asserts: one row per enum value, in the
+// enum's order; keys unique and in a-z 0-9 . _; a lookup by key, never by
+// label. The arpeggiator's modes and the distortion's types take their keys
+// from libs/dsp's registries. Every key is in the tracked list
+// tests/golden/parameters/menu_keys.txt: permanent once released.
 
 #pragma once
 
@@ -23,7 +23,7 @@
 #include <optional>
 #include <string_view>
 
-namespace anoesis::test::menus
+namespace brutalis::menus
 {
 
 namespace mod = anoesis::dsp::modulation;
@@ -105,8 +105,8 @@ inline constexpr std::array<KeyRow<S>, mod::sourceCount> sourceKeys{
     row(S::stepVelocity, "step_velocity", "Step Velocity"),
 };
 
-using V = dsp::sequencing::VelocityMode;
-inline constexpr std::array<KeyRow<V>, dsp::sequencing::velocityModeCount> velocityModeKeys{
+using V = anoesis::dsp::sequencing::VelocityMode;
+inline constexpr std::array<KeyRow<V>, anoesis::dsp::sequencing::velocityModeCount> velocityModeKeys{
     row(V::key, "key", "Key"),
     row(V::hold, "hold", "Hold"),
     row(V::step, "step", "Step"),
@@ -177,13 +177,13 @@ template <typename E, std::size_t N>
 
 /// The arpeggiator's modes' and the distortion's types' keys are libs/dsp's
 /// (called, not copied); the table adds only labels.
-[[nodiscard]] constexpr std::string_view arpModeKey(dsp::sequencing::ArpMode m) noexcept
+[[nodiscard]] constexpr std::string_view arpModeKey(anoesis::dsp::sequencing::ArpMode m) noexcept
 {
-    return dsp::sequencing::modeRow(m).key;
+    return anoesis::dsp::sequencing::modeRow(m).key;
 }
-[[nodiscard]] constexpr std::string_view distortionTypeKey(dsp::effects::DistortionType t) noexcept
+[[nodiscard]] constexpr std::string_view distortionTypeKey(anoesis::dsp::effects::DistortionType t) noexcept
 {
-    return dsp::effects::distortionTypeRow(t).key;
+    return anoesis::dsp::effects::distortionTypeRow(t).key;
 }
 
-} // namespace anoesis::test::menus
+} // namespace brutalis::menus

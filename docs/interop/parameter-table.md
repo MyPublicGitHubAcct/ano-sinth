@@ -5,9 +5,9 @@ M1.9 task 2: Brutalis's full list of host parameters, what each one does to the 
 - **Theory:** what a table has to settle beyond task 1's binding: rows against engine inputs, laws, synced knobs, menus as host values, text, and defaults.
 - **The evidence:** the decisions already taken in M1.1–M1.8, the inventory's questions, and a third-party preset template and converter that give every control's range and every menu's stored values.
 - **The prototype:** the whole table on task 1's layer, with three axes, in `tests/plugin/`.
-- **What it measured**, the **recommendations** for the project owner (three of them choices), and what this pushes on.
+- **What it measured**, the **recommendations** for the project owner (three of them choices), the decision, **what was built**, and what this pushes on.
 
-**Status:** stage 1 done and decided by the project owner (2026-12-06; [the decision](#the-decision)): every recommendation. Stage 2 is in progress.
+**Status:** done (2026-12-06). Stage 1 was decided by the project owner ([the decision](#the-decision)), every recommendation, and stage 2 built it ([as built](#as-built)).
 
 ## Theory
 
@@ -98,7 +98,7 @@ In it:
 - **IDs** dotted by section, in task 1's alphabet: `osc.a1.wave`, `filter.a.cutoff`, `filter_control.warm_drive`, `amp_env.a.attack`, `mix.a`, `main.volume`, `mod_env.1.attack`, `tempo.sync`, `lfo.1.rate`, `mod.lfo_1.amount_1`, `voice.bend_range`, `arp.step_01.transpose`, `fx.delay.time_l`, `fx.comp.ratio`, …
 - **Laws** `float(*)(float a, float b) noexcept`, reading one or two rows. Each row whose law or default is still a hypothesis names the inventory question it waits on (56 rows; table 1).
 - **Text and parsing** (`toText()`, `fromText()`): two decimals and the unit for rows linear in the host value; four significant digits for a law's Hz, ms or ratio; note labels ("1/4D") for synced rows with Sync on; the menu's labels; On and Off; "-" at 0 for Wrap and a step's Velocity. Parsing is case-insensitive; a law's text is inverted by bisection.
-- **The persisted keys** of the menus stored by key ([menu_keys.hpp](../../tests/plugin/menu_keys.hpp)): the destinations', sources' and velocity modes' keys, labels and groups, each tied to its enum by `static_assert`s (one row per value, in order; keys unique and in `a-z0-9._`); the arpeggiator's modes' and the distortion's types' keys read from `libs/dsp`'s registries.
+- **The persisted keys** of the menus stored by key ([menu_keys.hpp](../../plugin/source/menu_keys.hpp), moved to `plugin/` in stage 2): the destinations', sources' and velocity modes' keys, labels and groups, each tied to its enum by `static_assert`s (one row per value, in order; keys unique and in `a-z0-9._`); the arpeggiator's modes' and the distortion's types' keys read from `libs/dsp`'s registries.
 - **A processor** ([table_processor.hpp](../../tests/plugin/table_processor.hpp)): task 1's plugin processor with the table bound by `anoesis::interop::ParameterBinding`. Each block, each changed row marks the outputs that read it (a compressed list per row); each marked output, in table order, is recomputed and sent at offset 0 if it changed; then the MIDI. The engine is set to every output's default at construction.
 - **A reference** (`renderReference()`): the `Synth` alone, every output recomputed from every row at each block's start, in table order, and sent if changed.
 
@@ -286,7 +286,7 @@ The arpeggiator's two readings agree by construction. The LFO's placeholder (L6)
 | 9 | **The defaults** | **The init patch's values per row**, from the evidence where there is some (V9: A1 a saw at 10, the others' Voices 0, the filters LP24 on their own parts), else the engine's fresh value; each hypothesis named. **Sent to the engine at construction**; M1.10's Init reads the same defaults. | The fresh `Synth` sounds four oscillators (table 6); the table, not `libs/dsp`, owns the init patch. | Change the engine's fresh state to the init patch (duplicates the defaults in `libs/dsp`). |
 | 10 | **The menus' keys** | **In the plugin's table**, as prototyped: the destinations', sources' and velocity modes' key, label and group, tied to the enums by `static_assert`s; the arpeggiator's modes and the distortion's types keyed by `libs/dsp`'s registries. The keys join task 1's tracked list. | M1.5 task 2's requirement; `libs/interop` stays generic. | — |
 
-Every row's law, text, range and default as prototyped is in [table_candidates.hpp](../../tests/plugin/table_candidates.hpp); stage 2 moves it into `plugin/` with the decided settings.
+Every row's law, text, range and default as prototyped is in [table_candidates.hpp](../../tests/plugin/table_candidates.hpp); stage 2 moved it into `plugin/` with the decided settings ([as built](#as-built)).
 
 ## The decision
 
@@ -302,10 +302,45 @@ The project owner chose every recommendation on 2026-12-06 (Decisions log):
 - **Defaults (row 9): the init patch's, sent to the engine at construction**; M1.10's Init reads the same.
 - **The menus' keys (row 10): in the plugin's table**, tied to the enums, on the tracked list.
 
+## As built
+
+Stage 2 (2026-12-06) wrote the tests first. The plugin is checked against the stage-1 prototype at the decided settings (one knob per synced control, the rounded mapping, a capacity of 16): it matches row for row and law for law, and renders the same audio to the bit.
+
+**In `libs/interop`** ([parameter_spec.hpp](../../libs/interop/anoesis_interop/parameters/parameter_spec.hpp)), still knowing nothing about Brutalis:
+- `ParameterSpec` gains `text` and `parse`: a row's own text for its value and its own parsing back, each given a `RowValues`, every row's current value. A row without them keeps its kind's text. Text that `parse` can't read leaves the parameter's value as it is.
+- `ParameterBinding` is that `RowValues`: `rowValue(row)` reads the row's atomic, on any thread.
+
+**In `plugin/`**:
+- [parameter_laws.hpp](../../plugin/source/parameter_laws.hpp): the menus' labels in Sylenth1's order; `extensibleMenuSteps` (16); the note lists of the synced controls; and every law, each calling the library's own law where one exists.
+- [parameter_table.hpp](../../plugin/source/parameter_table.hpp): `Row` and `Output`; the exclusions with their reasons; a `constexpr` `makeTable()` building 220 rows and 227 outputs; and `coverageErrors()` with its `static_assert`. `parameterTable()` builds the table once. `parameterSpecs()` gives the binding its rows, each with text and parse functions that read the Sync row and, for an LFO's Rate, its Free row.
+- [parameter_text.hpp](../../plugin/source/parameter_text.hpp): `toText()` and `fromText()`. Numbers are read whatever the host's locale. `showsNote()` is true with Sync on and, for an LFO's Rate, Free off, as the engine reads them.
+- [engine_outputs.hpp](../../plugin/source/engine_outputs.hpp): `EngineOutputs`, the table on the audio thread. A received row marks the outputs that read it. `send()` computes each marked output in the table's order and passes it on only when its value changed. `applyDefaults()` sends the init patch, and the modulation slots' fixed sources, to the engine at construction. The engine starts at each default exactly, as the prototype does. A host reading a row it has never set gets the default through its normalised value, which for five rows (Mix A and B, the chorus's Mix, the delay's Feedback, the compressor's Threshold) is one ULP away; the engine only sees that value once the host sets the row.
+- [menu_keys.hpp](../../plugin/source/menu_keys.hpp): the destinations', sources' and velocity modes' keys, labels and groups, tied to the enums by `static_assert`s.
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp): the binding's changed rows go to `EngineOutputs`, and its events go to the feed at offset 0. The feed holds at least one event more than the table has outputs, so a block's parameter events always fit in its first piece. `receivedValue()`, `sentOutput()` and `parameterEvents()` are for tests.
+
+**The tracked lists.** [ids.txt](../../tests/golden/parameters/ids.txt) gains 212 IDs, one per new row, in the table's order. [menu_keys.txt](../../tests/golden/parameters/menu_keys.txt) holds every persisted menu key: the 28 destinations, the 12 sources, the 5 velocity modes, and the registries' 10 arpeggiator modes and 5 distortion types. Both are edited by hand, never regenerated.
+
+**The tests.**
+- [parameter_table_test.cpp](../../tests/plugin/parameter_table_test.cpp) (`[plugin][table]`):
+  - the table is the prototype's, row for row, with each law bit-identical over each row's range;
+  - coverage, and the check catching a missing, a doubled and an unread input;
+  - the IDs' form, unique IDs and names, legal defaults;
+  - the five extensible menus at 16 steps, a spare entry playing and showing the last;
+  - every row's text reading back with Sync off and on;
+  - `showsNote()` with Sync and Free;
+  - the text a host sees through `getText()` and `getValueForText()`;
+  - the engine starting at the init patch;
+  - an output sent only when its value changes;
+  - the plugin rendering as the prototype's processor, to the bit, at host blocks 1/37/4096.
+- [plugin_engine_test.cpp](../../tests/plugin/plugin_engine_test.cpp): task 1's tests, now against the table's prototype processor, plus a block's parameter events fitting in its first piece. The sweep and the threading test check every row's received value and every output's law. The sweep ([render_script.cpp](../../tests/plugin/render_script.cpp)) now spaces its changes so all 220 rows fit inside the render: at task 1's one change every 97 samples it reached only the first 20, and the test checks that its last change is rendered.
+- [menu_keys_test.cpp](../../tests/plugin/menu_keys_test.cpp) (`[plugin][menu-keys]`): the keys M1.5's, the labels the table's, and every key in the tracked list.
+- [parameter_binding_test.cpp](../../tests/interop/parameter_binding_test.cpp): a row's own text and parsing, reading another row.
+- The stage-1 prototype stays in `tests/plugin/` as the reference, with the report `"[table-report]"`.
+
 ## What this pushes on
 
 - **`libs/interop`:** `ParameterSpec` gains a text function and a parse function, each given access to other rows' values (recommendation 7). The binding is otherwise unchanged.
-- **The tracked list** `tests/golden/parameters/ids.txt` gains 212 IDs, and a list of menu keys beside it.
+- **The tracked lists:** `tests/golden/parameters/ids.txt` has gained 212 IDs, and `menu_keys.txt` sits beside it.
 - **M1.10:** Init restores the table's defaults; the modulation menus are stored by key.
 - **M1.11:** the UI shows menus' real entries, never the spare ones; it reads text from the same functions.
 - **The demo's protocol:** HP2 (bands or rounded) and S14 (what toggling Sync does) decide recommendations 3–5; L6 and DL2 their laws; V9 the init patch.

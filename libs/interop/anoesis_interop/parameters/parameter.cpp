@@ -8,11 +8,12 @@
 namespace anoesis::interop
 {
 
-Parameter::Parameter(const ParameterSpec& spec, std::uint32_t rowIndex, DirtyBits& dirty)
+Parameter::Parameter(const ParameterSpec& spec, std::uint32_t rowIndex, DirtyBits& dirty, const RowValues& rows)
     : juce::AudioProcessorParameterWithID(juce::ParameterID{spec.id, spec.versionHint}, spec.name),
       row(&spec),
       index(rowIndex),
       changes(&dirty),
+      others(&rows),
       normalised(normalise(spec, spec.defaultValue))
 {
 }
@@ -68,6 +69,11 @@ juce::String Parameter::getText(float normalisedValue, int maximumStringLength) 
 {
     const float v = denormalise(*row, normalisedValue);
     juce::String text;
+    if (row->text)
+    {
+        text = juce::String{row->text(v, *others)};
+        return maximumStringLength > 0 ? text.substring(0, maximumStringLength) : text;
+    }
     switch (row->kind)
     {
     case ParameterKind::toggle:
@@ -90,6 +96,11 @@ juce::String Parameter::getText(float normalisedValue, int maximumStringLength) 
 float Parameter::getValueForText(const juce::String& text) const
 {
     const auto t = text.trim();
+    if (row->parse)
+    {
+        const auto v = row->parse(t.toStdString(), *others);
+        return v.has_value() ? normalise(*row, *v) : getValue();
+    }
     switch (row->kind)
     {
     case ParameterKind::toggle:

@@ -41,7 +41,9 @@ struct Script
 [[nodiscard]] Script busyScript(std::size_t rows, int ccPerBurst = 0);
 
 /// busyScript's notes, with every row stepped through 0, 0.1, ... 1 and back
-/// to its value at the start, one change every 97 samples.
+/// to its value at the start, one change every 97 samples, or closer when
+/// that many rows wouldn't fit (every change inside the render, with time
+/// after the last to hear it).
 [[nodiscard]] Script sweepScript(std::span<const float> startValues);
 
 /// The output, interleaved, of a script through a processor at a host block,

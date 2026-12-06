@@ -18,7 +18,10 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <random>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -316,4 +319,42 @@ TEST_CASE("under concurrent writers the audio thread ends with every row's last 
         wrong += bd::same(seen[r], binding.parameter(r).value()) ? 0 : 1;
     }
     CHECK(wrong == 0);
+}
+
+TEST_CASE("a row's own text and parsing, which may read other rows", "[interop][parameters]")
+{
+    // A rate whose text follows a sync switch (row 1), as a synced knob's does.
+    const std::vector<io::ParameterSpec> specs{
+        {
+            .id = "rate",
+            .name = "Rate",
+            .text = [](float v, const io::RowValues& rows)
+            { return rows.rowValue(1) > 0.5f ? std::string{"synced"} : std::to_string(static_cast<int>(v * 100.0f)); },
+            .parse = [](std::string_view t, const io::RowValues& /*rows*/) -> std::optional<float>
+            {
+                if (t == "half")
+                {
+                    return 0.5f;
+                }
+                return std::nullopt;
+            },
+        },
+        {.id = "sync", .name = "Sync", .kind = io::ParameterKind::toggle},
+    };
+    bd::ToyProcessor processor;
+    const io::ParameterBinding binding{processor, specs};
+    auto& rate = binding.parameter(0);
+    auto& sync = binding.parameter(1);
+
+    CHECK(rate.getText(0.25f, 0) == "25");
+    sync.setValueNotifyingHost(1.0f);
+    CHECK_THAT(binding.rowValue(1), WithinULP(1.0f, 0));
+    CHECK(rate.getText(0.25f, 0) == "synced");
+    CHECK(rate.getText(0.25f, 3) == "syn");
+    CHECK_THAT(rate.getValueForText(" half "), WithinULP(0.5f, 0));
+    // Text it can't read leaves the value as it is.
+    rate.setValueNotifyingHost(0.3f);
+    CHECK_THAT(rate.getValueForText("fast"), WithinULP(0.3f, 0));
+    // A row without its own text keeps its kind's.
+    CHECK(sync.getText(1.0f, 0) == "On");
 }
