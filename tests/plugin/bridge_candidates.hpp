@@ -6,8 +6,11 @@
 // and its transport reach the engine, on task 2's plugin (its table, its
 // outputs, its feed). A host model sends automation as the VST3 spec defines
 // its parameter queues, reports the tempo and the transport once per block
-// through an AudioPlayHead, and stands in for a JUCE wrapper patched to pass
-// each point on (automationPoint(), the patch in juce-sample-accurate.patch).
+// through an AudioPlayHead, and stands in for whatever passes each point on
+// (automationPoint()): in round 1 a patch to JUCE's wrappers
+// (juce-sample-accurate.patch), in round 2 shims in front of JUCE's
+// unchanged wrappers (host-bridge.md, round 2). Round 2 adds blockRamp, which needs
+// nothing from the host, and the transport's rules.
 
 #pragma once
 
@@ -51,6 +54,12 @@ enum class Delivery : std::uint8_t
     /// point and at every `rampGrid`-th absolute sample along a slope (AU's
     /// and AUv3's ramp events the same).
     ramps,
+    /// JUCE 9.0.5's wrappers as they are, with no points: a continuous row's
+    /// change is the line from its last value to its new one across the block
+    /// (a VST3 slope's own point is the block's last sample), at every
+    /// `rampGrid`-th absolute sample and the block's last; stepped rows,
+    /// switches and menus at the block's start.
+    blockRamp,
 };
 
 /// How the host's tempo reaches the engine (AudioPlayHead, once a block).
@@ -61,13 +70,40 @@ enum class Tempo : std::uint8_t
     onChange,   ///< only when the reported tempo differs from the last sent
 };
 
-/// What the transport does.
-enum class Transport : std::uint8_t
+/// What the plugin does at a transport event.
+enum class Action : std::uint8_t
 {
-    ignore,         ///< nothing reads it (decided for the LFOs and the arpeggiator in M1.2, M1.6)
-    notesOffAtStop, ///< a stop sends All Notes Off (CC 123) on every channel
-    resetAtJump,    ///< a start, a locate or a loop resets the engine (Synth::reset())
+    nothing,      ///< nothing (the LFOs and the arpeggiator never read the position: M1.2, M1.6)
+    releaseNotes, ///< All Notes Off (CC 123) on every channel: held notes release, tails ring
+    reset,        ///< Synth::reset() before the block: everything stops at once
+    crossfade,    ///< reset, with what was sounding faded out over `fadeSamples`
 };
+
+/// The transport's rules: what a start (stopped to playing), a stop, a loop
+/// (a jump while playing to the loop's start, the host looping) and a locate
+/// (any other jump while playing) do.
+struct Transport
+{
+    Action start = Action::nothing;
+    Action stop = Action::nothing;
+    Action loop = Action::nothing;
+    Action locate = Action::nothing;
+    int fadeSamples = 144; ///< 3 ms at 48 kHz
+};
+
+/// Round 1's three candidates as rules.
+[[nodiscard]] constexpr Transport ignoreTransport() noexcept
+{
+    return {};
+}
+[[nodiscard]] constexpr Transport notesOffAtStop() noexcept
+{
+    return {.stop = Action::releaseNotes};
+}
+[[nodiscard]] constexpr Transport resetAtJump() noexcept
+{
+    return {.start = Action::reset, .loop = Action::reset, .locate = Action::reset};
+}
 
 /// What AudioProcessor::reset() does (VST3's setProcessing(false), AU's
 /// Reset).
@@ -82,7 +118,7 @@ struct Settings
     Delivery delivery = Delivery::ramps;
     int rampGrid = 32;
     Tempo tempo = Tempo::onChange;
-    Transport transport = Transport::ignore;
+    Transport transport;
     HostReset hostReset = HostReset::deferred;
     /// Points a block can hold (the rest are dropped and counted).
     std::size_t pointCapacity = 8192;
@@ -156,6 +192,14 @@ struct TransportChange
     std::int64_t position = 0;
 };
 
+/// The host's loop (cycle), in song samples: reported as looping, with its
+/// points in quarter notes, while it is on.
+struct LoopRange
+{
+    std::int64_t start = 0;
+    std::int64_t end = 0;
+};
+
 /// What the host plays: MIDI, automation lanes, the tempo and the transport.
 struct Session
 {
@@ -164,6 +208,7 @@ struct Session
     std::vector<Lane> lanes;
     TempoMap tempo;
     std::vector<TransportChange> transport{TransportChange{}};
+    std::optional<LoopRange> loop;
     /// Host values set before the first block (the patch), by row.
     std::vector<std::pair<std::size_t, float>> setup;
     /// Samples where the host calls reset() before the block (VST3's
@@ -232,6 +277,18 @@ public:
     {
         return resetCount;
     }
+    /// Transport events seen since construction.
+    struct Seen
+    {
+        std::size_t starts = 0;
+        std::size_t stops = 0;
+        std::size_t loops = 0;
+        std::size_t locates = 0;
+    };
+    [[nodiscard]] const Seen& seen() const noexcept
+    {
+        return events;
+    }
     [[nodiscard]] const lib::Synth& engine() const noexcept
     {
         return *synth;
@@ -281,6 +338,7 @@ private:
     }
 
     void resetEngine() noexcept;
+    void act(Action a);
     void readHost(std::size_t n);
     void sendTimeline(const juce::MidiBuffer& midi, std::size_t n);
     void addMidi(const juce::MidiMessage& m, std::size_t at);
@@ -313,6 +371,10 @@ private:
     std::size_t tempoTotal = 0;
     std::size_t dropped = 0;
     std::size_t resetCount = 0;
+    Seen events;
+    std::vector<float> fadeLeft;  ///< what was sounding at a crossfade, rendered ahead
+    std::vector<float> fadeRight; ///<
+    std::size_t fadeAt = 0;       ///< the next fade sample to mix; fadeLeft.size(): none
 };
 
 // ---------------------------------------------------------------------------

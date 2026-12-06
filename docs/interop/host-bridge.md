@@ -5,9 +5,10 @@ M1.9 task 3: how what the host knows about time reaches the engine. This page co
 - **Theory:** how VST3 and AU carry an automation point's sample, what a plugin can do with it, and what a host reports about its tempo and transport.
 - **The evidence:** what Sylenth1's sources say (inventory [§17](../reference/sylenth1-features.md#the-host-bridge-what-is-known), HB1–HB4, and EN1) and what JUCE 9.0.5's VST3, AU and AUv3 wrappers do, read in `external/JUCE`.
 - **The prototype:** four ways to deliver automation, three ways to send the tempo, three answers to the transport and two to the host's `reset()`, on task 2's plugin, plus a patch to JUCE's wrappers, built and validated.
-- **What they measured**, the **recommendations** for the project owner, and what this pushes on.
+- **What they measured**, round 1's recommendations, and **the project owner's decision on them**: no patch to JUCE, and the transport not ignored.
+- **Round 2:** the ways to the host's offsets that leave JUCE unchanged, the one built (shims in front of JUCE's VST3 and AU entry points, validated and tested end to end through two minimal hosts), a delivery that needs no offsets at all, the transport's events told apart, each with its own rule, **round 2's recommendations**, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-06), waiting for the project owner's decision.
+**Status:** stage 1 done in two rounds (2026-12-06). Round 1's patch and its ignored transport were turned down by the project owner the same day; round 2's recommendations wait for the decision.
 
 ## Theory
 
@@ -73,9 +74,9 @@ In `tests/plugin/`, on task 2's plugin: its table, `EngineOutputs`, `EngineFeed`
 
 | Axis | Candidates |
 |---|---|
-| Delivery | **blockStart**: JUCE as it is, each changed row at offset 0 (today's plugin). **points**: each point at its offset, as a step. **ramps**: each point, and along a slope every `rampGrid`-th *absolute* sample (32, or 1), on the line from the point before. A row with points in a block takes them; its dirty bit is ignored there. Rows without points (the GUI, MIDI learn) keep the dirty bits at offset 0. |
+| Delivery | *Round 2:* **blockRamp**: JUCE as it is, a continuous row's change a line across the block (every 32nd absolute sample and the block's last), other rows at offset 0. **blockStart**: JUCE as it is, each changed row at offset 0 (today's plugin). **points**: each point at its offset, as a step. **ramps**: each point, and along a slope every `rampGrid`-th *absolute* sample (32, or 1), on the line from the point before. A row with points in a block takes them; its dirty bit is ignored there. Rows without points (the GUI, MIDI learn) keep the dirty bits at offset 0. |
 | Tempo | **none** (today). **everyBlock**: a tempo event at offset 0 of every block that reports one. **onChange**: only when the reported tempo differs from the last sent, and again after `prepare()` and `reset()`. |
-| Transport | **ignore**. **notesOffAtStop**: a stop sends CC 123 on all 16 channels. **resetAtJump**: a start, a locate or a loop (a position that doesn't follow from the last block's) calls `Synth::reset()` before the block. |
+| Transport | **ignore**. **notesOffAtStop**: a stop sends CC 123 on all 16 channels. **resetAtJump**: a start, a locate or a loop (a position that doesn't follow from the last block's) calls `Synth::reset()` before the block. *Round 2:* each event its own rule (`Transport`: start, stop, loop, locate), each rule one of **nothing**, **releaseNotes** (CC 123 on every channel), **reset**, **crossfade** (3 ms of what was sounding rendered ahead, the engine reset, that faded out over the new start). A loop is a jump while playing to the host's loop start with the host looping; any other jump while playing is a locate. |
 | Host reset | **ignore** (today). **deferred**: `reset()` sets an atomic flag; the next block resets the engine before it renders. |
 
 **The reference** (`renderExact()`) is the `Synth` alone, given each lane's value at every sample where an output changes and the tempo at every sample where it changes, as events at those samples.
@@ -104,6 +105,8 @@ Apple M-series, macOS, Apple Clang, `relwithdebinfo`, 48 kHz.
 - **Nothing allocates** in `automationPoint()` and `processBlock()`, every delivery, dense automation; no point dropped.
 - **The tempo:** onChange and everyBlock render the same to the bit, steady and through a ramp; none leaves the engine at 120 BPM; a host reporting no tempo leaves 120; a report of 0 keeps the last tempo; after a host reset onChange sends the tempo again.
 - **The transport:** a start, a locate and a loop are jumps and a block that follows on is not (3 resets in a session with all three); a stop releases notes the host leaves held only with notesOffAtStop; a deferred host reset silences the engine from the next block.
+- **Round 2, blockRamp:** a host's slope with one point a block, at its end, is the ramps' output to the bit at blocks 37, 512 and 4096; switches, menus and stepped rows are blockStart's to the bit; at blocks of one sample it is the reference, and it allocates nothing.
+- **Round 2, the transport's events:** a start, a stop, a loop (to the loop's start, the host looping) and a locate are told apart (2, 1, 1 and 1 in one session) and each rule acts on its own event only; a crossfaded reset is the hard reset plus what was sounding faded out over 144 samples, the hard reset's output to the bit after it and the same before the event; a crossfade allocates nothing.
 
 ### Table 1: the output against exact delivery (dB re the output), 1 s
 
@@ -117,6 +120,8 @@ Apple M-series, macOS, Apple Clang, `relwithdebinfo`, 48 kHz.
 | dense | points | −55.9 | −43.5 | −43.4 | −25.0 |
 | dense | ramps, grid 32 | −62.3 | −62.1 | −62.1 | −62.0 |
 | dense | ramps, grid 1 | −140.1 | −140.9 | −142.7 | −143.5 |
+| sparse | blockRamp, grid 32 (round 2: no points) | −32.5 | −20.5 | −11.1 | +0.1 |
+| dense | blockRamp, grid 32 (round 2: no points) | −34.1 | −28.3 | −19.8 | −5.2 |
 
 - **JUCE's delivery moves every change up to a block early.** At 4096 the error is as loud as the output (+0.3 dB): a switch such as Invert moved by 85 ms doubles the signal there. This matches M1.8's table 3 (−17.9 to −2.5 dB on its busy script).
 - **Points are exact for jumps**, but a slope's one point per block becomes a staircase: −25 dB at 4096.
@@ -130,6 +135,7 @@ Apple M-series, macOS, Apple Clang, `relwithdebinfo`, 48 kHz.
 | points | 0.0108 | 0.0830 | 0.289 |
 | ramps, grid 32 | 0.0070 | 0.0098 | 0.0098 |
 | ramps, grid 1 | 0.000002 | 0.000002 | 0 |
+| blockRamp, grid 32 (round 2) | 0.144 | 0.646 | 2.139 |
 
 Only ramps keep the output (nearly) independent of the host's blocks: the host's points on a slope fall at block ends, and the line between them doesn't depend on where those are. Grid 32's 0.01 is the grid against the point at a block's last sample.
 
@@ -144,6 +150,7 @@ Only ramps keep the output (nearly) independent of the host's blocks: the host's
 | dense | points | 478.7 | 4.2 |
 | dense | ramps, grid 32 | 505.1 | 34.2 |
 | dense | ramps, grid 1 | 1,249.0 | 1,024.2 |
+| none / sparse / dense | blockRamp, grid 32 (round 2; a second run) | 241.8 / 335.7 / 506.0 | 0 / 5.7 / 36.9 |
 
 With no automation the bridge costs nothing measurable. Moving knobs costs the engine (240 → 475 µs, any delivery: its ramps and splits). Of the bridge's own cost, ramps on a 32-sample grid add 6% under dense automation (one event per row every 32 samples) and nothing under sparse; ramps on every sample add 163% (an event per row per sample, each splitting the voices, M1.8's measurement).
 
@@ -171,16 +178,22 @@ With no automation the bridge costs nothing measurable. Moving knobs costs the e
 
 ### Table 5: the transport, host blocks of 512 (chorus and delay on, Feedback 60%, where it matters)
 
-| Case | Measure | ignore | notesOffAtStop | resetAtJump |
-|---|---|---|---|---|
-| A passage played from a start after 1.5 s of other notes, against the same in a fresh instance | dB re the output | +1.8 | +1.8 | **to the bit** |
-| A loop to the start while the delay rings | peak of the 0.1 s after the loop point (dBFS) | −20.0 | −20.0 | silence |
-| | the largest step at the loop point (dBFS) | −56.5 | −56.5 | −22.4 |
-| A stop with notes the host leaves held | peak of the last 0.25 s (dBFS) | +1.2 | silence | +1.2 |
-| The host's `reset()` at 0.5 s, the delay ringing | peak after it (dBFS) | ignore: −18.4 | | deferred: silence |
+Round 2 tells the four events apart (a start: stopped to playing; a stop; a loop: a jump while playing, to the loop's start, the host looping; a locate: any other jump while playing) and measures each under each action. Round 1's resetAtJump is reset at start, loop and locate; its notesOffAtStop is releaseNotes at stop.
 
-- **A reset at a start makes a passage the same whatever played before**, to the bit: `Synth::reset()` restores everything that runs during silence (the effects, the free LFOs, the clock). Without it, the delay's tail and the chorus's phase from before differ by +1.8 dB.
-- **A reset at a loop cuts the ringing delay in one sample**: a −20 dBFS tail to silence, a step as large as the signal's own edges. Without it the tail runs across the loop.
+| Event | Measure | nothing | releaseNotes (CC 123) | reset | crossfade (reset, 3 ms) |
+|---|---|---|---|---|---|
+| Start, after 1.5 s of other notes | the passage against the same in a fresh instance (dB re the output) | +1.8 | +1.8 | **to the bit** | −70.0 |
+| Start, a stopped tail still ringing | peak of the 0.1 s after (dBFS) | −35.1 | −35.1 | silence | −37.0 (its 3 ms fade) |
+| Loop, the delay ringing | peak of the 0.1 s after (dBFS) | −20.0 | −20.0 | silence | −22.7 (its fade) |
+| Locate, the delay ringing | peak of the 0.1 s after (dBFS) | −20.0 | −20.0 | silence | −22.7 (its fade) |
+| Loop or locate | what a reset cuts off | | | −22.3 dBFS in 1 sample | the same over 144 samples |
+| Stop, notes the host leaves held | peak of the last 0.25 s (dBFS) | +1.2 | **silence** | silence | silence |
+| Stop, a released note's delay ringing | peak of the 0.5 s after (dBFS) | −13.0 | **−13.0** | silence | −14.6 (its fade) |
+| The host's `reset()` at 0.5 s, the delay ringing | peak after it (dBFS) | ignore: −18.4 | | deferred: silence | |
+
+- **A reset at a start makes a passage the same whatever played before**, to the bit: `Synth::reset()` restores everything that runs during silence (the effects, the free LFOs, the clock). Without it, the delay's tail and the chorus's phase from before differ by +1.8 dB. A crossfaded reset is the same after its 3 ms (−70 dB over the passage).
+- **A reset at a loop or a locate cuts a ringing tail in one sample** (−22.3 dBFS to silence). The crossfade renders 3 ms of what was sounding ahead, resets, and fades that out over the new start: the same cut, without the edge. After the fade the output is the hard reset's to the bit (tested).
+- **releaseNotes is the only stop that keeps tails**: held notes go to their release, the delay rings on (−13.0 dBFS). A reset at a stop silences both.
 - **Today a host's reset does nothing**: the tail runs on at −18.4 dBFS.
 
 ### The patch
@@ -201,7 +214,9 @@ With no automation the bridge costs nothing measurable. Moving knobs costs the e
 - **A VST3 flush** (`process()` with no samples) carries parameter changes for no block. The first draft of the patch passed its points on, and they would have landed in the next block at stale offsets. The patch now passes points only when there are samples.
 - **The patch's line endings:** JUCE's VST3 wrapper is CRLF, and the repository's `* text=auto eol=lf` would have normalised the patch until it no longer applied. `.gitattributes` now keeps `*.patch` byte for byte.
 
-## Recommendations
+## Round 1's recommendations
+
+The project owner turned down 1, 4 and 7 (below); round 2 replaces them.
 
 | # | Question | Recommendation | Why | Alternatives |
 |---|---|---|---|---|
@@ -215,13 +230,78 @@ With no automation the bridge costs nothing measurable. Moving knobs costs the e
 | 8 | **The host's `reset()`** | **Honour it, deferred**: `reset()` sets an atomic flag, and the next `processBlock()` calls `Synth::reset()` before it renders (and sends the tempo again). | Today it does nothing (a −18.4 dBFS tail runs on). VST3 calls it at `setProcessing(false)`, AU at `Reset` (Logic at a playback start); `reset()` may come on another thread, so the audio thread does the reset itself. | Reset in `reset()` itself (a data race when a host calls it during a render). |
 | 9 | **EN1 and the new questions** | The demo protocols in the inventory: EN1's, extended to dense automation (a 1/32 gate on Main Volume and a drawn Cutoff curve at buffers 64 and 2048, against the lane), and HB1–HB4. | They settle 1, 2 and 7 against Sylenth1 itself. | — |
 
+## The project owner's decision on round 1 (2026-12-06)
+
+1. **No patch to JUCE** (recommendations 1 and 4): "Do not patch JUCE, find a different solution."
+2. **The transport is not ignored** (recommendation 7): "Do not ignore these - Logic is not the only DAW." Whatever a host does at a start, a stop, a loop or a locate, the plugin answers it itself.
+
+The other recommendations (2, 3, 5, 6, 8, 9) stand, carried into round 2.
+
+## Round 2
+
+### The evidence
+
+**The offsets.** The JUCE forum's sample-accurate automation thread ([forum.juce.com, t/50277](https://forum.juce.com/t/sample-accurate-parameter-automation/50277)) and its feature request ([t/58342](https://forum.juce.com/t/fr-add-sample-accurate-parameters/58342)) arrive at the same three ways: modify JUCE, write one's own wrapper, or use a format whose wrapper keeps them (CLAP, through `clap-juce-extensions`). Nothing in JUCE 9.0.5 hands a plugin a block's points.
+
+**The transport.** What a host does varies, so a plugin that wants one behaviour does it itself:
+- Urs Heckmann (u-he) on Hive in Bitwig: "On playback start a reset is performed", so that "reverbs, delays or fading voices" don't leak "into a mix down"; "the things that a plug-in is told on playback start may vary from host to host" ([KVR, 1 April 2024](https://www.kvraudio.com/forum/viewtopic.php?p=8878105)). His test in Logic: Serum, Sylenth and Logic's instruments all reset at a start, cutting held notes.
+- The JUCE forum, 2017 ([t/24628](https://forum.juce.com/t/clearing-the-buffer-of-a-delay-reverb-on-playback/24628)): `prepareToPlay()` "is not called at every hit on the play button in the DAW. Some hosts do, some don't"; JUCE's Jules: "You could monitor the play state and clear your stuff when it starts/stop", but "I wouldn't expect effects to suddenly cut off their tail when I start/stop playback"; "When a DAW bounces/renders something, it'll certainly call reset() on the plugin before starting." A 2021 reply clears its effects in `processBlock()` when `isPlaying` turns true.
+- The JUCE forum, 2024 ([t/62221](https://forum.juce.com/t/should-stopping-the-transport-generate-an-allnotesoff-midi-message/62221)): a stop sends plugins no note-offs as MIDI there (Tracktion Engine flags it instead).
+
+So: hosts differ on whether they reset at a start (Logic does; others may not, or only before a bounce), none is known to send note-offs at a stop, and nothing in the formats marks a loop or a locate except the position. Sylenth1 itself: HB1–HB4 (inventory §17).
+
+### Ways to the offsets that leave JUCE unchanged
+
+| Way | What it takes | Verdict |
+|---|---|---|
+| `VST3ClientExtensions::queryIAudioProcessor()` | JUCE's one hook on its VST3 component: the plugin may answer a query for `IAudioProcessor` with its own object. | **Not workable**: the plugin's object is never given JUCE's processor to forward `process()` to, and JUCE asserts in debug whenever both answer the same interface. AU has no such hook. |
+| **blockRamp** | Nothing: JUCE's value at the block's start, reached as a line across the block (a VST3 slope's own point is the block's last sample). | Measured (tables 1–3). |
+| **Shims in front of JUCE's entry points** | Our own exported entry points (VST3's `GetPluginFactory`, the AU factory the Info.plist names); JUCE's are renamed by a compile definition on the format targets. Ours wrap JUCE's objects and read the points before JUCE does. | **Built, validated, tested end to end** (below). |
+| Our own VST3 and AU wrappers | Replacing JUCE's: 4,129 lines for VST3 and 2,698 for AU v2 in 9.0.5, with their editors, state, buses and host quirks. | Not prototyped: the shims reach the offsets for a tenth of the code. |
+| CLAP (`clap-juce-extensions`) | A third-party wrapper with sample-accurate events. | Out of scope: a format we don't ship; VST3 and AU unchanged. |
+
+### The shims
+
+In [tests/plugin/shims/](../../tests/plugin/shims/), as an experiment: [try-shims.sh](../../tests/plugin/shims/try-shims.sh) copies the repository, applies [experiment.patch](../../tests/plugin/shims/experiment.patch) (the processor taking the points, the targets taking the shims), builds, validates, and runs both hosts.
+
+- **What the processor sees** ([host_points.hpp](../../tests/plugin/shims/host_points.hpp)): one call per point, `hostPoint(index, offset, value, ramp)`, the same as round 1's `automationPoint()`. The processor attaches to the shim creating it from its constructor (JUCE's wrapper constructs it inside the shim's call, on the same thread), and the shim maps the format's parameter IDs to indices as JUCE makes them: `VST3ClientExtensions::convertJuceParameterId()` (public) for VST3, the ID's `hashCode()` with Studio One's bit cleared for AU.
+- **VST3** ([vst3_shim.cpp](../../tests/plugin/shims/vst3_shim.cpp), 458 lines): the VST3 target compiles JUCE's wrapper with `GetPluginFactory=juceVst3GetPluginFactory`. Our `GetPluginFactory` returns a factory proxy that forwards everything; for the audio component it returns a proxy for every interface JUCE's component offers the host (`IComponent`, `IAudioProcessor`, `IUnitInfo`, `IConnectionPoint`, `IProcessContextRequirements`), each call forwarded. Its `process()` passes each queue's points (the ramp from the point before, from −1 for the first), then calls JUCE's. A flush (no samples) passes none.
+- **AU v2** ([au_shim.cpp](../../tests/plugin/shims/au_shim.cpp), 204 lines): the AU target compiles JUCE's wrapper with `BrutalisAUFactory=juceBrutalisAUFactory`, so the factory the Info.plist names is ours. It calls `JuceAUFactory` (exported under that fixed name since 2021) and replaces the instance's `Open`, `Close` and `Lookup`: `Lookup` hands back JUCE's methods except `SetParameter` (a point when it has a buffer offset) and `ScheduleParameters` (immediate and ramped events), which pass their events on first. JUCE's AU drops ramped events, so the shim then sets their end value through JUCE's `SetParameter`.
+
+| | VST3 shim | AU shim |
+|---|---|---|
+| pluginval (strictness 10) / `auval -strict` | **passes** | **passes** |
+| A jump (VST3: two points) or a set at offset 200 of a block of 512: where the output first moves | **200** (as built: 0) | **200** for `SetParameter` and an immediate event (as built: 0) |
+| At offset 511 | **511** (as built: 0) | — |
+| A ramped event over 64 frames from offset 200 | — | reaches the processor (as built: **never**: the output doesn't move) |
+| The same render twice | identical | identical |
+
+The experiment's processor takes each point as a step, so the AU ramp lands at its end (264); stage 2 takes points as ramps (round 1's recommendation 2). The shims hand the processor exactly the points round 1's patch did, so tables 1–3's points and ramps rows are theirs.
+
+**What the shims rely on**, none of it a JUCE file: the VST3 standard's entry point name; JUCE's VST3 component offering those five interfaces to the host (one JUCE adds later reaches the host as JUCE's own object, which works but bypasses `process()` only if the host then asks it for `IAudioProcessor`); `JuceAUFactory` and the prefix-named AU factory (both since 2021); JUCE's parameter-ID formulas, which no JUCE release can change without breaking every saved session. **Not yet seen:** the VST3 shim on Linux and Windows (Version CI builds the VST3 there), and real DAWs.
+
+### Round 2's measurements
+
+- **blockRamp** (no points: tables 1–3) is **exact for a host's slope when each block holds one point, at its end** (tested: the ramps' output to the bit at blocks 37, 512 and 4096), and gives switches and menus at the block's start as JUCE does (tested). Everything else is block-start delivery smeared across the block: jumps up to a block early and smeared (sparse: −32.5 to +0.1 dB), dense curves −34.1 to −5.2 dB, block-dependent (2.1 at 4096). It costs what ramps cost.
+- **The shims** deliver round 1's points through an unchanged JUCE (above), at the cost of one loop over the block's queues before JUCE's `process()`.
+- **The transport's events** are told apart (tested: 2 starts, 1 stop, 1 loop, 1 locate in one session, each rule acting on its own event only), and each action measured (table 5). A crossfade allocates nothing (tested), and renders 3 ms ahead once per event.
+
+### Round 2's recommendations
+
+| # | Question | Recommendation | Why | Alternatives |
+|---|---|---|---|---|
+| R1 | **Sample-accurate automation** *(choice for the owner)* | **The shims**, VST3 and AU v2, in `plugin/` (they are format glue, product-specific), with the points taken as round 1's recommendation 2 says. | The host's points reach the engine at their samples through an unchanged JUCE: the same output as round 1's patch (tables 1–3), validated by both validators and end to end (above). | **blockRamp**: no hooks at all; exact for drawn lines one point a block, but jumps as JUCE gives them (+0.1 dB at 4096), block-dependent. **blockStart** (as built). |
+| R2 | **Keeping the shims** | Their own tests in stage 2: the factory and component proxies against a fake component, the ID mapping against JUCE's, and the two hosts as CTest tests (label `offsets`, the VST3 one on every platform) beside pluginval and auval; `tools/check.sh` runs them. On a JUCE upgrade: the hosts and the validators say whether anything moved. | The rename and the proxies stay as long as these pass. | — |
+| R3 | **The transport** *(choice for the owner)* | **Start: reset, crossfaded. Locate: reset, crossfaded. Loop: reset, crossfaded. Stop: release the notes** (CC 123 on every channel), the tails ringing. Read from `AudioPlayHead` once a block, as the tempo is (round 1's 5). | A start the plugin resets itself renders the same in every host, as Logic gives Sylenth1 (Urs) and Hive does on its own; the crossfade removes the cut's edge (−22 dBFS in one sample) and is the hard reset 3 ms later. Every pass of a loop sounds like the first and like a render of it. A stop never leaves a note hanging, whatever the host sends, and leaves the effects' tails, as Jules expects of effects. | **Loop: nothing** (tails run across the loop, as in an arrangement that repeats the section). **Hard resets** (an edge at every event). **Stop: reset** (cuts tails). **A global setting** to turn the resets off (task 4). HB1–HB3 settle Sylenth1's own behaviour on the demo. |
+| 2, 3, 5, 6, 8, 9 | | **As round 1**: ramps on an absolute 32-sample grid; points override a row's dirty bit and pass only on a change; the tempo read once a block and sent on change; the in-block tempo as decided; the host's reset honoured on the next block; the demo protocols. | | |
+
 ## What this pushes on
 
-- **Stage 2, if the patch is chosen:** the patch file and its CMake step, applied on every platform (Version CI builds the VST3 on Linux and Windows); `PluginProcessor::automationPoint()` with a fixed point buffer (a block's points, dropped and counted past it); AU v2 ramps that start before the block (`startBufferOffset` < 0) or end after it, carried to the next block; an end-to-end test through the built VST3 with a minimal host that sends offsets.
-- **Task 4 (the state):** the seed and the oversampling settings are restored before the first block; the deferred reset sends the tempo again.
+- **Stage 2, if the shims are chosen:** the shims in `plugin/`, their compile definitions on the VST3 and AU targets, the processor's points (a fixed buffer, dropped and counted past it) taken as ramps; AU ramps that start before the block or end after it, carried to the next block; the AU registry's lock-free slots; the tests in R2. Version CI's first Linux and Windows builds of the VST3 shim.
+- **Stage 2, the transport:** the four events from the play head, a crossfade buffer of 3 ms (allocated in `prepareToPlay()`), CC 123 at a stop.
+- **Task 4 (the state):** the seed and the oversampling settings are restored before the first block; the deferred reset sends the tempo again; whether the transport's resets get a global setting.
 - **Task 5 (MIDI):** a CC that moves a knob is a point at its offset (as `JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS` gives VST3's MIDI CCs), through the same path as automation.
-- **M1.12:** pluginval and `auval -strict` on the patched build at every task's end; the end-to-end offset test in each format.
-- **CLAUDE.md**, if the patch is chosen: JUCE is "pinned to the latest 9.x release tag, with one tracked patch".
+- **M1.12:** pluginval, `auval -strict` and the offset hosts on every build.
 
 ## References
 
@@ -229,4 +309,6 @@ With no automation the bridge costs nothing measurable. Moving knobs costs the e
 - Apple, Audio Unit SDK: `AUBase::ScheduleParameter`, `AudioUnitParameterEvent` (immediate and ramped events); `AURenderEvent` for AUv3.
 - JUCE 9.0.5: `juce_audio_plugin_client_VST3.cpp` (`processParameterChanges`, `process`, `setProcessing`, `getPosition`), `juce_audio_plugin_client_AU_1.mm` (`CanScheduleParameters`, `SetParameter`, `Render`, `Reset`, `ScopedPlayHead`), `juce_audio_plugin_client_AUv3.mm` (`processEvents`, `getPosition`, `reset`), `juce_AudioProcessorPlayer.cpp`, `juce_VST3ClientExtensions.h`.
 - U. Heckmann, KVR, ["Hive 2, VST3, Bitwig 5.1.x, DAW Transport Start Kills Playing Notes"](https://www.kvraudio.com/forum/viewtopic.php?p=8878105), 1 April 2024.
+- JUCE forum: ["Sample accurate parameter automation?"](https://forum.juce.com/t/sample-accurate-parameter-automation/50277), ["FR: add sample accurate parameters"](https://forum.juce.com/t/fr-add-sample-accurate-parameters/58342), ["Clearing the buffer of a delay/reverb on playback?"](https://forum.juce.com/t/clearing-the-buffer-of-a-delay-reverb-on-playback/24628) (2017–2021), ["Should stopping the transport generate an AllNotesOff MIDI message?"](https://forum.juce.com/t/should-stopping-the-transport-generate-an-allnotesoff-midi-message/62221) (2024).
+- Apple, Audio Unit SDK: `AudioComponentPlugInInterface` (`Open`, `Close`, `Lookup`), `AudioComponentRegister` (the AU host's in-process registration).
 - [engine-events.md](../dsp/engine-events.md) (M1.8: the engine's events, JUCE's dropped offsets, table 3), [tempo-sync.md](../dsp/tempo-sync.md) (M1.2: rate only, `HostTempo`), [arpeggiator-clock.md](../dsp/arpeggiator-clock.md) (M1.6: the ramp's lag), [parameters.md](parameters.md) and [parameter-table.md](parameter-table.md) (tasks 1 and 2).

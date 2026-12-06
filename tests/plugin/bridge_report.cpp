@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Anoesis Audio
 
-// The host bridge prototype's measurements (M1.9 task 3, stage 1;
+// The host bridge prototype's measurements (M1.9 task 3, stage 1, rounds 1
+// and 2;
 // docs/interop/host-bridge.md), printed as the write-up's tables. Hidden: run
 // in relwithdebinfo with
 //   build/relwithdebinfo/tests/plugin/brutalis_plugin_tests_artefacts/RelWithDebInfo/brutalis_plugin_tests
@@ -64,6 +65,7 @@ std::vector<Candidate> deliveries()
         {.name = "points", .settings = make(br::Delivery::points, 32)},
         {.name = "ramps, grid 32", .settings = make(br::Delivery::ramps, 32)},
         {.name = "ramps, grid 1", .settings = make(br::Delivery::ramps, 1)},
+        {.name = "blockRamp, grid 32 (no points)", .settings = make(br::Delivery::blockRamp, 32)},
     };
 }
 
@@ -98,22 +100,6 @@ float peakBetween(const std::vector<float>& out, int from, int to)
 std::string level(float v)
 {
     return v > 0.0f ? fixed(20.0 * std::log10(static_cast<double>(v)), 1) : std::string{"silence"};
-}
-
-/// The largest step between neighbouring samples of either channel in
-/// [from, to).
-float largestStep(const std::vector<float>& out, int from, int to)
-{
-    float step = 0.0f;
-    for (int t = std::max(from, 1); t < to; ++t)
-    {
-        for (int c = 0; c < 2; ++c)
-        {
-            const auto i = (2 * static_cast<std::size_t>(t)) + static_cast<std::size_t>(c);
-            step = std::max(step, std::abs(out[i] - out[i - 2]));
-        }
-    }
-    return step;
 }
 
 /// The median µs per block of 512 through a candidate, and the mean
@@ -309,33 +295,60 @@ void tempo()
     }
 }
 
-void transport()
+/// Settings with `a` at one transport event.
+br::Settings at(br::Action br::Transport::* event, br::Action a)
 {
-    const br::Settings ignore;
-    br::Settings notesOff;
-    notesOff.transport = br::Transport::notesOffAtStop;
-    br::Settings reset;
-    reset.transport = br::Transport::resetAtJump;
+    br::Settings s;
+    s.transport.*event = a;
+    return s;
+}
 
-    const std::vector<std::pair<std::size_t, float>> effects{
+constexpr std::array actions{br::Action::nothing, br::Action::releaseNotes, br::Action::reset, br::Action::crossfade};
+
+std::vector<std::pair<std::size_t, float>> ringing()
+{
+    return {
         {br::row("fx.chorus.on"), 1.0f},
         {br::row("fx.delay.on"), 1.0f},
         {br::row("fx.delay.feedback"), 0.6f},
     };
+}
 
-    std::cout << "\n### Table 5: the transport, host blocks of 512\n\n";
-    std::cout << "| Case | Measure | ignore | notesOffAtStop | resetAtJump |\n|---|---|---|---|---|\n";
+/// A note at [on, off) on the ringing patch.
+br::Session ringingNote(int length, int on, int off)
+{
+    br::Session s;
+    s.length = length;
+    s.setup = ringing();
+    s.midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)), on);
+    s.midi.addEvent(juce::MidiMessage::noteOff(1, 60), off);
+    return s;
+}
 
-    // (a) A passage rendered from a start: in a fresh instance, and after
-    // 1.5 s of other notes with the transport stopped.
+/// One row: `measure` of the render under each action at `event`.
+template <typename Measure>
+void row(const char* event, const char* what, br::Action br::Transport::* rule, const br::Session& s, Measure measure)
+{
+    std::cout << "| " << event << " | " << what;
+    for (const auto a : actions)
+    {
+        std::cout << " | " << measure(renderWith(at(rule, a), s, 512));
+    }
+    std::cout << " |\n";
+}
+
+void transport()
+{
+    std::cout << "\n### Table 5: the transport, each event under each action, host blocks of 512 (chorus and delay "
+                 "on, Feedback 60%, where it matters)\n\n";
+    std::cout << "| Event | Measure | nothing | releaseNotes | reset | crossfade (3 ms) |\n|---|---|---|---|---|---|\n";
+
+    // A start after 1.5 s of other notes with the transport stopped: the
+    // passage against the same in a fresh instance.
     {
         constexpr int history = 72000;
         constexpr int passage = 48000;
-        br::Session fresh;
-        fresh.length = passage;
-        fresh.setup = effects;
-        fresh.midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)), 1000);
-        fresh.midi.addEvent(juce::MidiMessage::noteOff(1, 60), 12000);
+        auto fresh = ringingNote(passage, 1000, 12000);
         fresh.transport = {{.sample = 0, .playing = true, .position = 0}};
         br::Session later = fresh;
         later.length = history + passage;
@@ -347,53 +360,57 @@ void transport()
             {.sample = 0, .playing = false, .position = 0},
             {.sample = history, .playing = true, .position = 0},
         };
-        std::cout << "| A passage from a start, after 1.5 s of other notes, against a fresh instance | dB re the "
-                     "output";
-        for (const auto& s : {ignore, notesOff, reset})
+        std::cout << "| Start, after 1.5 s of other notes | the passage against a fresh instance (dB)";
+        for (const auto a : actions)
         {
-            const auto a = renderWith(s, fresh, 512);
-            const auto b = renderWith(s, later, 512);
-            const std::vector<float> tail(b.begin() + (std::ptrdiff_t{2} * history), b.end());
-            std::cout << " | " << db(br::differenceDb(tail, a));
+            const auto settings = at(&br::Transport::start, a);
+            const auto first = renderWith(settings, fresh, 512);
+            const auto second = renderWith(settings, later, 512);
+            const std::vector<float> tail(second.begin() + (std::ptrdiff_t{2} * history), second.end());
+            std::cout << " | " << db(br::differenceDb(tail, first));
         }
         std::cout << " |\n";
     }
 
-    // (b) A loop back to the start at 0.75 s while the delay rings.
+    // A start while a stopped tail still rings: a note to 0.4 s, a stop at
+    // 0.5 s, a start at 0.7 s; the 0.1 s after it.
     {
-        constexpr int loop = 36000;
-        br::Session s;
-        s.length = 2 * loop;
-        s.setup = effects;
-        // The note ends 0.1 s before the loop point, so the delay rings
-        // across it; after the loop the same note comes again.
-        for (const int at : {loop - 14400, (2 * loop) - 14400})
-        {
-            s.midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)), at);
-            s.midi.addEvent(juce::MidiMessage::noteOff(1, 60), at + 9600);
-        }
-        s.transport = {{.sample = 0, .playing = true, .position = 0}, {.sample = loop, .playing = true, .position = 0}};
-        std::cout << "| A loop while the delay rings | the largest step at the loop point (dBFS)";
-        std::vector<std::vector<float>> outs;
-        for (const auto& c : {ignore, notesOff, reset})
-        {
-            outs.push_back(renderWith(c, s, 512));
-            std::cout << " | " << level(largestStep(outs.back(), loop, loop + 1));
-        }
-        std::cout << " |\n| | the largest step in the tail before it (dBFS)";
-        for (const auto& out : outs)
-        {
-            std::cout << " | " << level(largestStep(out, loop - 4800, loop));
-        }
-        std::cout << " |\n| | peak of the 0.1 s after it, before the note (dBFS)";
-        for (const auto& out : outs)
-        {
-            std::cout << " | " << level(peakBetween(out, loop + 1, loop + 4800));
-        }
-        std::cout << " |\n";
+        auto s = ringingNote(48000, 9600, 19200);
+        s.transport = {
+            {.sample = 0, .playing = true, .position = 0},
+            {.sample = 24000, .playing = false, .position = 24000},
+            {.sample = 33600, .playing = true, .position = 0},
+        };
+        row("Start, a stopped tail ringing", "peak of the 0.1 s after (dBFS)", &br::Transport::start, s,
+            [](const std::vector<float>& out) { return level(peakBetween(out, 33600, 38400)); });
     }
 
-    // (c) A stop with notes the host leaves held.
+    // A loop and a locate while the delay rings: a note ending 0.1 s before
+    // the jump; the 0.1 s after it, before the next note.
+    constexpr int loop = 36000;
+    auto looped = ringingNote(2 * loop, loop - 14400, loop - 4800);
+    looped.midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)), (2 * loop) - 14400);
+    looped.midi.addEvent(juce::MidiMessage::noteOff(1, 60), (2 * loop) - 4800);
+    looped.loop = br::LoopRange{.start = 0, .end = loop};
+    looped.transport = {
+        {.sample = 0, .playing = true, .position = 0},
+        {.sample = loop, .playing = true, .position = 0},
+    };
+    const auto after = [](const std::vector<float>& out)
+    {
+        return level(peakBetween(out, loop, loop + 4800));
+    };
+    row("Loop, the delay ringing", "peak of the 0.1 s after (dBFS)", &br::Transport::loop, looped, after);
+    auto located = looped;
+    located.loop.reset();
+    located.transport[1].position = 200000;
+    row("Locate, the delay ringing", "peak of the 0.1 s after (dBFS)", &br::Transport::locate, located, after);
+    const br::Settings defaults;
+    std::cout << "| Loop or locate | what a reset cuts off: the peak of the 1 ms before (dBFS) | | | "
+              << level(peakBetween(renderWith(defaults, looped, 512), loop - 48, loop))
+              << " in 1 sample | the same over 144 samples |\n";
+
+    // A stop with notes the host leaves held; the last 0.25 s.
     {
         br::Session s;
         s.length = 96000;
@@ -403,28 +420,31 @@ void transport()
             {.sample = 0, .playing = true, .position = 0},
             {.sample = 24000, .playing = false, .position = 24000},
         };
-        std::cout << "| A stop with notes left held | peak of the last 0.25 s (dBFS)";
-        for (const auto& c : {ignore, notesOff, reset})
-        {
-            std::cout << " | " << level(peakBetween(renderWith(c, s, 512), 84000, 96000));
-        }
-        std::cout << " |\n";
+        row("Stop, notes left held", "peak of the last 0.25 s (dBFS)", &br::Transport::stop, s,
+            [](const std::vector<float>& out) { return level(peakBetween(out, 84000, 96000)); });
     }
 
-    // (d) The host's reset() (VST3's setProcessing(false)) with notes held.
+    // A stop while a released note's delay rings: the 0.5 s after it.
     {
-        br::Session s;
-        s.length = 96000;
-        s.setup = effects;
-        s.midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)), 100);
-        s.midi.addEvent(juce::MidiMessage::noteOff(1, 60), 20000);
+        auto s = ringingNote(72000, 4800, 19200);
+        s.transport = {
+            {.sample = 0, .playing = true, .position = 0},
+            {.sample = 21600, .playing = false, .position = 21600},
+        };
+        row("Stop, the delay ringing", "peak of the 0.5 s after (dBFS)", &br::Transport::stop, s,
+            [](const std::vector<float>& out) { return level(peakBetween(out, 21600, 45600)); });
+    }
+
+    // The host's reset() (VST3's setProcessing(false)) with the delay ringing.
+    {
+        auto s = ringingNote(96000, 100, 20000);
         s.hostResets = {24000};
         br::Settings ignored;
         ignored.hostReset = br::HostReset::ignore;
         const br::Settings deferred;
         std::cout << "| The host's reset() at 0.5 s, the delay ringing | peak after it (dBFS): ignore "
                   << level(peakBetween(renderWith(ignored, s, 512), 24000, 96000)) << ", deferred "
-                  << level(peakBetween(renderWith(deferred, s, 512), 24000, 96000)) << " | | | |\n";
+                  << level(peakBetween(renderWith(deferred, s, 512), 24000, 96000)) << " | | | | |\n";
     }
 }
 

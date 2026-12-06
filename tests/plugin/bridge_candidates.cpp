@@ -180,6 +180,10 @@ BridgeProcessor::BridgeProcessor(Settings settings, std::uint64_t seed)
     pointed.assign(rows.size(), 0);
     points.reserve(config.pointCapacity);
     timeline.reserve(4 * config.pointCapacity);
+    const auto fade = static_cast<std::size_t>(std::max(config.transport.fadeSamples, 0));
+    fadeLeft.assign(fade, 0.0f);
+    fadeRight.assign(fade, 0.0f);
+    fadeAt = fade;
 }
 
 BridgeProcessor::~BridgeProcessor() = default;
@@ -196,6 +200,7 @@ void BridgeProcessor::prepareToPlay(double sampleRate, int maximumExpectedSample
     wasPlaying = false;
     expectedTime.reset();
     clock = 0;
+    fadeAt = fadeLeft.size();
 }
 
 void BridgeProcessor::reset()
@@ -214,8 +219,42 @@ void BridgeProcessor::resetEngine() noexcept
     ++resetCount;
 }
 
+void BridgeProcessor::act(Action a)
+{
+    switch (a)
+    {
+    case Action::nothing:
+        return;
+    case Action::releaseNotes:
+        for (std::uint8_t ch = 0; ch < 16; ++ch)
+        {
+            const lib::MidiMessage m{.kind = lib::MidiKind::controller, .channel = ch, .number = 123, .value = 0};
+            feed.add(0, midiEvent(m));
+        }
+        return;
+    case Action::crossfade:
+    {
+        // What was sounding, rendered ahead with no events, faded out over
+        // the next fadeSamples while the reset engine starts.
+        const std::array<float*, 2> ahead{fadeLeft.data(), fadeRight.data()};
+        (*synth).process(dsp::AudioBlock{ahead.data(), ahead.size(), fadeLeft.size()}, {});
+        fadeAt = 0;
+        resetEngine();
+        return;
+    }
+    case Action::reset:
+        resetEngine();
+        return;
+    }
+}
+
 void BridgeProcessor::automationPoint(int parameterIndex, int sampleOffset, float value, int rampSamples)
 {
+    // Only the candidates that take the host's points.
+    if (config.delivery == Delivery::blockStart || config.delivery == Delivery::blockRamp)
+    {
+        return;
+    }
     if (parameterIndex < 0 || static_cast<std::size_t>(parameterIndex) >= pointed.size())
     {
         return;
@@ -271,28 +310,52 @@ void BridgeProcessor::readHost(std::size_t n)
         }
     }
 
-    // The transport: a start, or a position that doesn't follow on (a locate
-    // or a loop), is a jump; playing to stopped is a stop.
+    // The transport: stopped to playing is a start; playing to stopped a
+    // stop; a position that doesn't follow on while playing a loop (the host
+    // looping, the position its loop's start) or else a locate.
     const bool moved = time.has_value() && expectedTime.has_value() && *time != *expectedTime;
-    const bool jump = playing && (!wasPlaying || moved);
+    const bool start = playing && !wasPlaying;
     const bool stop = wasPlaying && !playing;
+    const bool jump = playing && wasPlaying && moved;
+    bool loop = false;
+    if (jump && position->getIsLooping())
+    {
+        const auto ppq = position->getPpqPosition();
+        const auto range = position->getLoopPoints();
+        const auto bpm = position->getBpm();
+        if (ppq.hasValue() && range.hasValue() && bpm.hasValue())
+        {
+            // Within half a sample of the loop's start.
+            const double halfSample = 0.5 * *bpm / 60.0 / getSampleRate();
+            loop = std::abs(*ppq - range->ppqStart) <= halfSample;
+        }
+    }
     wasPlaying = playing;
     expectedTime.reset();
     if (playing && time.has_value())
     {
         expectedTime = *time + static_cast<std::int64_t>(n);
     }
-    if (config.transport == Transport::resetAtJump && jump)
+    const auto& rules = config.transport;
+    if (start)
     {
-        resetEngine();
+        ++events.starts;
+        act(rules.start);
     }
-    if (config.transport == Transport::notesOffAtStop && stop)
+    if (stop)
     {
-        for (std::uint8_t ch = 0; ch < 16; ++ch)
-        {
-            const lib::MidiMessage m{.kind = lib::MidiKind::controller, .channel = ch, .number = 123, .value = 0};
-            feed.add(0, midiEvent(m));
-        }
+        ++events.stops;
+        act(rules.stop);
+    }
+    if (jump && loop)
+    {
+        ++events.loops;
+        act(rules.loop);
+    }
+    if (jump && !loop)
+    {
+        ++events.locates;
+        act(rules.locate);
     }
 
     // The tempo, once a block.
@@ -350,7 +413,8 @@ void BridgeProcessor::sendTimeline(const juce::MidiBuffer& midi, std::size_t n)
             }
         }
         const int begin = p.offset - p.ramp;
-        if (config.delivery == Delivery::ramps && p.ramp > 1)
+        const bool ramped = config.delivery == Delivery::ramps || config.delivery == Delivery::blockRamp;
+        if (ramped && p.ramp > 1)
         {
             const auto firstAbs = static_cast<std::int64_t>(clock) + std::max(begin + 1, 0);
             auto t = static_cast<int>(((firstAbs + grid - 1) / grid * grid) - static_cast<std::int64_t>(clock));
@@ -401,14 +465,27 @@ void BridgeProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     readHost(n);
 
     // The changed rows, at the block's start; a row with points this block
-    // is carried by them instead.
+    // is carried by them instead. With blockRamp a continuous row's change
+    // is a line across the block, a point at its last sample from the -1
+    // before its first.
     const bool patched = config.delivery != Delivery::blockStart;
+    const auto& rows = brutalis::parameterTable().rows;
     binding.drain(
         [&](interop::ParameterChange c)
         {
+            const float host = binding.parameter(c.row).getValue();
+            if (config.delivery == Delivery::blockRamp && rows[c.row].kind == interop::ParameterKind::continuous)
+            {
+                if (points.size() < points.capacity())
+                {
+                    points.push_back(
+                        {.row = c.row, .offset = static_cast<int>(n) - 1, .value = host, .ramp = static_cast<int>(n)});
+                }
+                return;
+            }
             if (!patched || pointed[c.row] == 0)
             {
-                normalised[c.row] = binding.parameter(c.row).getValue();
+                normalised[c.row] = host;
                 outputs.receive(c.row, c.value);
             }
         });
@@ -426,6 +503,14 @@ void BridgeProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         }
     }
     feed.finish();
+
+    // A crossfade's tail, mixed in.
+    for (std::size_t i = 0; i < n && fadeAt < fadeLeft.size(); ++i, ++fadeAt)
+    {
+        const float gain = 1.0f - ((static_cast<float>(fadeAt) + 0.5f) / static_cast<float>(fadeLeft.size()));
+        channels[0][i] += gain * fadeLeft[fadeAt];
+        channels[1][i] += gain * fadeRight[fadeAt];
+    }
 
     for (const auto& p : points)
     {
@@ -511,12 +596,24 @@ std::vector<float> renderWith(P& p, const Session& s, int block)
 
         auto& info = head.info;
         info = {};
+        const double bpm = bpmAt(s.tempo, start);
         if (s.tempo.reported)
         {
-            info.setBpm(bpmAt(s.tempo, start));
+            info.setBpm(bpm);
         }
         info.setIsPlaying(playing);
         info.setTimeInSamples(position);
+        // The song position and the loop in quarter notes (a steady tempo).
+        const double quarter = rate * 60.0 / bpm;
+        info.setPpqPosition(static_cast<double>(position) / quarter);
+        if (s.loop.has_value())
+        {
+            info.setIsLooping(true);
+            info.setLoopPoints(juce::AudioPlayHead::LoopPoints{
+                .ppqStart = static_cast<double>(s.loop->start) / quarter,
+                .ppqEnd = static_cast<double>(s.loop->end) / quarter,
+            });
+        }
 
         buffer.setSize(2, n, false, false, true);
         midi.clear();

@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -39,10 +40,8 @@ br::Settings with(br::Delivery d, int grid = 32)
 std::vector<br::Settings> deliveries()
 {
     return {
-        with(br::Delivery::blockStart),
-        with(br::Delivery::points),
-        with(br::Delivery::ramps),
-        with(br::Delivery::ramps, 1),
+        with(br::Delivery::blockStart), with(br::Delivery::points),    with(br::Delivery::ramps),
+        with(br::Delivery::ramps, 1),   with(br::Delivery::blockRamp),
     };
 }
 
@@ -85,6 +84,44 @@ br::Session hungNotes(int stopAt)
     s.transport = {{.sample = 0, .playing = true, .position = 0}, {.sample = stopAt, .playing = false, .position = 0}};
     return s;
 }
+
+/// The chorus and the delay on, Feedback 60%.
+std::vector<std::pair<std::size_t, float>> ringingEffects()
+{
+    return {
+        {br::row("fx.chorus.on"), 1.0f},
+        {br::row("fx.delay.on"), 1.0f},
+        {br::row("fx.delay.feedback"), 0.6f},
+    };
+}
+
+/// A loop of `loop` samples played twice, a note ending 0.1 s before each
+/// loop point so the delay rings across it.
+br::Session ringingLoop(int loop)
+{
+    br::Session s;
+    s.length = 2 * loop;
+    s.setup = ringingEffects();
+    for (const int at : {loop - 14400, (2 * loop) - 14400})
+    {
+        s.midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)), at);
+        s.midi.addEvent(juce::MidiMessage::noteOff(1, 60), at + 9600);
+    }
+    s.loop = br::LoopRange{.start = 0, .end = loop};
+    s.transport = {{.sample = 0, .playing = true, .position = 0}, {.sample = loop, .playing = true, .position = 0}};
+    return s;
+}
+
+/// A play head for a hand-run host.
+class PlayHead final : public juce::AudioPlayHead
+{
+public:
+    [[nodiscard]] juce::Optional<PositionInfo> getPosition() const override
+    {
+        return info;
+    }
+    PositionInfo info;
+};
 
 } // namespace
 
@@ -272,6 +309,45 @@ TEST_CASE("the bridge allocates nothing on the audio thread", "[bridge]")
     }
 }
 
+TEST_CASE("blockRamp needs no points: a host's slope as ramps take it, a switch at the block's start", "[bridge]")
+{
+    SECTION("a slope with one point a block, at its end, is the ramps' to the bit")
+    {
+        auto s = br::heldChord();
+        // The row starts where the lane does, and the slope before the
+        // render, so every block's only point is its last sample's.
+        s.setup = {{br::row("osc.a1.pan"), 0.1f}};
+        br::Lane pan{.row = br::row("osc.a1.pan"), .start = 0.1f};
+        pan.points = {{.sample = -1, .value = 0.1f}, {.sample = s.length - 1, .value = 0.9f}};
+        s.lanes.push_back(pan);
+        for (const int block : {37, 512, 4096})
+        {
+            CAPTURE(block);
+            const auto ramps = renderWith(with(br::Delivery::ramps), s, block);
+            const auto blockRamp = renderWith(with(br::Delivery::blockRamp), s, block);
+            CHECK(std::isinf(br::differenceDb(blockRamp, ramps)));
+        }
+    }
+    SECTION("stepped rows, switches and menus are blockStart's")
+    {
+        auto s = br::heldChord();
+        for (const auto* id : {"filter.a.type", "osc.a1.invert", "osc.a1.octave"})
+        {
+            br::Lane lane{.row = br::row(id), .start = 0.0f};
+            br::addJump(lane, 9000, 1.0f);
+            br::addJump(lane, 21000, 0.0f);
+            s.lanes.push_back(lane);
+        }
+        for (const int block : {37, 512, 4096})
+        {
+            CAPTURE(block);
+            const auto blockStart = renderWith(with(br::Delivery::blockStart), s, block);
+            const auto blockRamp = renderWith(with(br::Delivery::blockRamp), s, block);
+            CHECK(std::isinf(br::differenceDb(blockRamp, blockStart)));
+        }
+    }
+}
+
 TEST_CASE("the tempo reaches the engine once a block", "[bridge]")
 {
     const br::Settings onChange;
@@ -326,9 +402,9 @@ TEST_CASE("the transport does what each candidate says", "[bridge]")
 {
     const br::Settings ignore;
     br::Settings notesOff;
-    notesOff.transport = br::Transport::notesOffAtStop;
+    notesOff.transport = br::notesOffAtStop();
     br::Settings resetAtJump;
-    resetAtJump.transport = br::Transport::resetAtJump;
+    resetAtJump.transport = br::resetAtJump();
 
     SECTION("a start, a locate and a loop are jumps; a block that follows on is not")
     {
@@ -365,5 +441,113 @@ TEST_CASE("the transport does what each candidate says", "[bridge]")
         ignored.hostReset = br::HostReset::ignore;
         CHECK(peakBetween(renderWith(deferred, s, 512), 30000, 96000) < 1e-6f);
         CHECK(peakBetween(renderWith(ignored, s, 512), 30000, 96000) > 0.01f);
+    }
+}
+
+TEST_CASE("the transport's events are told apart, and each takes its rule", "[bridge]")
+{
+    SECTION("a start, a stop, a loop and a locate")
+    {
+        auto s = br::heldChord(96000);
+        s.loop = br::LoopRange{.start = 0, .end = 36000};
+        s.transport = {
+            {.sample = 0, .playing = true, .position = 0},
+            {.sample = 36000, .playing = true, .position = 0},      // the loop's start
+            {.sample = 50000, .playing = true, .position = 100000}, // elsewhere
+            {.sample = 60000, .playing = false, .position = 110000},
+            {.sample = 70000, .playing = true, .position = 0},
+        };
+        br::BridgeProcessor p{br::Settings{}};
+        (void)br::render(p, s, 37);
+        CHECK(p.seen().starts == 2);
+        CHECK(p.seen().stops == 1);
+        CHECK(p.seen().loops == 1);
+        CHECK(p.seen().locates == 1);
+        CHECK(p.resets() == 0);
+    }
+    SECTION("each rule acts on its own event only")
+    {
+        auto s = br::heldChord(96000);
+        s.loop = br::LoopRange{.start = 0, .end = 36000};
+        s.transport = {
+            {.sample = 0, .playing = true, .position = 0},
+            {.sample = 36000, .playing = true, .position = 0},
+            {.sample = 50000, .playing = true, .position = 100000},
+        };
+        br::Settings onLoop;
+        onLoop.transport.loop = br::Action::reset;
+        br::Settings onLocate;
+        onLocate.transport.locate = br::Action::reset;
+        br::Settings onStart;
+        onStart.transport.start = br::Action::reset;
+        for (const auto& c : {onLoop, onLocate, onStart})
+        {
+            br::BridgeProcessor p{c};
+            (void)br::render(p, s, 512);
+            CHECK(p.resets() == 1);
+        }
+    }
+    SECTION("a crossfaded reset is the reset plus what was sounding, faded out")
+    {
+        constexpr int loop = 36000;
+        const auto s = ringingLoop(loop);
+        br::Settings reset;
+        reset.transport.loop = br::Action::reset;
+        br::Settings crossfade;
+        crossfade.transport.loop = br::Action::crossfade;
+        const auto hard = renderWith(reset, s, 512);
+        const auto soft = renderWith(crossfade, s, 512);
+        // Inside the fade, the difference is the old tail, fading: there, no
+        // louder than the tail before the loop point, and smaller at the
+        // fade's end than at its start.
+        const int fade = crossfade.transport.fadeSamples;
+        std::vector<float> difference(hard.size());
+        std::ranges::transform(soft, hard, difference.begin(), std::minus{});
+        const float before = peakBetween(hard, loop - 480, loop);
+        CHECK(peakBetween(difference, loop, loop + 8) > 0.25f * before);
+        CHECK(peakBetween(difference, loop, loop + fade) <= before);
+        CHECK(peakBetween(difference, loop + fade - 8, loop + fade) < 0.1f * before);
+        const auto after = 2 * static_cast<std::size_t>(loop + crossfade.transport.fadeSamples);
+        CHECK(std::ranges::equal(std::span{hard}.subspan(after), std::span{soft}.subspan(after)));
+        CHECK(std::ranges::equal(std::span{hard}.first(2 * std::size_t{loop}),
+                                 std::span{soft}.first(2 * std::size_t{loop})));
+    }
+    SECTION("a crossfade allocates nothing")
+    {
+        br::Settings crossfade;
+        crossfade.transport = {.start = br::Action::crossfade, .loop = br::Action::crossfade};
+        br::BridgeProcessor p{crossfade};
+        p.setRateAndBufferSizeDetails(br::rate, 512);
+        p.prepareToPlay(br::rate, 512);
+        PlayHead head;
+        p.setPlayHead(&head);
+        juce::AudioBuffer<float> buffer(2, 512);
+        juce::MidiBuffer midi;
+        midi.ensureSize(1024);
+        std::size_t allocations = 0;
+        std::int64_t position = 0;
+        for (int b = 0; b < 40; ++b)
+        {
+            if (b % 10 == 0)
+            {
+                position = 0; // a loop every 10 blocks
+            }
+            head.info = {};
+            head.info.setIsPlaying(true);
+            head.info.setBpm(120.0);
+            head.info.setTimeInSamples(position);
+            head.info.setPpqPosition(static_cast<double>(position) / 24000.0);
+            head.info.setIsLooping(true);
+            head.info.setLoopPoints(juce::AudioPlayHead::LoopPoints{.ppqStart = 0.0, .ppqEnd = 10.0 * 512 / 24000.0});
+            midi.clear();
+            midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)), 10);
+            const anoesis::test::AllocationCounter counter;
+            p.processBlock(buffer, midi);
+            allocations += counter.count();
+            position += 512;
+        }
+        p.setPlayHead(nullptr);
+        CHECK(allocations == 0);
+        CHECK(p.resets() == 4);
     }
 }
