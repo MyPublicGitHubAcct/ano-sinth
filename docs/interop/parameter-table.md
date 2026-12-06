@@ -7,7 +7,7 @@ M1.9 task 2: Brutalis's full list of host parameters, what each one does to the 
 - **The prototype:** the whole table on task 1's layer, with three axes, in `tests/plugin/`.
 - **What it measured**, the **recommendations** for the project owner (three of them choices), and what this pushes on.
 
-**Status:** stage 1 done (2026-12-06), waiting for the project owner's decision.
+**Status:** stage 1 done and decided by the project owner (2026-12-06; [the decision](#the-decision)): every recommendation. Stage 2 is in progress.
 
 ## Theory
 
@@ -287,6 +287,20 @@ The arpeggiator's two readings agree by construction. The LFO's placeholder (L6)
 | 10 | **The menus' keys** | **In the plugin's table**, as prototyped: the destinations', sources' and velocity modes' key, label and group, tied to the enums by `static_assert`s; the arpeggiator's modes and the distortion's types keyed by `libs/dsp`'s registries. The keys join task 1's tracked list. | M1.5 task 2's requirement; `libs/interop` stays generic. | — |
 
 Every row's law, text, range and default as prototyped is in [table_candidates.hpp](../../tests/plugin/table_candidates.hpp); stage 2 moves it into `plugin/` with the decided settings.
+
+## The decision
+
+The project owner chose every recommendation on 2026-12-06 (Decisions log):
+- **The table's shape (row 1): rows and outputs**, each output a (`Param`, index) with a law reading one or two rows, sent only when its value changes; coverage checked by `static_assert`.
+- **A row's range (row 2): the panel's range when linear in the host value**, else 0–1 with text and engine value through the law.
+- **Synced knobs (row 3, a choice): one knob per synced control**, 220 rows. Toggling Sync keeps the position and changes its meaning.
+- **The free laws (row 4, a choice): L6's 0.1–100 Hz and DL2's 1–1000 ms stay placeholders**, waiting for the demo; **the arpeggiator's free Time is 2000 ms·64^−x**.
+- **The menus (row 5): Sylenth1's order, entry k at k/(n−1).** HP2 stays open for the demo.
+- **Capacity (row 6, a choice): 16** for the oscillator's and the LFO's waveforms, the filter's type, the arpeggiator's mode and the distortion's type; the spare entries play and show the last real one.
+- **Text (row 7): the LCD's text, four significant digits for a law's Hz, ms or ratio**; `ParameterSpec` gains text and parse hooks that may read other rows.
+- **Host parameters (row 8): every row automatable**; the five excluded `Param`s (35 inputs) named with their reasons.
+- **Defaults (row 9): the init patch's, sent to the engine at construction**; M1.10's Init reads the same.
+- **The menus' keys (row 10): in the plugin's table**, tied to the enums, on the tracked list.
 
 ## What this pushes on
 
