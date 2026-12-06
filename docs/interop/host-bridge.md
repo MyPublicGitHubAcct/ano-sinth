@@ -6,9 +6,9 @@ M1.9 task 3: how what the host knows about time reaches the engine. This page co
 - **The evidence:** what Sylenth1's sources say (inventory [§17](../reference/sylenth1-features.md#the-host-bridge-what-is-known), HB1–HB4, and EN1) and what JUCE 9.0.5's VST3, AU and AUv3 wrappers do, read in `external/JUCE`.
 - **The prototype:** four ways to deliver automation, three ways to send the tempo, three answers to the transport and two to the host's `reset()`, on task 2's plugin, plus a patch to JUCE's wrappers, built and validated.
 - **What they measured**, round 1's recommendations, and **the project owner's decision on them**: no patch to JUCE, and the transport not ignored.
-- **Round 2:** the ways to the host's offsets that leave JUCE unchanged, the one built (shims in front of JUCE's VST3 and AU entry points, validated and tested end to end through two minimal hosts), a delivery that needs no offsets at all, the transport's events told apart, each with its own rule, **round 2's recommendations**, and what this pushes on.
+- **Round 2:** the ways to the host's offsets that leave JUCE unchanged, the one built (shims in front of JUCE's VST3 and AU entry points, validated and tested end to end through two minimal hosts), a delivery that needs no offsets at all, the transport's events told apart, each with its own rule, **round 2's recommendations**, the project owner's decision on them, and what this pushes on.
 
-**Status:** stage 1 done in two rounds (2026-12-06). Round 1's patch and its ignored transport were turned down by the project owner the same day; round 2's recommendations wait for the decision.
+**Status:** stage 1 done in two rounds (2026-12-06). Round 1's patch and its ignored transport were turned down by the project owner the same day; round 2's recommendations were all chosen ([the decision](#the-project-owners-decision-on-round-2-2026-12-06)). Stage 2 is in progress.
 
 ## Theory
 
@@ -295,9 +295,17 @@ The experiment's processor takes each point as a step, so the AU ramp lands at i
 | R3 | **The transport** *(choice for the owner)* | **Start: reset, crossfaded. Locate: reset, crossfaded. Loop: reset, crossfaded. Stop: release the notes** (CC 123 on every channel), the tails ringing. Read from `AudioPlayHead` once a block, as the tempo is (round 1's 5). | A start the plugin resets itself renders the same in every host, as Logic gives Sylenth1 (Urs) and Hive does on its own; the crossfade removes the cut's edge (−22 dBFS in one sample) and is the hard reset 3 ms later. Every pass of a loop sounds like the first and like a render of it. A stop never leaves a note hanging, whatever the host sends, and leaves the effects' tails, as Jules expects of effects. | **Loop: nothing** (tails run across the loop, as in an arrangement that repeats the section). **Hard resets** (an edge at every event). **Stop: reset** (cuts tails). **A global setting** to turn the resets off (task 4). HB1–HB3 settle Sylenth1's own behaviour on the demo. |
 | 2, 3, 5, 6, 8, 9 | | **As round 1**: ramps on an absolute 32-sample grid; points override a row's dirty bit and pass only on a change; the tempo read once a block and sent on change; the in-block tempo as decided; the host's reset honoured on the next block; the demo protocols. | | |
 
+## The project owner's decision on round 2 (2026-12-06)
+
+The project owner chose every recommendation of round 2 ("Do recommended"; Decisions log):
+- **Sample-accurate automation (R1): the shims**, VST3 and AU v2, in `plugin/`, JUCE's entry points renamed by compile definitions on the format targets and no JUCE file changed; the points taken as **ramps on an absolute 32-sample grid** (round 1's 2).
+- **Keeping the shims (R2): their own tests**: the proxies against a fake component, the ID mapping against JUCE's, and the two offset hosts as CTest tests (label `offsets`) beside pluginval and auval, run by `tools/check.sh`.
+- **The transport (R3): start, locate and loop a reset crossfaded over 3 ms; stop releases the notes** (CC 123 on every channel), the tails ringing; read from `AudioPlayHead` once a block.
+- **Round 1's 3, 5, 6, 8 and 9 as they were:** a row with points takes them and ignores its dirty bit there, a point passed on only when its host value changes; the tempo read once a block and sent on change, again after `prepareToPlay()` and `reset()`; the in-block tempo as decided (M1.2); the host's reset honoured on the next block; EN1's protocol extended and HB1–HB4 for the demo.
+
 ## What this pushes on
 
-- **Stage 2, if the shims are chosen:** the shims in `plugin/`, their compile definitions on the VST3 and AU targets, the processor's points (a fixed buffer, dropped and counted past it) taken as ramps; AU ramps that start before the block or end after it, carried to the next block; the AU registry's lock-free slots; the tests in R2. Version CI's first Linux and Windows builds of the VST3 shim.
+- **Stage 2, the shims:** the shims in `plugin/`, their compile definitions on the VST3 and AU targets, the processor's points (a fixed buffer, dropped and counted past it) taken as ramps; AU ramps that start before the block or end after it, carried to the next block; the AU registry's lock-free slots; the tests in R2. Version CI's first Linux and Windows builds of the VST3 shim.
 - **Stage 2, the transport:** the four events from the play head, a crossfade buffer of 3 ms (allocated in `prepareToPlay()`), CC 123 at a stop.
 - **Task 4 (the state):** the seed and the oversampling settings are restored before the first block; the deferred reset sends the tempo again; whether the transport's resets get a global setting.
 - **Task 5 (MIDI):** a CC that moves a knob is a point at its offset (as `JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS` gives VST3's MIDI CCs), through the same path as automation.
