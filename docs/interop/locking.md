@@ -5,9 +5,9 @@ M1.9 task 6: keeping chosen controls as they are while a preset changes. This pa
 - **Theory:** what a lock is for; the scopes a lock can have (a control, a part, a panel) and how they combine; what a lock acts on (loads, or every change); where locks live; and what a *load* is, as one operation over the whole patch, on which thread, and how it reaches a running engine.
 - **The evidence:** Sylenth1's two changelog lines (v3.031, v3.053), one user's report from 2017, the demo's arpeggiator panel (AR20); how three other products lock; what JUCE 9.0.5 tells a host about a change and what the plugin as built does with a whole-patch change (nothing yet: its only one is a session load).
 - **The prototype:** a front end before task 5's plugin, unchanged, that loads a whole patch over the user's locks, with every candidate as a setting: what can be locked, how scopes combine, where the locks are saved, and three ways for the load to reach the engine.
-- **What it measured**, what the build found, and **the recommendations** for the project owner (three of them choices).
+- **What it measured**, what the build found, **the recommendations** for the project owner (three of them choices), and **the project owner's decision**: every recommendation.
 
-**Status:** stage 1 done (2026-12-07). The recommendations wait on the project owner's decision.
+**Status:** stage 1 done (2026-12-07). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-07)). Stage 2 is in progress.
 
 ## Theory
 
@@ -227,6 +227,21 @@ Block 64, a held chord, 0.5 s; the arpeggiator counts as heard if the render dif
 | 11 | **The demo** | LK1–LK7 for the demo (inventory §17). | Sylenth1's sources say almost nothing about locks after v3.053. | | |
 
 **Choices for the project owner:** 1 (what can be locked: with panels or without), 3 (loads only, or freeze), 4 (where the locks live).
+
+## The project owner's decision (2026-12-07)
+
+The project owner chose every recommendation ("do recommended"; Decisions log):
+- **What can be locked (1):** every row, every modulation menu, each part (its 35 rows) and each of the 33 panels.
+- **How scopes combine (2): flags**, saved as the scopes the user chose.
+- **What a lock acts on (3): loads only**: a preset load, a program change, Init, Randomize, Copy to Part, a panel's Paste and Init. Never the host's automation, a CC, the user's own edits or a session restore.
+- **Where the locks live (4): in the session**, a `locks` section of names; a new instance starts from the user's default locks in the per-user settings file.
+- **The load (5): one snapshot** resolved over the locks on the message thread, taken whole before a block, the timer applying one no block takes within two ticks.
+- **The engine (6): set immediately**, a switch's change as the block's event at sample 0.
+- **The host (7):** each changed row told once, from the message thread's timer, by a notification alone.
+- **The code (8):** the generic patch, lock set, resolve and snapshot slot in `libs/interop`; the parts, panels, lock names (a tracked list) and the immediate application in `plugin/`.
+- **The restored arpeggiator (9):** fixed in stage 2, test first.
+- **The link and Copy to Part (10):** a load leaves a locked row alone whatever the link; Copy to Part leaves the target part's locked rows alone.
+- **The demo (11):** LK1–LK7 for M1.13.
 
 ## What this pushes on
 
