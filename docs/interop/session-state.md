@@ -5,9 +5,9 @@ M1.9 task 4: everything a plugin keeps that isn't a preset's parameter, where it
 - **Theory:** the five kinds of state a synth plugin holds (preset, interface, instance, global, readouts), what a host stores for a session and when it hands it back, what "global" can mean for a setting, and how values cross between the GUI, the host and the audio thread.
 - **The evidence:** what Sylenth1 keeps where (its `Settings.xml`, its `MidiLearn.dat`, its preset), what JUCE 9.0.5's wrappers do with a plugin's state, and what the plugin as built keeps today: nothing.
 - **The prototype:** a processor on task 3's plugin's engine path with every candidate as an axis: four encodings of the session, two kinds of entry for a row, two scopes for the global settings, two ways to apply a new oversampling factor, three answers to a restored seed, two ways to publish the readouts.
-- **What it measured**, what the build found, and **the recommendations** for the project owner (four of them choices).
+- **What it measured**, what the build found, **the recommendations** for the project owner (four of them choices), and **the project owner's decision**: every recommendation.
 
-**Status:** stage 1 done (2026-12-06). The recommendations wait on the project owner's decision.
+**Status:** stage 1 done (2026-12-06). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-06)). Stage 2 is in progress.
 
 ## Theory
 
@@ -238,6 +238,23 @@ The publish costs 13 or 58 ns a block, 0.01% of a block, and never waits. This t
 | 12 | **The readouts** | **A sequence lock**, as a generic `Published<T>` in `libs/interop` (any trivially copyable `T`, stored as atomic words): the plugin publishes the meter per channel and the Voices readout (active, maximum, notes) after each block; the GUI reads on its timer. | The writer never waits (58 ns a block); the GUI always reads one block's values (table 7). The Voices readout can't show more active voices than the maximum. | Separate atomics: 13 ns, but a reader mixes blocks. |
 | 13 | **The defaults the plugin never applied** | Stage 2 applies them through 6 and 9: **drift on at 1.5 cents, oversampling 2× in real time and 4× for rendering**, the tuning at 440. | They were decided (M1.1, M1.8 task 5); the plugin as built runs drift off at 1×. 2× doubles the block (table 6), the cost M1.8 accepted. | — |
 | 14 | **Questions for the demo** | SS1–SS6 in the inventory: whether a project restores Solo and Part select, keeps its own tuning, sees a `Settings.xml` change while running, holds the whole bank, gives a duplicated track the same drift, and shares a learned CC with a running instance. | They say how far ours differs from Sylenth1's, on purpose or not. | — |
+
+## The project owner's decision (2026-12-06)
+
+The project owner chose every recommendation ("Do recommended"; Decisions log):
+- **The session (1, 2):** sections by name: a version, the seed, every row by ID as its **host value**, the 20 menus by key under persisted names on a tracked list, the interface state (`ui.solo`, `ui.part`, `ui.step_page`) and the settings the session owns; a load ignores what it doesn't know, puts missing rows at their defaults and missing menus at None, and changes nothing for data that isn't a session.
+- **The encoding (3): XML through `copyXmlToBinary()`**, numbers as JUCE writes them.
+- **Interface state and menus (4): `StateCells` in `libs/interop`**, drained once a block into events at offset 0; the step page a cell with no event; all three interface cells saved with the session.
+- **Solo on load (5): restored as saved**, with Part select and the step page.
+- **The global settings (6): each instance owns master tuning, drift and the two oversampling factors, saved with its session**; the per-user file holds the defaults a new instance starts from.
+- **The MIDI learn map (7): global**, a section of the per-user file that task 5 defines.
+- **The settings file (8):** `PropertiesFile`, XML, `Anoesis Audio/Brutalis.settings` in the user's application data, an inter-process lock, one store per process, read when an instance is created and written at once on a change on the message thread; missing or broken gives the defaults.
+- **Reaching the engine (9):** tuning as `Param::masterTune`, drift through the voices before the block, **a new factor in use rebuilt at once under `suspendProcessing()`**.
+- **The seed (10): rebuilt with the session's seed unless another live instance in the process holds it.**
+- **Off-grid defaults (11):** `Parameter::value()` gives the spec's default itself at the default's host value.
+- **The readouts (12): a sequence lock**, a generic `Published<T>` in `libs/interop`, the plugin publishing the meter per channel and the Voices readout after each block.
+- **The defaults never applied (13):** drift 1.5 cents, oversampling 2× in real time and 4× for rendering, the tuning at 440, applied at last.
+- **The demo (14):** SS1–SS6 for M1.13.
 
 ## What this pushes on
 
