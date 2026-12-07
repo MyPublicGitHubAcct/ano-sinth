@@ -445,6 +445,8 @@ juce::MemoryBlock withLocks(const juce::MemoryBlock& session, const Locks& locks
     {
         return session;
     }
+    // The plugin's own section (stage 2) gives way to these.
+    std::erase_if(state->sections, [](const anoesis::interop::SessionSection& s) { return s.name == locksSection; });
     auto& section = state->add(std::string{locksSection});
     for (auto& n : locks.names())
     {

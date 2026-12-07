@@ -1,0 +1,44 @@
+# Brutalis's persisted lock names: "<kind> <name>", one per line.
+# Permanent once released (docs/interop/locking.md#as-built): a host's project
+# holds the locks in the session's section, and the per-user settings file
+# holds the default locks, by these names. Never remove, rename or reuse one;
+# a new name is added here in the same change that adds it. A row's lock is
+# its parameter ID (ids.txt), a menu's its session name (session_names.txt).
+# tests/plugin/locking_test.cpp checks the plugin's names against this list.
+section locks
+settings default_locks
+group part.a
+group part.b
+group panel.filter.a
+group panel.osc.a1
+group panel.lfo.1
+group panel.main
+group panel.arp
+group panel.osc.a2
+group panel.osc.b1
+group panel.osc.b2
+group panel.filter.b
+group panel.filter_control
+group panel.amp_env.a
+group panel.amp_env.b
+group panel.mix
+group panel.mod_env.1
+group panel.mod_env.2
+group panel.tempo
+group panel.lfo.2
+group panel.mod.mod_env_1
+group panel.mod.mod_env_2
+group panel.mod.lfo_1
+group panel.mod.lfo_2
+group panel.mod.misc_1a
+group panel.mod.misc_1b
+group panel.mod.misc_2a
+group panel.mod.misc_2b
+group panel.voice
+group panel.fx.distortion
+group panel.fx.phaser
+group panel.fx.chorus
+group panel.fx.eq
+group panel.fx.reverb
+group panel.fx.delay
+group panel.fx.comp

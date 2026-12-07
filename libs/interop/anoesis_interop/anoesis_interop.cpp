@@ -13,6 +13,7 @@
 #include "parameters/parameter.cpp"
 #include "parameters/parameter_binding.cpp"
 #include "parameters/parameter_spec.cpp"
+#include "presets/patch_load.cpp"
 #include "state/instance_seeds.cpp"
 #include "state/session_state.cpp"
 #include "state/state_cells.cpp"

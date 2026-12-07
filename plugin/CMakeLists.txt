@@ -14,6 +14,7 @@ target_sources(brutalis_plugin_common INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_midi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_outputs.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/instance_settings.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/locking.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/midi_control.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/parameter_laws.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/parameter_table.cpp

@@ -11,6 +11,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 namespace brutalis
 {
@@ -40,7 +42,8 @@ struct InstanceSettings
 /// once on a change. It holds the defaults for new instances (written by
 /// saveDefaults(), the settings page's "save as default"; missing or broken:
 /// InstanceSettings{}) and MIDI control (docs/interop/midi-control.md#as-built):
-/// the CC map, "respond to CCs" and pickup. One store per process (the
+/// the CC map, "respond to CCs" and pickup; and the default locks
+/// (docs/interop/locking.md#as-built). One store per process (the
 /// processors share the user's), so its map is live in every instance.
 /// Thread-safe; the audio thread only reads the map and the two switches and
 /// completes a learn.
@@ -94,6 +97,12 @@ public:
     bool setRespondToCcs(bool on);
     bool setPickup(bool on);
 
+    /// The locks a new instance starts from, as LockSet::text()
+    /// (docs/interop/locking.md#as-built); none for a new user.
+    [[nodiscard]] std::string defaultLocks() const;
+    /// Writes them now. False if the file couldn't be written.
+    bool saveDefaultLocks(std::string_view text);
+
     [[nodiscard]] const juce::File& file() const noexcept
     {
         return settings.file();
@@ -108,6 +117,7 @@ public:
     static constexpr std::string_view midiMapKey = "midi_map";
     static constexpr std::string_view respondKey = "midi_respond";
     static constexpr std::string_view pickupKey = "midi_pickup";
+    static constexpr std::string_view locksKey = "default_locks";
 
 private:
     void readMidi();

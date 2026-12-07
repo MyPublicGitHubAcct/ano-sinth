@@ -5,9 +5,9 @@ M1.9 task 6: keeping chosen controls as they are while a preset changes. This pa
 - **Theory:** what a lock is for; the scopes a lock can have (a control, a part, a panel) and how they combine; what a lock acts on (loads, or every change); where locks live; and what a *load* is, as one operation over the whole patch, on which thread, and how it reaches a running engine.
 - **The evidence:** Sylenth1's two changelog lines (v3.031, v3.053), one user's report from 2017, the demo's arpeggiator panel (AR20); how three other products lock; what JUCE 9.0.5 tells a host about a change and what the plugin as built does with a whole-patch change (nothing yet: its only one is a session load).
 - **The prototype:** a front end before task 5's plugin, unchanged, that loads a whole patch over the user's locks, with every candidate as a setting: what can be locked, how scopes combine, where the locks are saved, and three ways for the load to reach the engine.
-- **What it measured**, what the build found, **the recommendations** for the project owner (three of them choices), and **the project owner's decision**: every recommendation.
+- **What it measured**, what the build found, **the recommendations** for the project owner (three of them choices), **the project owner's decision** (every recommendation), and **as built**: the lock set and the load slot in `libs/interop`, the plugin's parts, panels, load and saved locks, and the restored arpeggiator fixed.
 
-**Status:** stage 1 done (2026-12-07). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-07)). Stage 2 is in progress.
+**Status:** done (2026-12-07). Stage 1 gathered the evidence and measured the candidates; the project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-07)); stage 2 built it ([as built](#as-built)).
 
 ## Theory
 
@@ -243,10 +243,64 @@ The project owner chose every recommendation ("do recommended"; Decisions log):
 - **The link and Copy to Part (10):** a load leaves a locked row alone whatever the link; Copy to Part leaves the target part's locked rows alone.
 - **The demo (11):** LK1–LK7 for M1.13.
 
+## As built
+
+Stage 2 (2026-12-07) built the decision, with the tests written before the code was compiled. The plugin's load is the stage-1 prototype's immediate snapshot to the bit (three random patches over a row, a part, a panel and a menu locked, a chord held across the load).
+
+All 18 deliberate breaks were caught:
+- the row masks ignored;
+- the menu masks ignored (no test caught it at first: the random patch's value for the locked menu was its own; the test now makes every menu differ);
+- the engine not set at once;
+- the host never told of a load;
+- no timer fallback;
+- a load applied on the message thread as it is posted;
+- the rebuild's switch event not sent;
+- the locks not saved in the session;
+- the locks not restored;
+- a restored name this build doesn't know not counted;
+- no default locks at construction;
+- the default locks not written;
+- rows already at the patch's value set again (and the host told of them);
+- a group's unlock clearing what its rows had locked on their own (expand);
+- a short patch's missing rows taken;
+- a load applied twice;
+- no patience;
+- Copy to Part copying the wrong way.
+
+**In `libs/interop`** (`anoesis::interop`, [presets/patch_load.hpp](../../libs/interop/anoesis_interop/presets/patch_load.hpp)), knowing nothing about Brutalis:
+- `Patch`: every row's host value and every lockable cell's value (the plugin's cells are its menus).
+- `LockLayout` and `LockGroup`: what the plugin gives: each row's and cell's persisted name, and named groups of rows and cells (a part, a panel).
+- `LockSet`: rows, cells and groups locked, **combined as flags**. A row is locked if it is, or if a locked group holds it; each row and cell counts the locked groups holding it, so two overlapping groups unlock it only when both are off, and unlocking a group gives back what was locked on its own.
+  - `names()` lists the scopes chosen (rows, cells, then groups, in the layout's order); `setNames()` replaces the set from names and returns how many it didn't know, which it skips. `text()` and `setText()` are the same names separated by spaces.
+  - Not thread-safe: the plugin guards it.
+- `resolve()`: a patch over the locks into masks, reusing the output's storage. A row or cell the patch doesn't hold (an older preset) is kept, as a locked one is.
+- `LoadSlot`: one load at a time from the message thread to the audio thread, as a four-state atomic (idle, writing, ready, applying).
+  - `post()` (the message thread) claims the slot when it is idle or holds a load no block has taken (which it replaces), resolves into it and marks it ready. It waits, yielding, while the audio thread applies.
+  - `take()` (the audio thread, before a block) applies a ready load whole; `tick()` (the message thread's timer) applies one that has waited past its patience (two ticks). A compare-and-swap gives each load to one of them.
+  - Allocates only at construction (and in `post()` for a layout larger than it was made for); `take()` and `tick()` never.
+
+**In `plugin/`**:
+- [locking.hpp](../../plugin/source/locking.hpp): the parts (a row's part from its ID's prefix: `osc.a1.`, `osc.a2.`, `filter.a.`, `amp_env.a.`, `mix.a`, and B's), the panels (an ID up to its last `.`, the arpeggiator's rows in `arp`), each part row's counterpart, the patch's 20 cells (the 16 destination menus, then the 4 misc sources, by their session names), and `lockLayout()`: the rows, the cells, and 35 groups, `part.a`, `part.b` and `panel.<panel>` for each of the 33 panels. `initPatch()` and `copyToPart()` build the patches Init and Copy to Part load. The group names, the session's section and the settings key are in the tracked list [lock_names.txt](../../tests/golden/parameters/lock_names.txt).
+- [instance_settings.hpp](../../plugin/source/instance_settings.hpp): `SettingsStore::defaultLocks()` and `saveDefaultLocks()`, the default locks as text under `default_locks` in the per-user file, written at once.
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp):
+  - `locks()` and `setLocks()`: a copy of the instance's locks and its replacement, under a mutex (a host may save the session on any thread). A new instance starts from the user's default locks; `saveLocksAsDefault()` writes the instance's.
+  - **`load()`** (the message thread) posts the patch over the locks to the slot. **The audio thread takes it first thing in `processBlock()`**: each unlocked row whose host value differs is set (`setValue()`) and flagged for the host, as a CC's move is; each unlocked menu is set; and the outputs the rows change are set in the engine at once (`setImmediately()`), from a second `EngineOutputs` brought up to the outputs as sent. The block then drains the rows as changes, and its events at sample 0 change nothing the engine already holds but the arpeggiator's switch, which the engine takes only as an event.
+  - `messageTick()` tells the host of each flagged row once (task 5's path) and applies a load that has waited past two ticks (the host isn't running the audio), there by `setValueNotifyingHost()`.
+  - `patch()`: the instance's patch now.
+  - **The session saves the locks** as a `locks` section, one entry per name (value 1), empty when nothing is locked. A restore takes them as saved; a session with no section (from before locking) keeps the instance's. A name the build doesn't know is skipped and counted in `lastLoad().unknown`.
+  - **The restored arpeggiator (recommendation 9):** `rebuildEngine()` still sets every output away from the init patch with `setImmediately()`, and now also queues the arpeggiator's switch as the next block's first event, so a reopened project (or a new oversampling factor) plays the arpeggiator at once.
+
+**The tests.**
+- [tests/interop/locking_test.cpp](../../tests/interop/locking_test.cpp) (`[locks]`, 7 cases): flags with overlapping groups; names and text, unknown names skipped; the resolve, a short patch kept; the slot (one load, a newer replacing one not taken), the timer after its patience, no allocation in `take()`, and a load taken whole while another thread posts.
+- [tests/plugin/locking_test.cpp](../../tests/plugin/locking_test.cpp) (`Locking:`, 11 cases): the layout and the tracked list; a load leaving locked rows and menus alone and moving nothing until a block; **the prototype to the bit**; automation, a CC, an edit and a session restore moving a locked row; the locks in the session and the default locks; Copy to Part and Init; the host told once from the message thread; the timer's fallback; never torn under threads; no allocation; the arpeggiator after a load and after a restore.
+- The stage-1 prototype's session test now finds the plugin's own (empty) `locks` section.
+
+The load's work on either thread is the prototype's, line for line, so stage 1's costs stand (Table 4): about 150 µs more for the block that takes a 193-row load, a few µs to post one. The lock tests are clean under ThreadSanitizer.
+
 ## What this pushes on
 
 - **Task 7 (the AmpEnv link):** a locked row of a linked envelope keeps its value through a load while the other part's takes the preset's (recommendation 10); the link switch is a row like any other, lockable (AL7's "a locked link switch keeps the link's state").
-- **M1.10 (presets):** every load (a preset, a program change, Init, Randomize, Copy to Part, a panel's Paste and Init) builds a patch and calls this task's load; nothing sets rows one by one. Softube excludes locked controls when it decides whether a preset has been edited; M1.10 decides ours.
+- **M1.10 (presets):** every load (a preset, a program change, Init, Randomize, Copy to Part, a panel's Paste and Init) builds a patch and calls this task's load (`PluginProcessor::load()`; `initPatch()` and `copyToPart()` build two of them already); nothing sets rows one by one. A program change the host sends on the audio thread must reach `load()` on the message thread. Softube excludes locked controls when it decides whether a preset has been edited; M1.10 decides ours.
 - **M1.11 (the GUI):** Lock and Unlock in each control's right-click menu and in each panel's menu, a part's lock, how a locked control looks, "unlock all", and "save locks as default".
 - **M1.12 (validation):** what hosts record when a load notifies them (LK6, MC5).
 

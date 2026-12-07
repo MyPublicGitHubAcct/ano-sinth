@@ -66,6 +66,14 @@ anoesis::dsp::engine::EngineEvent parameterEvent(anoesis::dsp::engine::Param p, 
     return e;
 }
 
+/// Whether the engine takes `p` from setImmediately() only at its next
+/// prepare() or reset() (Synth::setImmediately()): a rebuild sends it as the
+/// next block's event too.
+bool takesEffectAtReset(anoesis::dsp::engine::Param p) noexcept
+{
+    return p == anoesis::dsp::engine::Param::arpSwitch;
+}
+
 bool sameFloat(float a, float b) noexcept
 {
     return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
@@ -140,8 +148,13 @@ PluginProcessor::PluginProcessor(Options options)
       ccValues(parameterTable().rows.size(), 0.0f),
       ccTouched(parameterTable().rows.size(), 0),
       ccRows(parameterTable().rows.size(), 0),
-      tellHost(parameterTable().rows.size())
+      tellHost(parameterTable().rows.size()),
+      lockSet(lockLayout()),
+      loads(parameterTable().rows.size(), patchCells),
+      loadOutputs(parameterTable())
 {
+    // A new instance's locks: the user's defaults.
+    (void)lockSet.setText(store->defaultLocks());
     // The engine starts at the init patch, the table's defaults, which count
     // as sent, and at the cells' values: the settings, every menu at None.
     outputs.applyDefaults(*synth);
@@ -314,6 +327,11 @@ void PluginProcessor::forward(const juce::MidiMessage& m, int at) noexcept
 
 void PluginProcessor::messageTick()
 {
+    // A load no block has taken: the host isn't running the audio.
+    if (loads.tick([this](const anoesis::interop::ResolvedLoad& l) { applyLoad(l, false); }))
+    {
+        ++timerLoads;
+    }
     for (std::size_t r = 0; r < tellHost.size(); ++r)
     {
         if (tellHost[r].exchange(0, std::memory_order_acq_rel) != 0)
@@ -337,6 +355,11 @@ bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     const juce::ScopedNoDenormals noDenormals;
+    // A whole-patch load, before anything reads the rows.
+    if (loads.take([this](const anoesis::interop::ResolvedLoad& l) { applyLoad(l, true); }))
+    {
+        ++audioLoads;
+    }
     const auto n = static_cast<std::size_t>(buffer.getNumSamples());
     if (buffer.getNumChannels() < 2)
     {
@@ -352,6 +375,12 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     }
     const std::array<float*, 2> channels{buffer.getWritePointer(0), buffer.getWritePointer(1)};
     feed.begin(*synth, anoesis::dsp::AudioBlock{channels.data(), channels.size(), n});
+    // What the last rebuild set that the engine takes only as an event.
+    for (std::size_t i = 0; i < startEventCount; ++i)
+    {
+        feed.add(0, startEvents[i]);
+    }
+    startEventCount = 0;
 
     // The host's time, once a block. A start, a loop and a locate reset the
     // engine, crossfaded; a stop releases the notes, leaving the tails.
@@ -708,11 +737,21 @@ void PluginProcessor::rebuildEngine(std::uint64_t newSeed)
     outputs.send([](const anoesis::dsp::engine::EngineEvent&) {});
     // Only the outputs away from the init patch, as a running engine has
     // received them: setting the others again moves the output by a rounding.
+    startEventCount = 0;
     for (std::size_t i = 0; i < table.outputs.size(); ++i)
     {
         if (!sameFloat(outputs.sentValue(i), initialOutputs.sentValue(i)))
         {
-            fresh->setImmediately(table.outputs[i].param, outputs.sentValue(i), table.outputs[i].index);
+            const auto& o = table.outputs[i];
+            fresh->setImmediately(o.param, outputs.sentValue(i), o.index);
+            // The arpeggiator's switch, as the next block's first event: set
+            // here alone, the engine would take it at its next reset, and a
+            // reopened project would play without it until the transport
+            // started (docs/interop/locking.md#what-the-build-found).
+            if (takesEffectAtReset(o.param) && startEventCount < startEvents.size())
+            {
+                startEvents[startEventCount++] = parameterEvent(o.param, outputs.sentValue(i), o.index);
+            }
         }
     }
     std::swap(synth, fresh);
@@ -767,6 +806,13 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     own.addNumber(std::string{session::driftName}, static_cast<double>(s.driftCents));
     own.addNumber(std::string{session::realtimeName}, static_cast<double>(s.realtime));
     own.addNumber(std::string{session::renderName}, static_cast<double>(s.render));
+
+    // The locks as the scopes chosen, by name; an empty section is none.
+    auto& lockSection = state.add(std::string{locking::section});
+    for (auto& name : locks().names())
+    {
+        lockSection.addNumber(std::move(name), 1.0);
+    }
 
     destData = io::encodeSession(state, session::root);
 }
@@ -916,6 +962,22 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
     }
     setSettingCells(s);
 
+    // The session's locks; a session from before locking keeps the
+    // instance's.
+    if (const auto* section = state.find(locking::section))
+    {
+        std::vector<std::string> names;
+        for (const auto& e : section->entries)
+        {
+            if (section->number(e.name).value_or(0.0) >= 0.5)
+            {
+                names.push_back(e.name);
+            }
+        }
+        const std::scoped_lock guard{lockAccess};
+        loadReport.unknown += lockSet.setNames(names);
+    }
+
     // One rebuild: the session's seed, unless another live instance holds it
     // (a duplicated track keeps its own), the factor, and every value at once.
     std::uint64_t target = seed();
@@ -931,6 +993,121 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
         }
     }
     rebuildEngine(target);
+}
+
+// ---------------------------------------------------------------------------
+// Locking (docs/interop/locking.md#as-built).
+
+anoesis::interop::LockSet PluginProcessor::locks() const
+{
+    const std::scoped_lock guard{lockAccess};
+    return lockSet;
+}
+
+void PluginProcessor::setLocks(const anoesis::interop::LockSet& l)
+{
+    // Only a set of this plugin's layout: a load's masks are its size.
+    if (&l.layout() != &lockLayout())
+    {
+        return;
+    }
+    const std::scoped_lock guard{lockAccess};
+    lockSet = l;
+}
+
+bool PluginProcessor::saveLocksAsDefault()
+{
+    return store->saveDefaultLocks(locks().text());
+}
+
+void PluginProcessor::load(const anoesis::interop::Patch& target)
+{
+    const std::scoped_lock guard{lockAccess};
+    loads.post(target, lockSet);
+}
+
+anoesis::interop::Patch PluginProcessor::patch() const
+{
+    anoesis::interop::Patch p;
+    const auto& rows = parameterTable().rows;
+    p.rows.reserve(rows.size());
+    for (std::size_t r = 0; r < rows.size(); ++r)
+    {
+        p.rows.push_back(binding.parameter(r).getValue());
+    }
+    p.cells.reserve(patchCells);
+    for (std::size_t slot = 0; slot < destinationMenus; ++slot)
+    {
+        p.cells.push_back(static_cast<float>(destination(slot)));
+    }
+    for (std::size_t m = 0; m < miscMenus; ++m)
+    {
+        p.cells.push_back(static_cast<float>(miscSource(m)));
+    }
+    return p;
+}
+
+void PluginProcessor::setPatchCell(std::size_t cell, float value) noexcept
+{
+    const auto entry = static_cast<int>(value);
+    if (cell < destinationMenus)
+    {
+        setDestination(cell, static_cast<anoesis::dsp::modulation::Destination>(entry));
+    }
+    else
+    {
+        setMiscSource(cell - destinationMenus, static_cast<anoesis::dsp::modulation::Source>(entry));
+    }
+}
+
+void PluginProcessor::applyLoad(const anoesis::interop::ResolvedLoad& l, bool audio)
+{
+    const auto& rows = parameterTable().rows;
+    if (audio)
+    {
+        // The outputs as the engine has them now.
+        for (std::size_t r = 0; r < rows.size(); ++r)
+        {
+            loadOutputs.receive(r, outputs.rowValue(r));
+        }
+        (void)loadOutputs.send([](const anoesis::dsp::engine::EngineEvent&) {});
+    }
+    for (std::size_t r = 0; r < rows.size(); ++r)
+    {
+        auto& param = binding.parameter(r);
+        const float v = l.values.rows[r];
+        if (l.rowMask[r] == 0 || sameFloat(param.getValue(), v))
+        {
+            continue;
+        }
+        if (audio)
+        {
+            // As a CC's move: the block drains it as a change; the host
+            // hears of it from the timer.
+            param.setValue(v);
+            tellHost[r].store(1, std::memory_order_release);
+            loadOutputs.receive(r, param.value());
+        }
+        else
+        {
+            param.setValueNotifyingHost(v);
+        }
+    }
+    for (std::size_t c = 0; c < patchCells; ++c)
+    {
+        if (l.cellMask[c] != 0)
+        {
+            setPatchCell(c, l.values.cells[c]);
+        }
+    }
+    if (audio)
+    {
+        // The engine at the patch before the block, no ramp; the block's own
+        // events for these outputs then change nothing but what the engine
+        // takes only as an event (the arpeggiator's switch).
+        (void)loadOutputs.send([this](const anoesis::dsp::engine::EngineEvent& e)
+                               { synth->setImmediately(e.param, e.value, e.index); });
+    }
 }
 } // namespace brutalis
 

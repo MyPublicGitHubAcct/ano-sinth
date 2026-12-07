@@ -215,8 +215,7 @@ TEST_CASE("Lock candidates: flags give back a row locked on its own when its par
     CHECK_FALSE(expand.row(attack));
 }
 
-TEST_CASE("Lock candidates: the locks round trip by name through the session; the plugin as built ignores them",
-          "[plugin][locks]")
+TEST_CASE("Lock candidates: the locks round trip by name through the session; the plugin loads them", "[plugin][locks]")
 {
     lk::Locks locks;
     locks.setRow(row("voice.bend_range"), true);
@@ -230,12 +229,14 @@ TEST_CASE("Lock candidates: the locks round trip by name through the session; th
     const auto back = lk::locksOf(saved);
     REQUIRE(back.has_value());
     CHECK(back.value_or(lk::Locks{}).names() == locks.names());
-    CHECK_FALSE(lk::locksOf(session).has_value());
+    // The plugin saves its own locks since stage 2: none here.
+    CHECK(lk::locksOf(session).value_or(locks).names().empty());
 
     const lk::Instance other{seed + 1, block};
     other.processor->setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
     CHECK(other.processor->lastLoad().unknown == 0);
     CHECK(other.processor->lastLoad().missing == 0);
+    CHECK(other.processor->locks().names() == locks.names());
 
     std::vector<std::string> names{"part.c", "panel.nowhere", "no.such.row", "voice.bend_range"};
     lk::Locks l;

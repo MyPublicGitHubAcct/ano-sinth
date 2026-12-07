@@ -6,6 +6,7 @@
 #include "engine_feed.hpp"
 #include "engine_outputs.hpp"
 #include "instance_settings.hpp"
+#include "locking.hpp"
 #include "parameter_table.hpp"
 #include "reset_fade.hpp"
 #include "session_layout.hpp"
@@ -19,10 +20,12 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -61,7 +64,11 @@ struct Readout
 /// MIDI control (docs/interop/midi-control.md#as-built): a CC the user's map
 /// gives a row is that row's host point at its sample, the row set on the
 /// audio thread and the host told from the message thread's timer; a CC
-/// learned to the bend is a centred bend.
+/// learned to the bend is a centred bend. Locking
+/// (docs/interop/locking.md#as-built): a whole-patch load over the
+/// instance's locks, taken whole before a block and set in the engine at
+/// once; the locks saved with the session, a new instance starting from the
+/// user's default locks.
 class PluginProcessor final : public juce::AudioProcessor, public shim::PointSink
 {
 public:
@@ -201,6 +208,39 @@ public:
         return ccIgnoredCount;
     }
 
+    // Locking (docs/interop/locking.md#as-built).
+
+    /// The instance's locks (rows, menus, parts, panels), a copy. Any thread
+    /// but the audio thread.
+    [[nodiscard]] anoesis::interop::LockSet locks() const;
+    /// The locks the next load keeps to. Any thread but the audio thread.
+    void setLocks(const anoesis::interop::LockSet& l);
+    /// "Save locks as default": the instance's locks become those a new
+    /// instance starts from. False if the file couldn't be written.
+    bool saveLocksAsDefault();
+    /// A whole-patch load over the locks: what a preset load, a program
+    /// change, Init, Randomize, Copy to Part and a panel's Paste and Init
+    /// call (M1.10). The message thread. The audio thread takes it whole
+    /// before its next block and sets the engine at once, no ramp; a load no
+    /// block takes within two of the timer's ticks, the timer applies. A
+    /// newer load replaces one not yet taken. Locked rows and menus, and
+    /// rows already at the patch's value, are left alone; the host is told
+    /// of each row the load changed, once, from the message thread.
+    void load(const anoesis::interop::Patch& target);
+    /// The patch the instance holds now: every row's host value, every menu
+    /// (the patch's cells). Any thread.
+    [[nodiscard]] anoesis::interop::Patch patch() const;
+    /// Loads the audio thread took, and the timer, since construction. Read
+    /// them only while no block is processed.
+    [[nodiscard]] std::size_t loadsByAudio() const noexcept
+    {
+        return audioLoads;
+    }
+    [[nodiscard]] std::size_t loadsByTimer() const noexcept
+    {
+        return timerLoads;
+    }
+
     /// The readouts after the last block. Any thread.
     [[nodiscard]] Readout readout() const noexcept
     {
@@ -319,6 +359,10 @@ private:
     /// audio off. The message thread.
     void rebuildEngine(std::uint64_t newSeed);
     void restore(const anoesis::interop::SessionState& state);
+    /// A load's rows and menus: on the audio thread before a block, the
+    /// engine set at once; else on the message thread, the host told.
+    void applyLoad(const anoesis::interop::ResolvedLoad& l, bool audio);
+    void setPatchCell(std::size_t cell, float value) noexcept;
 
     std::optional<juce::SharedResourcePointer<SettingsStore>> userStore;
     SettingsStore* store;
@@ -355,6 +399,17 @@ private:
     std::size_t ccIgnoredCount = 0;
     std::atomic<int> programValue{-1};
     std::atomic<int> bankValue{-1};
+    // Locking.
+    mutable std::mutex lockAccess;     ///< guards lockSet
+    anoesis::interop::LockSet lockSet; ///< the message thread's, and a save's
+    anoesis::interop::LoadSlot loads;
+    EngineOutputs loadOutputs; ///< the audio thread's: the outputs a load sets at once
+    std::size_t audioLoads = 0;
+    std::size_t timerLoads = 0;
+    /// Events for the next block's start: what a rebuild set that the engine
+    /// takes only at a reset (the arpeggiator's switch).
+    std::array<anoesis::dsp::engine::EngineEvent, 4> startEvents{};
+    std::size_t startEventCount = 0;
     // Last, so it stops before the rest goes (the destructor stops it first).
     juce::TimedCallback tick{[this] { messageTick(); }};
 

@@ -382,7 +382,7 @@ The first run of the report gave −8.7 µs a CC. The host's side was timed with
 
 ## What this pushes on
 
-- **Task 6 (locking):** a locked knob ignores a CC as it ignores a load? (AL7's rule is about loads; a CC is an edit.) Task 6 decides.
+- **Task 6 (locking):** a locked knob ignores a CC as it ignores a load? (AL7's rule is about loads; a CC is an edit.) Task 6 decides. *Decided 2026-12-07: no; a lock acts on loads only, and a CC moves a locked knob ([locking.md](locking.md#the-project-owners-decision-2026-12-07)).*
 - **Task 7 (the AmpEnv link):** CCs 76–83 and learned CCs are among the edit paths that mirror (decided 2026-11-22); with this recommendation a CC is a host point, so the link must mirror points too.
 - **M1.10 (presets):** the program and bank targets; Sylenth1's `programchanges` switch and v3.077's bank select by CC 0.
 - **M1.11 (the GUI):** Learn and Forget in each control's menu, the armed state shown, "reset to defaults", the three settings.

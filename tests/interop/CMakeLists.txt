@@ -12,6 +12,8 @@ target_sources(anoesis_interop_tests PRIVATE
     session_state_test.cpp
     # M1.9 task 5, stage 2: the CC map, the laws, pickup, the notification.
     midi_control_test.cpp
+    # M1.9 task 6, stage 2: the lock set, the resolve, the load slot.
+    locking_test.cpp
     # M1.9 task 1, stage 1: the binding candidates (docs/interop/parameters.md).
     binding_candidates.cpp
     binding_candidates_test.cpp

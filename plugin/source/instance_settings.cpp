@@ -91,6 +91,18 @@ bool SettingsStore::saveDefaults(const InstanceSettings& s)
     return settings.save();
 }
 
+std::string SettingsStore::defaultLocks() const
+{
+    return settings.text(locksKey).value_or(std::string{});
+}
+
+bool SettingsStore::saveDefaultLocks(std::string_view text)
+{
+    settings.setNumber(versionKey, 1.0);
+    settings.setText(locksKey, text);
+    return settings.save();
+}
+
 void SettingsStore::reload()
 {
     settings.reload();
