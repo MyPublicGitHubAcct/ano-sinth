@@ -5,9 +5,9 @@ M1.9 task 7: the link between the two amp envelopes, on the plugin's side. M1.4 
 - **Theory:** what mirroring an edit means for a plugin with a host on the other side; the edit paths and the thread each arrives on; the three ways a plugin tells a host about a change (a gesture, a value, nothing); how hosts record automation from what they're told; and VST3's rule that no automated parameter may move another.
 - **The evidence:** nothing new from Sylenth1's sources. Steinberg's VST 3 portal; what developers report hosts doing (REAPER, Bitwig, Live, Reason); what JUCE 9.0.5's VST3 and AU wrappers send and drop; and what the plugin as built cannot tell apart (a load's rows from an edit's).
 - **The prototype:** a front end in front of task 6's plugin, unchanged, that mirrors at each edit's source, with the candidates as settings, and a host model that receives what the plugin tells a host through JUCE's own listener calls and records automation as hosts do.
-- **What it measured**, what the build found, and **the recommendations** for the project owner (two of them choices).
+- **What it measured**, what the build found, **the recommendations** for the project owner (two of them choices), and **the project owner's decision**: every recommendation.
 
-**Status:** stage 1 done (2026-12-07). The recommendations wait on the project owner's decision.
+**Status:** stage 1 done (2026-12-07). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-07)). Stage 2 is in progress.
 
 ## Theory
 
@@ -238,6 +238,21 @@ With the experiment's build (`tests/plugin/link/try-link.sh <dir>`, then the VST
 3. Mode **Latch**: play. Does B's lane fill with A's steps, and how late? (Table 2: up to a timer tick.)
 4. Mode **Touch**: drag A's Sustain in the generic view. Does REAPER record B too? (The generic view sets A only, so the experiment's B is mirrored and told outside a gesture: Table 1's second column.)
 5. Play again in **Read**: does anything move by itself?
+
+## The project owner's decision (2026-12-07)
+
+The project owner chose every recommendation ("do recommended"; Decisions log), both choices included:
+- **The switch (1): a patch cell**, as the 20 modulation menus are: saved with the patch and the session (`amp_env.link`, a tracked session name), loaded by task 6's load, lockable as a cell. Not a host parameter: not automatable, not learnable, no CC.
+- **Where mirroring happens (2): at each edit's source**: the editor's drag, the host's value outside playback, the host's points, a CC. A load (a preset, a program change, Init, Randomize, Copy to Part, a panel's Paste) and a session restore mirror nothing.
+- **The editor's drag (3): both rows inside a gesture each**, opened and closed together, both values told as set.
+- **Turning on (4):** each copied knob begin, set and end in a row. Turning off changes nothing.
+- **CCs (5):** mirrored as the partner's point at the CC's sample, both rows told from the timer.
+- **The host's automation (6): mirrored, the host not told.** The partner takes the lane's points at their samples and its parameter is set, but the host isn't told of it; its view of the partner stays at the last value it was told until the partner's next edit or a session reload.
+- **Two lanes that differ while linked (7):** accepted, and documented for the user.
+- **After a load leaves a linked pair unequal (8):** the next edit equalises the knob edited only.
+- **The code (9):** a generic row link in `libs/interop`; the eight pairs, the cell and its session name in `plugin/`.
+- **Validation (10):** pluginval and auval as the plugin's tests run them; one host by hand (REAPER, [the procedure](#one-host-by-hand-reaper)) for the project owner, repeated in M1.12's hosts.
+- **The demo (11):** AL2, AL3, AL5 and AL7 for M1.13.
 
 ## What this pushes on
 
