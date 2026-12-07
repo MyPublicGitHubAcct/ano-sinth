@@ -1,0 +1,109 @@
+diff -ru a/plugin/source/plugin_processor.cpp b/plugin/source/plugin_processor.cpp
+--- a/plugin/source/plugin_processor.cpp	2026-12-07 16:00:39
++++ b/plugin/source/plugin_processor.cpp	2026-12-07 16:00:39
+@@ -153,6 +153,22 @@
+       loads(parameterTable().rows.size(), patchCells),
+       loadOutputs(parameterTable())
+ {
++    // The experiment's link: each amp envelope row's partner.
++    {
++        const auto& rows = parameterTable().rows;
++        linkPartner.assign(rows.size(), -1);
++        loadedRow.assign(rows.size(), 0);
++        for (std::size_t r = 0; r < rows.size(); ++r)
++        {
++            const std::string id{rows[r].id};
++            if (id.starts_with("amp_env.a.") || id.starts_with("amp_env.b."))
++            {
++                auto other = id;
++                other[8] = id[8] == 'a' ? 'b' : 'a';
++                linkPartner[r] = static_cast<std::int32_t>(rowIndex(other).value_or(r));
++            }
++        }
++    }
+     // A new instance's locks: the user's defaults.
+     (void)lockSet.setText(store->defaultLocks());
+     // The engine starts at the init patch, the table's defaults, which count
+@@ -221,6 +237,14 @@
+         return;
+     }
+     timeline.add({.row = static_cast<std::uint32_t>(index), .offset = offset, .value = value, .ramp = ramp});
++    // The link: the partner takes the same point.
++    if (ampLink && std::cmp_less(index, linkPartner.size()) && linkPartner[static_cast<std::size_t>(index)] >= 0)
++    {
++        timeline.add({.row = static_cast<std::uint32_t>(linkPartner[static_cast<std::size_t>(index)]),
++                      .offset = offset,
++                      .value = value,
++                      .ramp = ramp});
++    }
+ }
+ 
+ void PluginProcessor::addMidi(const juce::MidiMessage& m, int at) noexcept
+@@ -292,6 +316,19 @@
+             ccTouched[r] = 1;
+             ccRows[ccRowCount++] = static_cast<std::uint32_t>(r);
+         }
++        // The link: the partner's point at the same sample.
++        if (ampLink && linkPartner[r] >= 0)
++        {
++            const auto o = static_cast<std::size_t>(linkPartner[r]);
++            timeline.add(
++                {.row = static_cast<std::uint32_t>(o), .offset = meta.samplePosition, .value = v, .ramp = 0});
++            ccValues[o] = v;
++            if (ccTouched[o] == 0)
++            {
++                ccTouched[o] = 1;
++                ccRows[ccRowCount++] = static_cast<std::uint32_t>(o);
++            }
++        }
+         ++ccMoveCount;
+     }
+     // Each row at its last value, as a host's wrapper sets a row its points
+@@ -428,6 +465,24 @@
+     binding.drain(
+         [&](anoesis::interop::ParameterChange c)
+         {
++            // The link: an edit (not a load's row) reaches the partner, which
++            // the host hears of from the timer.
++            if (ampLink && linkPartner[c.row] >= 0 && loadedRow[c.row] == 0)
++            {
++                const auto o = static_cast<std::size_t>(linkPartner[c.row]);
++                const float v = binding.parameter(c.row).getValue();
++                if (!sameFloat(binding.parameter(o).getValue(), v))
++                {
++                    binding.parameter(o).setValue(v);
++                    tellHost[o].store(1, std::memory_order_release);
++                    if (!timeline.takesPoints(o))
++                    {
++                        timeline.set(o, v);
++                        outputs.receive(o, binding.parameter(o).value());
++                    }
++                }
++            }
++            loadedRow[c.row] = 0;
+             if (!timeline.takesPoints(c.row))
+             {
+                 timeline.set(c.row, binding.parameter(c.row).getValue());
+@@ -1085,6 +1140,7 @@
+             // As a CC's move: the block drains it as a change; the host
+             // hears of it from the timer.
+             param.setValue(v);
++            loadedRow[r] = 1;
+             tellHost[r].store(1, std::memory_order_release);
+             loadOutputs.receive(r, param.value());
+         }
+diff -ru a/plugin/source/plugin_processor.hpp b/plugin/source/plugin_processor.hpp
+--- a/plugin/source/plugin_processor.hpp	2026-12-07 16:00:39
++++ b/plugin/source/plugin_processor.hpp	2026-12-07 16:00:39
+@@ -410,6 +410,11 @@
+     /// takes only at a reset (the arpeggiator's switch).
+     std::array<anoesis::dsp::engine::EngineEvent, 4> startEvents{};
+     std::size_t startEventCount = 0;
++    // M1.9 task 7, stage 1 (experiment): the AmpEnv link, on, mirrored at
++    // each edit's source; a load's rows not mirrored.
++    bool ampLink = true;
++    std::vector<std::int32_t> linkPartner; ///< per row: its amp envelope partner, or -1
++    std::vector<std::uint8_t> loadedRow;   ///< per row: set by this block's load
+     // Last, so it stops before the rest goes (the destructor stops it first).
+     juce::TimedCallback tick{[this] { messageTick(); }};
+ 
