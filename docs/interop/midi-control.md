@@ -5,7 +5,7 @@ M1.9 task 5: how a MIDI controller's knobs and faders move the synth's knobs. Th
 - **Theory:** what a control change is and what 7 bits can say about a knob; the centre problem of a bipolar knob; steps and menus from a CC; jumping or picking up a knob that is somewhere else; learn and forget; and what the host may hear of a knob a CC moved.
 - **The evidence:** Sylenth1's default map (manual pp. 31–32, all 80 entries), its learn and forget, its `MidiLearn.dat` and the `<MIDI>` switches of its `Settings.xml`, the changelog's MIDI lines through v3.077 (November 2026); what JUCE 9.0.5's wrappers do with CCs and with a parameter set on the audio thread; what the plugin as built does with a CC (nothing, unless the engine reads it).
 - **The prototype:** a front end before task 4's plugin, unchanged, that turns each CC its map knows into the knob's host point at the CC's sample, with every candidate as a setting: three continuous laws, two step laws, two menu laws, three default maps, two learn rules, three takeovers, five ways for the host to learn of a move.
-- **What it measured**, what the build found, and **the recommendations** for the project owner (five of them choices).
+- **What it measured**, what the build found, and **the recommendations** for the project owner (four of them choices).
 
 **Status:** stage 1 done (2026-12-07). The recommendations wait on the project owner's decision.
 
