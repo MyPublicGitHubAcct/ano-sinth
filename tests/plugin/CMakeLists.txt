@@ -19,6 +19,11 @@ target_sources(brutalis_plugin_tests PRIVATE
     session_state_test.cpp
     # M1.9 task 5, stage 2: MIDI control as decided.
     midi_control_test.cpp
+    # M1.9 task 6, stage 1: locking's candidates on task 5's plugin
+    # (docs/interop/locking.md).
+    lock_candidates.cpp
+    lock_candidates_test.cpp
+    lock_report.cpp
     # M1.9 task 5, stage 1: MIDI control's candidates on task 4's plugin
     # (docs/interop/midi-control.md).
     midi_candidates.cpp
