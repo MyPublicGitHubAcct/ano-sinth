@@ -25,6 +25,7 @@ menus mod.misc_1a.source
 menus mod.misc_1b.source
 menus mod.misc_2a.source
 menus mod.misc_2b.source
+menus amp_env.link
 interface ui.solo
 interface ui.part
 interface ui.step_page

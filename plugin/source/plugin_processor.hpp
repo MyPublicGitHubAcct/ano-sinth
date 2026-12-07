@@ -68,7 +68,11 @@ struct Readout
 /// (docs/interop/locking.md#as-built): a whole-patch load over the
 /// instance's locks, taken whole before a block and set in the engine at
 /// once; the locks saved with the session, a new instance starting from the
-/// user's default locks.
+/// user's default locks. The AmpEnv A/B link
+/// (docs/interop/amp-envelope-link.md#as-built): while on, an edit of either
+/// part's amp envelope knob writes both, mirrored at the edit's source (the
+/// editor's drag, the host's value, its points, a CC), a load and a restore
+/// never.
 class PluginProcessor final : public juce::AudioProcessor, public shim::PointSink
 {
 public:
@@ -241,6 +245,26 @@ public:
         return timerLoads;
     }
 
+    // The AmpEnv A/B link (docs/interop/amp-envelope-link.md#as-built).
+
+    /// The switch, the message thread. On: the part shown (Part select)
+    /// keeps its amp envelope and the other part's knobs take its values,
+    /// each told to the host with a gesture of its own (begin, set and end in
+    /// a row). Off: both keep theirs. The switch is the patch's cell
+    /// linkCell: a load sets it as stored and copies nothing.
+    void setAmpLink(bool on);
+    [[nodiscard]] bool ampLink() const noexcept
+    {
+        return link.on();
+    }
+    /// The editor's drag of a row (M1.11), on the message thread: the row
+    /// inside a gesture and its values told as set; while linked, an amp
+    /// envelope knob's partner too, its gesture opened and closed with the
+    /// dragged one's.
+    void beginDrag(std::size_t row);
+    void drag(std::size_t row, float hostValue);
+    void endDrag(std::size_t row);
+
     /// The readouts after the last block. Any thread.
     [[nodiscard]] Readout readout() const noexcept
     {
@@ -410,6 +434,10 @@ private:
     /// takes only at a reset (the arpeggiator's switch).
     std::array<anoesis::dsp::engine::EngineEvent, 4> startEvents{};
     std::size_t startEventCount = 0;
+    /// The AmpEnv link: the amp envelopes' four pairs. The host's points
+    /// and a CC's are mirrored as they arrive, a changed row in the drain;
+    /// a load's and a restore's rows are marked so the drain skips them.
+    anoesis::interop::RowLink link;
     // Last, so it stops before the rest goes (the destructor stops it first).
     juce::TimedCallback tick{[this] { messageTick(); }};
 

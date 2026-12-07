@@ -21,6 +21,8 @@ target_sources(brutalis_plugin_tests PRIVATE
     midi_control_test.cpp
     # M1.9 task 6, stage 2: locking as decided.
     locking_test.cpp
+    # M1.9 task 7, stage 2: the AmpEnv link as decided.
+    amp_link_test.cpp
     # M1.9 task 7, stage 1: the AmpEnv link's candidates on task 6's plugin
     # (docs/interop/amp-envelope-link.md).
     link_candidates.cpp

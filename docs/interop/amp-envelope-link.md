@@ -5,9 +5,9 @@ M1.9 task 7: the link between the two amp envelopes, on the plugin's side. M1.4 
 - **Theory:** what mirroring an edit means for a plugin with a host on the other side; the edit paths and the thread each arrives on; the three ways a plugin tells a host about a change (a gesture, a value, nothing); how hosts record automation from what they're told; and VST3's rule that no automated parameter may move another.
 - **The evidence:** nothing new from Sylenth1's sources. Steinberg's VST 3 portal; what developers report hosts doing (REAPER, Bitwig, Live, Reason); what JUCE 9.0.5's VST3 and AU wrappers send and drop; and what the plugin as built cannot tell apart (a load's rows from an edit's).
 - **The prototype:** a front end in front of task 6's plugin, unchanged, that mirrors at each edit's source, with the candidates as settings, and a host model that receives what the plugin tells a host through JUCE's own listener calls and records automation as hosts do.
-- **What it measured**, what the build found, **the recommendations** for the project owner (two of them choices), and **the project owner's decision**: every recommendation.
+- **What it measured**, what the build found, **the recommendations** for the project owner (two of them choices), **the project owner's decision** (every recommendation), and **as built**.
 
-**Status:** stage 1 done (2026-12-07). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-07)). Stage 2 is in progress.
+**Status:** done (2026-12-07). Stage 1 gathered the evidence and measured the candidates; the project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-07)); stage 2 built it ([as built](#as-built)). One host by hand is left for the project owner.
 
 ## Theory
 
@@ -205,6 +205,15 @@ A held chord, block 64, A's four knobs given a point every block. The median of 
 
 Both validators set parameters from the host's side, the envelope rows among them. The experiment doesn't count how often that made it mirror, so this shows that the link built in breaks neither validator, not how much of it they exercised. Neither validator records automation, so neither can show the recording behaviour of Tables 2 and 4. That needs a host. **One host by hand is left for the project owner:** REAPER is installed on the development Mac (procedure below).
 
+**As built (2026-12-07).** The plugin as built has the link off until something turns it on, which nothing can until M1.11's button. So `try-link.sh` now applies [link-on.patch](../../tests/plugin/link/link-on.patch) by default (`tests/plugin/link/try-link.sh <scratch dir>`): three lines that turn the link on in the constructor. The stage-1 experiment is `try-link.sh <scratch dir> tests/plugin/link/experiment.patch`, against stage 1's commit. With the link built in and on:
+
+| Validator | Result |
+|---|---|
+| pluginval, strictness 10 (VST3) | **passed** (31.5 s) |
+| `auval -strict` (AU) | **passed** (12.7 s) |
+
+The plugin's own runs of both, with the link off, pass in `tools/check.sh`.
+
 ## What the build found
 
 - **Part B is silent in the init patch.** The first sound test found the not-mirrored candidate identical to the mirrored ones: B1 and B2 start at 0 voices, so B's envelope moved nothing audible. Every test and table now gives B1 A1's one voice.
@@ -223,7 +232,7 @@ Both validators set parameters from the host's side, the envelope rows among the
 | 6 | **The host's automation** *(choice for the owner)* | **Mirrored, the host not told.** The partner takes the lane's points at their samples. Its parameter is set so the plugin, its session and its editor show it, but the host isn't told. | It sounds as decided (identical, Table 3) and the host records nothing it didn't send: no late copy, no lane re-recorded on every pass, no lane overridden (Tables 2 and 4). The plugin never reports a change that one automated parameter caused in another (VST3's rule). Cost: while the host plays A's lane, the host's own view of B (its generic editor, the value it caches; in VST3, JUCE's controller copy) stays at B's last told value until B's next edit or a session reload. A host that sets B back to exactly that stale value is ignored by JUCE's VST3 controller. | **Mirrored and told** (as decided 2026-11-22): the host told of B from the timer; a latch host records a copy of A's lane on B up to 33 ms late, and re-records it every pass; a host that overrides then disables B's lane (Table 4); unlinked later, the copy plays 33 ms late (−19.3 dB). **Not mirrored**: VST3's rule kept to the letter; the host's lane moves its own row, so the pair parts under automation (−7.2 dB) while the switch says linked. | AL5 |
 | 7 | **Two lanes that differ while linked** | **Accepted, and documented for the user**: linked, automate one part. Each lane's steps move both parts, and where both deliver in one block the one delivered last wins. | No rule gives either lane's sound (−10.9 / −25.3 dB, Table 3). A priority (part A's lane wins) would silence a lane the host plays, the trap task 6 found in refusing the host's values. | Part A's lane wins; not mirrored (recommendation 6's alternative). | AL5 |
 | 8 | **After a load leaves a linked pair unequal** (a locked row) | **The next edit equalises the knob edited**, not its part's other three. | The lock was the user's; one edit shouldn't undo three of its knobs. Both behave as designed (the test). | Its part's four. | AL7 |
-| 9 | **Where it is built** | **`libs/interop`**: a generic link of row pairs and an on flag: a point mirrored, a change mirrored, a load's rows marked so the drain skips them; the gesture helpers for a drag. **`plugin/`**: the eight pairs, the cell and its session name, the switch's copy from the part shown. | The library knows nothing about Brutalis. The pairs are the plugin's, as task 6's parts are. | | |
+| 9 | **Where it is built** | **`libs/interop`**: a generic link of row pairs and an on flag: a point mirrored, a change mirrored, a load's rows marked so the drain skips them; the gesture helpers for a drag. **`plugin/`**: the four pairs, the cell and its session name, the switch's copy from the part shown. | The library knows nothing about Brutalis. The pairs are the plugin's, as task 6's parts are. | | |
 | 10 | **Validation** | pluginval and auval as the plugin's tests run them (done here, with the link on: passed). **One host by hand**, for the owner: REAPER (below). M1.12 repeats it in the hosts it validates. | The validators don't record automation. | | |
 | 11 | **The demo** | AL2, AL3, AL5 and AL7 (inventory) as before; AL5's "does B's lane record too?" now names what each answer would mean. | | | AL2, AL5, AL7 |
 
@@ -250,15 +259,89 @@ The project owner chose every recommendation ("do recommended"; Decisions log), 
 - **The host's automation (6): mirrored, the host not told.** The partner takes the lane's points at their samples and its parameter is set, but the host isn't told of it; its view of the partner stays at the last value it was told until the partner's next edit or a session reload.
 - **Two lanes that differ while linked (7):** accepted, and documented for the user.
 - **After a load leaves a linked pair unequal (8):** the next edit equalises the knob edited only.
-- **The code (9):** a generic row link in `libs/interop`; the eight pairs, the cell and its session name in `plugin/`.
+- **The code (9):** a generic row link in `libs/interop`; the four pairs, the cell and its session name in `plugin/`.
 - **Validation (10):** pluginval and auval as the plugin's tests run them; one host by hand (REAPER, [the procedure](#one-host-by-hand-reaper)) for the project owner, repeated in M1.12's hosts.
 - **The demo (11):** AL2, AL3, AL5 and AL7 for M1.13.
 
+## As built
+
+Stage 2 (2026-12-07) built the decision, with the tests written before the code was compiled. The plugin, with the link in it, is the stage-1 prototype's decided settings to the bit: the audio, every message the host hears in order, and every row's value at the end. The script runs every edit path in turn with a chord held:
+- turning on with two of B's knobs apart;
+- the host's lane on A's Sustain;
+- CC 77;
+- the host setting B's Release;
+- a drag of A's Attack;
+- a load with B's Attack and the switch locked;
+- the host then setting A's Attack.
+
+All 19 deliberate breaks were caught, two of them only after a test was strengthened (marked):
+- the host's points not mirrored;
+- a CC not mirrored;
+- the drain not mirroring;
+- the drain's mirror telling the host;
+- a CC's partner not told;
+- a load's rows mirrored;
+- a restore's rows mirrored;
+- the switch not saved;
+- the switch not restored;
+- a load ignoring the switch;
+- `patch()` without the switch;
+- turning on ignoring the part shown;
+- turning off copying the values back (missed at first: the test turned the link off only with every pair equal; it now leaves a pair apart first);
+- no gesture for the partner;
+- the dragged partner not told;
+- turning on without a gesture;
+- a load's mark left behind while unlinked (missed by the plugin's tests at first; a new case loads unlinked, links, then edits);
+- an edit equalising its part's four;
+- the switch on a panel.
+
+Two more breaks were written wrongly at first: one that the compiler rejected as dead code, and one whose pattern matched nothing. Both were rewritten and caught.
+
+**In `libs/interop`** (`anoesis::interop`, [parameters/row_link.hpp](../../libs/interop/anoesis_interop/parameters/row_link.hpp)), knowing nothing about Brutalis:
+- `RowLink`: pairs of rows (`pair()`, before any thread uses it; a row in one pair at most) and an atomic switch (`setOn()`, `on()`). `mirrorOf(row)` is the row's partner while on and none otherwise. The owner calls it where an edit arrives as points (the host's, a CC's).
+- **A load's rows:** `markLoaded(row)`, called before the row is set, so the change's dirty mark publishes it. `mirrorChange()`, called by the drain for each changed row, takes the mark (on or off) and mirrors nothing for it. Otherwise, while on, it sets the partner to the row's host value with `setValue()` if the two differ, which doesn't tell the host. The partner's own change then drains and finds the pair equal.
+- **The editor's drag:** `beginEdit()`, `edit()` and `endEdit()` open the partner's gesture with the dragged row's, tell both values as they are set (`setValueNotifyingHost()`), and close the partner's with the dragged row's. A partner whose gesture the link opened is closed even if the link has been turned off since.
+- **`turnOn(from)`:** each pair's other row takes the `from` side's value, each row that changes in a gesture of its own (begin, set and end in a row), and then the switch goes on. Already on, nothing moves.
+- Every call but the editor's and `turnOn()` is lock-free and allocates nothing, on any thread.
+
+**In `plugin/`**:
+- [amp_link.hpp](../../plugin/source/amp_link.hpp): `ampEnvelopePairs()`, each of part A's four amp envelope rows with part B's same knob (task 6's `counterpart()`), A's first.
+- [locking.hpp](../../plugin/source/locking.hpp): **the switch is the patch's 21st cell** (`linkCell`, after the 20 menus; 0 off, 1 on), named `amp_env.link`. `initPatch()` has it off. `lockLayout()` names it, so it is lockable on its own, but no part or panel holds it: an amp envelope panel's lock doesn't lock the link.
+- [session_layout.hpp](../../plugin/source/session_layout.hpp): `amp_env.link` in the session's `menus` section, `on` or `off`, in the tracked list [session_names.txt](../../tests/golden/parameters/session_names.txt).
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp) holds a `RowLink` over the four pairs:
+  - **`setAmpLink(on)`** (the message thread): on, `turnOn()` from the part shown (Part select); off, the switch alone.
+  - **`beginDrag()`, `drag()`, `endDrag()`**: the editor's drag of any row, through the link (M1.11's knobs call them).
+  - **The host's points** (`hostPoint()`, the shims): while linked, the partner takes the same point at the same sample. JUCE's wrapper then sets the row to its last point, and the drain sets the partner to it. The host is told of neither.
+  - **A CC** (`takeControlChanges()`): while linked, the partner's point at the CC's sample, and the partner set at the block's end and told from the timer, as the CC's own row is.
+  - **The drain**: `mirrorChange()` for each changed row, so a host's value or the generic editor's reaches the partner at the block's start, the host not told. A partner that takes points this block keeps them.
+  - **Loads and restores**: `applyLoad()` marks each row it sets, on the audio thread or the timer's. A session restore marks every row. So neither mirrors, and a pair a load or a session left apart stays apart until the next edit of one of its knobs.
+  - **The switch in the patch**: `patch()` holds it; a load sets it as stored (`setPatchCell()`) and copies nothing; a patch without the cell (an older one) keeps it, as task 6's load keeps any cell a short patch lacks.
+  - **The session**: saved and restored under `amp_env.link`. A session without it restores unlinked, as a menu it lacks restores at None.
+
+**The tests.**
+- [tests/interop/row_link_test.cpp](../../tests/interop/row_link_test.cpp) (`[link]`, 6 cases): pairs; the switch; the drain's mirror (off, on and quiet, a load's change once, the mark taken while off, an unequal pair equalising one row); the drag's gestures (on, off, turned off mid-drag, a partner already equal); turning on from either side; no allocation.
+- [tests/plugin/amp_link_test.cpp](../../tests/plugin/amp_link_test.cpp) (`AmpEnv link:`, 10 cases):
+  - the pairs and the cell;
+  - **the prototype to the bit**;
+  - a host's lane on one part plays as both lanes, and the host hears nothing of either;
+  - a CC plays as both parts' CCs, both told once from the timer;
+  - turning on with either part shown, each copied knob in a gesture of its own, and off leaving both;
+  - the drag's six messages;
+  - a load, by a block or by the timer, mirroring nothing, then the next edit equalising its own knob;
+  - a load while unlinked leaving no mark behind: linked afterwards, the next edit mirrors;
+  - the switch in the session, in a load and in a short patch;
+  - no allocation.
+- Task 6's tests: the patch's cells now end with the switch (off), and the layout test checks that every menu is on one panel and the switch on none.
+
+Mirroring is the prototype's, line for line, so stage 1's cost stands (Table 5: nothing measurable).
+
+**Not yet seen:** one host by hand (REAPER, [the procedure](#one-host-by-hand-reaper)), left for the project owner and repeated in each host M1.12 validates. The procedure still uses the stage-1 experiment build (the link told, on from construction); against the plugin as built, turn the link on first (it has no control until M1.11: a session saved with `amp_env.link` on, or a test build), and expect B's view in step 2 to stay where it was told last.
+
 ## What this pushes on
 
-- **M1.10 (presets):** the cell travels in the patch, so Init, Randomize and Copy to Part set it as they set a menu. Randomize draws A's four and mirrors them (decided 2026-11-22). That makes Randomize an edit of the envelope as well as a load: it must build an equal pair in the patch it loads, not rely on mirroring, because a load mirrors nothing (recommendation 2). A preset with the link on and A ≠ B loads as stored. The decided rule that part A wins is the preset loader's job (in the patch it builds), not the link's.
-- **M1.11 (the GUI):** the link button by the amp envelopes. A drag of either part's knob opens both rows' gestures through a processor call, not JUCE's generic editor. The other part's knobs move with it.
-- **M1.12 (validation):** what hosts record when the plugin tells them of a change (LK6, MC5, and here Tables 2 and 4), in each host validated. If recommendation 6 is chosen, also check what each host shows for B while A's lane plays.
+- **M1.10 (presets):** the cell (`linkCell`, `amp_env.link`) travels in the patch, so Init, Randomize and Copy to Part set it as they set a menu. Randomize draws A's four and mirrors them (decided 2026-11-22). That makes Randomize an edit of the envelope as well as a load: it must build an equal pair in the patch it loads, not rely on mirroring, because a load mirrors nothing (recommendation 2). A preset with the link on and A ≠ B loads as stored. The decided rule that part A wins is the preset loader's job (in the patch it builds), not the link's.
+- **M1.11 (the GUI):** the link button by the amp envelopes calls `setAmpLink()`. Every knob's drag goes through `beginDrag()`, `drag()` and `endDrag()`, not JUCE's generic editor, so a linked envelope knob opens its partner's gesture. The other part's knobs read their parameters, which the link moves.
+- **M1.12 (validation):** what hosts record when the plugin tells them of a change (LK6, MC5, and here Tables 2 and 4), in each host validated. Recommendation 6 was chosen: also check what each host shows for B while A's lane plays (its last told value), and the REAPER procedure above.
 - **Task 5's timer lateness (MC5):** a CC's own lane is recorded up to a tick late. Recommendation 6's alternative has the same cause.
 
 ## References

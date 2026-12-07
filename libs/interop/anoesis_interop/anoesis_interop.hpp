@@ -28,6 +28,7 @@
 #include "parameters/parameter.hpp"
 #include "parameters/parameter_binding.hpp"
 #include "parameters/parameter_spec.hpp"
+#include "parameters/row_link.hpp"
 #include "presets/patch_load.hpp"
 #include "state/instance_seeds.hpp"
 #include "state/published.hpp"

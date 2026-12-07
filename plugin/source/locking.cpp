@@ -69,7 +69,8 @@ anoesis::interop::LockLayout makeLayout()
     {
         panelGroup(panelOf(rows[r].id)).rows.push_back(static_cast<std::uint32_t>(r));
     }
-    for (std::size_t c = 0; c < patchCells; ++c)
+    // The menus; the link's switch is on no panel.
+    for (std::size_t c = 0; c < linkCell; ++c)
     {
         panelGroup(panelOf(l.cellNames[c])).cells.push_back(static_cast<std::uint32_t>(c));
     }
@@ -128,7 +129,11 @@ std::optional<std::size_t> counterpart(std::size_t row)
 
 std::string cellName(std::size_t cell)
 {
-    return cell < destinationMenus ? session::destinationName(cell) : session::miscSourceName(cell - destinationMenus);
+    if (cell < destinationMenus)
+    {
+        return session::destinationName(cell);
+    }
+    return cell < linkCell ? session::miscSourceName(cell - destinationMenus) : std::string{session::linkName};
 }
 
 const anoesis::interop::LockLayout& lockLayout()
@@ -147,6 +152,7 @@ anoesis::interop::Patch initPatch()
         p.rows.push_back(normalisedOf(r, r.defaultValue));
     }
     p.cells.assign(patchCells, static_cast<float>(anoesis::dsp::modulation::Destination::none));
+    p.cells[linkCell] = 0.0f;
     return p;
 }
 

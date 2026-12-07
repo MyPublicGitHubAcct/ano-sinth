@@ -3,6 +3,7 @@
 
 #include "plugin_processor.hpp"
 
+#include "amp_link.hpp"
 #include "brutalis_info.hpp"
 #include "engine_midi.hpp"
 #include "menu_keys.hpp"
@@ -151,8 +152,13 @@ PluginProcessor::PluginProcessor(Options options)
       tellHost(parameterTable().rows.size()),
       lockSet(lockLayout()),
       loads(parameterTable().rows.size(), patchCells),
-      loadOutputs(parameterTable())
+      loadOutputs(parameterTable()),
+      link(parameterTable().rows.size())
 {
+    for (const auto& [a, b] : ampEnvelopePairs())
+    {
+        (void)link.pair(a, b);
+    }
     // A new instance's locks: the user's defaults.
     (void)lockSet.setText(store->defaultLocks());
     // The engine starts at the init patch, the table's defaults, which count
@@ -221,6 +227,11 @@ void PluginProcessor::hostPoint(int index, int offset, float value, int ramp) no
         return;
     }
     timeline.add({.row = static_cast<std::uint32_t>(index), .offset = offset, .value = value, .ramp = ramp});
+    // Linked: the partner takes the same point. The host isn't told of it.
+    if (const auto other = link.mirrorOf(static_cast<std::size_t>(index)))
+    {
+        timeline.add({.row = static_cast<std::uint32_t>(*other), .offset = offset, .value = value, .ramp = ramp});
+    }
 }
 
 void PluginProcessor::addMidi(const juce::MidiMessage& m, int at) noexcept
@@ -291,6 +302,19 @@ void PluginProcessor::takeControlChanges(const juce::MidiBuffer& midi) noexcept
         {
             ccTouched[r] = 1;
             ccRows[ccRowCount++] = static_cast<std::uint32_t>(r);
+        }
+        // Linked: the partner's point at the same sample, set and told as
+        // the CC's own row is.
+        if (const auto other = link.mirrorOf(r))
+        {
+            const auto o = *other;
+            timeline.add({.row = static_cast<std::uint32_t>(o), .offset = meta.samplePosition, .value = v, .ramp = 0});
+            ccValues[o] = v;
+            if (ccTouched[o] == 0)
+            {
+                ccTouched[o] = 1;
+                ccRows[ccRowCount++] = static_cast<std::uint32_t>(o);
+            }
         }
         ++ccMoveCount;
     }
@@ -424,10 +448,16 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     // The rows changed without points (the editor, the host's own setting,
     // the host's automation where its points didn't fit), at the block's
     // start. Each changed row marks the outputs that read it; each output
-    // whose value changed is one event.
+    // whose value changed is one event. Linked, an edit's row (not a load's)
+    // sets its partner, the host not told.
     binding.drain(
         [&](anoesis::interop::ParameterChange c)
         {
+            if (const auto o = link.mirrorChange(binding, c.row); o.has_value() && !timeline.takesPoints(*o))
+            {
+                timeline.set(*o, binding.parameter(*o).getValue());
+                outputs.receive(*o, binding.parameter(*o).value());
+            }
             if (!timeline.takesPoints(c.row))
             {
                 timeline.set(c.row, binding.parameter(c.row).getValue());
@@ -794,6 +824,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         const auto src = static_cast<std::size_t>(miscSource(m));
         menuSection.addText(session::miscSourceName(m), std::string{menus::sourceKeys[src].key});
     }
+    menuSection.addText(std::string{session::linkName}, std::string{link.on() ? session::linkOn : session::linkOff});
 
     auto& ui = state.add(std::string{session::interfaceSection});
     ui.addNumber(std::string{session::soloName}, static_cast<double>(cells.get(cellIndex(Cell::solo))));
@@ -847,6 +878,8 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
                 continue;
             }
             seen[it->second] = true;
+            // A restore is no edit: the link mirrors none of its rows.
+            link.markLoaded(it->second);
             binding.parameter(it->second)
                 .setValueNotifyingHost(std::clamp(static_cast<float>(host.value_or(0.0)), 0.0f, 1.0f));
         }
@@ -858,6 +891,7 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
         if (!seen[r])
         {
             ++loadReport.missing;
+            link.markLoaded(r);
             binding.parameter(r).setValueNotifyingHost(normalisedOf(rows[r], rows[r].defaultValue));
         }
     }
@@ -872,11 +906,18 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
     {
         setMiscSource(m, mod::Source::none);
     }
+    // The link as saved, off if not; restored, it copies nothing.
+    link.setOn(false);
     if (const auto* section = state.find(session::menusSection))
     {
         for (const auto& e : section->entries)
         {
             bool known = false;
+            if (e.name == session::linkName)
+            {
+                link.setOn(e.text == session::linkOn);
+                known = true;
+            }
             for (std::size_t slot = 0; slot < destinationMenus && !known; ++slot)
             {
                 if (e.name == session::destinationName(slot))
@@ -1044,6 +1085,7 @@ anoesis::interop::Patch PluginProcessor::patch() const
     {
         p.cells.push_back(static_cast<float>(miscSource(m)));
     }
+    p.cells.push_back(link.on() ? 1.0f : 0.0f);
     return p;
 }
 
@@ -1054,9 +1096,52 @@ void PluginProcessor::setPatchCell(std::size_t cell, float value) noexcept
     {
         setDestination(cell, static_cast<anoesis::dsp::modulation::Destination>(entry));
     }
-    else
+    else if (cell < linkCell)
     {
         setMiscSource(cell - destinationMenus, static_cast<anoesis::dsp::modulation::Source>(entry));
+    }
+    else
+    {
+        // The switch as stored: a load copies nothing.
+        link.setOn(value >= 0.5f);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The AmpEnv A/B link (docs/interop/amp-envelope-link.md#as-built).
+
+void PluginProcessor::setAmpLink(bool on)
+{
+    if (!on)
+    {
+        link.setOn(false);
+        return;
+    }
+    (void)link.turnOn(binding, selectedPart() == 0 ? anoesis::interop::RowLink::Side::first
+                                                   : anoesis::interop::RowLink::Side::second);
+}
+
+void PluginProcessor::beginDrag(std::size_t row)
+{
+    if (row < binding.size())
+    {
+        link.beginEdit(binding, row);
+    }
+}
+
+void PluginProcessor::drag(std::size_t row, float hostValue)
+{
+    if (row < binding.size())
+    {
+        link.edit(binding, row, hostValue);
+    }
+}
+
+void PluginProcessor::endDrag(std::size_t row)
+{
+    if (row < binding.size())
+    {
+        link.endEdit(binding, row);
     }
 }
 
@@ -1080,6 +1165,8 @@ void PluginProcessor::applyLoad(const anoesis::interop::ResolvedLoad& l, bool au
         {
             continue;
         }
+        // A load is no edit: the link mirrors none of its rows.
+        link.markLoaded(r);
         if (audio)
         {
             // As a CC's move: the block drains it as a change; the host

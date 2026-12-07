@@ -76,6 +76,11 @@ inline constexpr std::string_view tuneName = "settings.master_tune";
 inline constexpr std::string_view driftName = "settings.drift";
 inline constexpr std::string_view realtimeName = "settings.oversampling.realtime";
 inline constexpr std::string_view renderName = "settings.oversampling.render";
+/// The AmpEnv A/B link's switch, a patch cell saved among the menus as
+/// linkOn or linkOff (docs/interop/amp-envelope-link.md#as-built).
+inline constexpr std::string_view linkName = "amp_env.link";
+inline constexpr std::string_view linkOn = "on";
+inline constexpr std::string_view linkOff = "off";
 
 /// A slot's destination menu, as the table names the slot's amounts:
 /// mod.lfo_1.destination_1 for mod.lfo_1.amount_1.

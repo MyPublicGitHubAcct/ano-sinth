@@ -54,9 +54,13 @@ std::size_t row(std::string_view id)
     return brutalis::rowIndex(id).value_or(0);
 }
 
+/// The prototype's patch as the plugin's: its menus, then the AmpEnv link's
+/// switch, off (M1.9 task 7).
 io::Patch asPatch(const lk::Patch& p)
 {
-    return io::Patch{.rows = p.rows, .cells = {p.menus.begin(), p.menus.end()}};
+    io::Patch out{.rows = p.rows, .cells = {p.menus.begin(), p.menus.end()}};
+    out.cells.push_back(0.0f);
+    return out;
 }
 
 /// Renders `blocks` blocks (and `first` in the first) through the processor.
@@ -185,7 +189,8 @@ TEST_CASE("Locking: two parts of 35 rows, 33 panels, and every lock name in the 
         CHECK(brutalis::counterpart(c.value_or(0)) == r);
         CHECK(std::ranges::find(layout.groups[1].rows, c.value_or(0)) != layout.groups[1].rows.end());
     }
-    // Every row and menu on exactly one panel.
+    // Every row and menu on exactly one panel; the AmpEnv link's switch on
+    // none (M1.9 task 7).
     std::vector<int> rowPanels(rows().size(), 0);
     std::vector<int> cellPanels(brutalis::patchCells, 0);
     for (std::size_t g = 2; g < layout.groups.size(); ++g)
@@ -201,7 +206,9 @@ TEST_CASE("Locking: two parts of 35 rows, 33 panels, and every lock name in the 
         }
     }
     CHECK(std::ranges::all_of(rowPanels, [](int n) { return n == 1; }));
-    CHECK(std::ranges::all_of(cellPanels, [](int n) { return n == 1; }));
+    CHECK(std::ranges::all_of(cellPanels.begin(), cellPanels.begin() + static_cast<std::ptrdiff_t>(brutalis::linkCell),
+                              [](int n) { return n == 1; }));
+    CHECK(cellPanels[brutalis::linkCell] == 0);
 
     std::ifstream file{anoesis::test::defaultGoldenDirectory() / "parameters" / "lock_names.txt"};
     REQUIRE(file.good());

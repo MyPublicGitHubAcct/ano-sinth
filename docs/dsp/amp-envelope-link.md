@@ -201,7 +201,7 @@ Chosen by the project owner on 2026-11-22: every recommendation (PLAN.md, Decisi
 
 Where it went (PLAN.md):
 
-- **M1.9:** a new task, "AmpEnv A/B link (v3.053)", beside parameter and part locking: the switch, the mirroring and the host notification. Its stage 1 (2026-12-07): [interop/amp-envelope-link.md](../interop/amp-envelope-link.md).
+- **M1.9:** a new task, "AmpEnv A/B link (v3.053)", beside parameter and part locking: the switch, the mirroring and the host notification. Done (2026-12-07): [interop/amp-envelope-link.md](../interop/amp-envelope-link.md). M1.9's decision refines one point above: the host's automation is mirrored at its samples, but the host isn't told of the partner (VST3 forbids an automated parameter moving another), so only the editor's drag and a CC tell the host of both.
 - **M1.10:** storing the switch; loads, Randomize and Copy to Part with the link on.
 - **M1.11:** the button by the amp envelopes; the other part's knobs moving with the edited part's.
 - **M1.5:** AL8 and AL9, with the destination list.

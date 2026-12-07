@@ -17,11 +17,15 @@ namespace brutalis
 {
 
 /// What can be locked (docs/interop/locking.md#as-built): every row; the
-/// preset's modulation menus, the patch's cells (the 16 destinations, then
-/// the 4 misc sources); each part, its 35 rows (its two oscillators, its
-/// filter, its amp envelope, its Mix); each panel, the rows and menus that
-/// share an ID up to its last '.' (the arpeggiator's steps in `arp`).
-inline constexpr std::size_t patchCells = destinationMenus + miscMenus;
+/// patch's cells: the preset's modulation menus (the 16 destinations, then
+/// the 4 misc sources), then the AmpEnv A/B link's switch
+/// (docs/interop/amp-envelope-link.md#as-built), 0 off and 1 on; each part,
+/// its 35 rows (its two oscillators, its filter, its amp envelope, its Mix);
+/// each panel, the rows and menus that share an ID up to its last '.' (the
+/// arpeggiator's steps in `arp`). The link's switch is on no part or panel:
+/// it is locked on its own.
+inline constexpr std::size_t linkCell = destinationMenus + miscMenus;
+inline constexpr std::size_t patchCells = linkCell + 1;
 
 enum class Part : std::uint8_t
 {
@@ -37,7 +41,7 @@ enum class Part : std::uint8_t
 /// The other part's row that `row` copies to (osc.a1.volume and
 /// osc.b1.volume); none for a row of no part.
 [[nodiscard]] std::optional<std::size_t> counterpart(std::size_t row);
-/// A patch cell's menu, as the session names it.
+/// A patch cell's name in the session: a menu's, or the link's.
 [[nodiscard]] std::string cellName(std::size_t cell);
 
 /// Rows by ID, cells by menu name, then the groups: part.a, part.b, and
@@ -45,7 +49,8 @@ enum class Part : std::uint8_t
 /// the tracked list tests/golden/parameters/lock_names.txt.
 [[nodiscard]] const anoesis::interop::LockLayout& lockLayout();
 
-/// The init patch: every row at its default, every menu at None.
+/// The init patch: every row at its default, every menu at None, the link
+/// off.
 [[nodiscard]] anoesis::interop::Patch initPatch();
 /// Copy to Part: `to`'s rows take the other part's values; everything else
 /// as `from` (the modulation menus are no part's).

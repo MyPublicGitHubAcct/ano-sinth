@@ -1,0 +1,12 @@
+--- a/plugin/source/plugin_processor.cpp
++++ b/plugin/source/plugin_processor.cpp
+@@ -159,6 +159,9 @@
+     {
+         (void)link.pair(a, b);
+     }
++    // The validator experiment (tests/plugin/link/): the link on from
++    // construction.
++    link.setOn(true);
+     // A new instance's locks: the user's defaults.
+     (void)lockSet.setText(store->defaultLocks());
+     // The engine starts at the init patch, the table's defaults, which count
