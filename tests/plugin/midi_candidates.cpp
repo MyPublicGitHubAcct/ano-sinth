@@ -554,10 +554,27 @@ void MidiFront::timer()
     }
 }
 
+namespace
+{
+brutalis::SettingsStore& prototypeStore()
+{
+    // Since stage 2 the plugin maps CCs itself; the prototype's processor is
+    // task 4's, which passed every CC to the engine.
+    static const juce::TemporaryFile file{".settings"};
+    static brutalis::SettingsStore store{file.getFile()};
+    static const bool off = store.setRespondToCcs(false);
+    (void)off;
+    return store;
+}
+} // namespace
+
 std::unique_ptr<brutalis::PluginProcessor> makeProcessor(std::uint64_t seed, int block)
 {
-    auto p = std::make_unique<brutalis::PluginProcessor>(
-        brutalis::PluginProcessor::Options{.seed = seed, .settings = anoesis::test::earlierSettings()});
+    auto p = std::make_unique<brutalis::PluginProcessor>(brutalis::PluginProcessor::Options{
+        .seed = seed,
+        .store = &prototypeStore(),
+        .settings = anoesis::test::earlierSettings(),
+    });
     p->setRateAndBufferSizeDetails(rate, block);
     p->prepareToPlay(rate, block);
     return p;

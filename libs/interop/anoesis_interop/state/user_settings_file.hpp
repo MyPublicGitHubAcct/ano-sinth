@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace anoesis::interop
@@ -46,6 +47,12 @@ public:
     [[nodiscard]] std::optional<double> number(std::string_view key) const;
     /// Sets a value in memory; save() writes it.
     void setNumber(std::string_view key, double value);
+
+    /// A text value as last read or set; none if it isn't there (present and
+    /// empty is an empty string).
+    [[nodiscard]] std::optional<std::string> text(std::string_view key) const;
+    /// Sets a text value in memory; save() writes it.
+    void setText(std::string_view key, std::string_view value);
 
     /// Writes the file now. False if it couldn't.
     bool save();

@@ -6,6 +6,7 @@
 #include "brutalis_info.hpp"
 #include "engine_midi.hpp"
 #include "menu_keys.hpp"
+#include "midi_control.hpp"
 
 #include <anoesis/dsp/core/process_spec.hpp>
 #include <anoesis_gui/anoesis_gui.hpp>
@@ -18,6 +19,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace brutalis
@@ -133,7 +135,12 @@ PluginProcessor::PluginProcessor(Options options)
       initialOutputs(parameterTable()),
       cells(initialCells(options.settings.value_or(store->defaults()))),
       feed(std::max(options.eventCapacity, parameterTable().outputs.size() + cellEventRoom + 1)),
-      timeline(defaultHostValues(), options.pointCapacity, rampGrid)
+      timeline(defaultHostValues(), options.pointCapacity, rampGrid),
+      pickup(parameterTable().rows.size()),
+      ccValues(parameterTable().rows.size(), 0.0f),
+      ccTouched(parameterTable().rows.size(), 0),
+      ccRows(parameterTable().rows.size(), 0),
+      tellHost(parameterTable().rows.size())
 {
     // The engine starts at the init patch, the table's defaults, which count
     // as sent, and at the cells' values: the settings, every menu at None.
@@ -143,10 +150,18 @@ PluginProcessor::PluginProcessor(Options options)
     anoesis::interop::InstanceSeeds::hold(seed());
     // A shim making this instance takes its points here.
     shim::attachToCreatingShim(*this, *this);
+    // The host told of CCs' moves, and learns saved, from the message
+    // thread. Tests make processors with no message manager: they call
+    // messageTick() themselves.
+    if (juce::MessageManager::getInstanceWithoutCreating() != nullptr)
+    {
+        tick.startTimerHz(30);
+    }
 }
 
 PluginProcessor::~PluginProcessor()
 {
+    tick.stopTimer();
     anoesis::interop::InstanceSeeds::release(seed());
 }
 
@@ -200,6 +215,115 @@ void PluginProcessor::addMidi(const juce::MidiMessage& m, int at) noexcept
     if (const auto e = toEngineMidi(m))
     {
         feed.add(static_cast<std::size_t>(std::max(at, 0)), midiEvent(*e));
+    }
+}
+
+void PluginProcessor::takeControlChanges(const juce::MidiBuffer& midi) noexcept
+{
+    respondThisBlock = store->respondsToCcs();
+    if (!respondThisBlock)
+    {
+        return;
+    }
+    const bool pickingUp = store->picksUp();
+    auto& map = store->midiMap();
+    const auto rowCount = parameterTable().rows.size();
+    // A knob a CC set that has moved since (the host, the editor, a load)
+    // waits to be picked up again.
+    for (std::size_t r = 0; r < rowCount; ++r)
+    {
+        pickup.watch(r, binding.parameter(r).getValue());
+    }
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (!m.isController())
+        {
+            continue;
+        }
+        const int number = m.getControllerNumber();
+        const bool learned = map.learn(number);
+        const auto t = map.target(number);
+        if (t == midi::targetNumber(midi::Target::program))
+        {
+            programValue.store(m.getControllerValue(), std::memory_order_relaxed);
+            continue;
+        }
+        if (t == midi::targetNumber(midi::Target::bank))
+        {
+            bankValue.store(m.getControllerValue(), std::memory_order_relaxed);
+            continue;
+        }
+        if (t < 0 || std::cmp_greater_equal(t, rowCount))
+        {
+            continue;
+        }
+        const auto r = static_cast<std::size_t>(t);
+        const auto& param = binding.parameter(r);
+        const float v = anoesis::interop::hostValueForCc(param.spec(), m.getControllerValue());
+        if (learned)
+        {
+            pickup.engage(r);
+        }
+        if (!pickup.takes(r, v, param.getValue(), pickingUp))
+        {
+            ++ccIgnoredCount;
+            continue;
+        }
+        // The host's automation path: a step at the CC's sample.
+        timeline.add({.row = static_cast<std::uint32_t>(r), .offset = meta.samplePosition, .value = v, .ramp = 0});
+        pickup.moved(r, v);
+        ccValues[r] = v;
+        if (ccTouched[r] == 0)
+        {
+            ccTouched[r] = 1;
+            ccRows[ccRowCount++] = static_cast<std::uint32_t>(r);
+        }
+        ++ccMoveCount;
+    }
+    // Each row at its last value, as a host's wrapper sets a row its points
+    // moved; the host hears of it from the timer.
+    for (std::size_t i = 0; i < ccRowCount; ++i)
+    {
+        const auto r = ccRows[i];
+        ccTouched[r] = 0;
+        binding.parameter(r).setValue(ccValues[r]);
+        tellHost[r].store(1, std::memory_order_release);
+    }
+    ccRowCount = 0;
+}
+
+void PluginProcessor::forward(const juce::MidiMessage& m, int at) noexcept
+{
+    if (respondThisBlock && m.isController())
+    {
+        const auto t = store->midiMap().target(m.getControllerNumber());
+        if (t == midi::targetNumber(midi::Target::bend))
+        {
+            addMidi(juce::MidiMessage::pitchWheel(m.getChannel(), anoesis::interop::bendForCc(m.getControllerValue())),
+                    at);
+            return;
+        }
+        if (t != anoesis::interop::CcMap::none)
+        {
+            return; // a knob's, the program's or the bank's: not the engine's
+        }
+    }
+    addMidi(m, at);
+}
+
+void PluginProcessor::messageTick()
+{
+    for (std::size_t r = 0; r < tellHost.size(); ++r)
+    {
+        if (tellHost[r].exchange(0, std::memory_order_acq_rel) != 0)
+        {
+            binding.parameter(r).notifyHost();
+        }
+    }
+    if (store->midiMap().takeLearned())
+    {
+        (void)store->saveMidiMap();
     }
 }
 
@@ -264,6 +388,10 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     // block, at its start.
     drainCells();
 
+    // The CCs the map gives rows, as the host's points (before the rows'
+    // changes are drained: a row a CC moved takes its points).
+    takeControlChanges(midi);
+
     // The rows changed without points (the editor, the host's own setting,
     // the host's automation where its points didn't fit), at the block's
     // start. Each changed row marks the outputs that read it; each output
@@ -289,7 +417,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         const auto at = values[i].offset;
         for (; meta != midi.end() && (*meta).samplePosition < at; ++meta)
         {
-            addMidi((*meta).getMessage(), (*meta).samplePosition);
+            forward((*meta).getMessage(), (*meta).samplePosition);
         }
         for (; i < values.size() && values[i].offset == at; ++i)
         {
@@ -300,7 +428,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     }
     for (; meta != midi.end(); ++meta)
     {
-        addMidi((*meta).getMessage(), (*meta).samplePosition);
+        forward((*meta).getMessage(), (*meta).samplePosition);
     }
     feed.finish();
     fade.mix(channels[0], channels[1], n);

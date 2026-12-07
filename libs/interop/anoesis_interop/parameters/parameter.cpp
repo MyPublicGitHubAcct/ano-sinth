@@ -23,6 +23,11 @@ float Parameter::value() const noexcept
     return valueAt(*row, normalised.load(std::memory_order_relaxed));
 }
 
+void Parameter::notifyHost()
+{
+    sendValueChangedMessageToListeners(getValue());
+}
+
 float Parameter::getValue() const
 {
     return normalised.load(std::memory_order_relaxed);

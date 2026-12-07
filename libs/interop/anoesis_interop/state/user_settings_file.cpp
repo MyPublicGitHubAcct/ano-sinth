@@ -58,6 +58,23 @@ void UserSettingsFile::setNumber(std::string_view key, double value)
     properties->setValue(settingsText(key), value);
 }
 
+std::optional<std::string> UserSettingsFile::text(std::string_view key) const
+{
+    const std::scoped_lock hold{access};
+    const auto k = settingsText(key);
+    if (!properties->containsKey(k))
+    {
+        return std::nullopt;
+    }
+    return properties->getValue(k).toStdString();
+}
+
+void UserSettingsFile::setText(std::string_view key, std::string_view value)
+{
+    const std::scoped_lock hold{access};
+    properties->setValue(settingsText(key), settingsText(value));
+}
+
 bool UserSettingsFile::save()
 {
     const std::scoped_lock hold{access};

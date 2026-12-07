@@ -5,9 +5,9 @@ M1.9 task 5: how a MIDI controller's knobs and faders move the synth's knobs. Th
 - **Theory:** what a control change is and what 7 bits can say about a knob; the centre problem of a bipolar knob; steps and menus from a CC; jumping or picking up a knob that is somewhere else; learn and forget; and what the host may hear of a knob a CC moved.
 - **The evidence:** Sylenth1's default map (manual pp. 31–32, all 80 entries), its learn and forget, its `MidiLearn.dat` and the `<MIDI>` switches of its `Settings.xml`, the changelog's MIDI lines through v3.077 (November 2026); what JUCE 9.0.5's wrappers do with CCs and with a parameter set on the audio thread; what the plugin as built does with a CC (nothing, unless the engine reads it).
 - **The prototype:** a front end before task 4's plugin, unchanged, that turns each CC its map knows into the knob's host point at the CC's sample, with every candidate as a setting: three continuous laws, two step laws, two menu laws, three default maps, two learn rules, three takeovers, five ways for the host to learn of a move.
-- **What it measured**, what the build found, **the recommendations** for the project owner (four of them choices), and **the project owner's decision**: every recommendation.
+- **What it measured**, what the build found, **the recommendations** for the project owner (four of them choices), **the project owner's decision** (every recommendation), and **as built**: the map, the laws and pickup in `libs/interop`, the default map and the wiring in the plugin, and what the tests and the deliberate breaks pinned down.
 
-**Status:** stage 1 done (2026-12-07). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-07)). Stage 2 is in progress.
+**Status:** stage 1 done (2026-12-07). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-07)). Stage 2 built it the same day, so task 5 is done ([as built](#as-built)).
 
 ## Theory
 
@@ -271,6 +271,114 @@ The project owner chose every recommendation ("do recommended"; Decisions log):
 - **CC 33 (12)** ignored as an LSB; **not now (13):** NRPN and RPN, 14-bit pairs, `autoswitchonlearn`.
 - **The code (14):** the generic parts in `libs/interop`, the map's contents and the wiring in `plugin/`.
 - **The demo (15):** MC1–MC9 for M1.13.
+
+## As built
+
+Stage 2 (2026-12-07) built the decision, with the tests written before the code was compiled. At the decided settings the plugin is the stage-1 prototype to the bit: 120 CCs over 12 CC numbers and CC 1, the rows, the output and the count of moves alike. All 22 deliberate breaks were caught:
+- the CCs never taken;
+- a moved knob not re-armed for pickup;
+- the row not set at its last value;
+- the host never told;
+- a learn not saved;
+- a bend CC passed on as a CC;
+- "respond to CCs" off ignored;
+- a learn not taking its knob under pickup (no test caught it at first; the pickup test now learns a knob too);
+- the program's value not kept;
+- bipolar rows linear;
+- menus over their host steps;
+- a switch on from 63;
+- the bend linear;
+- pickup by equality;
+- pickup without crossing;
+- links not one to one;
+- the engine's CCs learned;
+- a learn not reported;
+- no default map for a new user;
+- a forget not saved;
+- the pickup setting not saved;
+- `notifyHost()` silent.
+
+One break can't be caught by any test, and isn't built: a mapped CC also passed to the engine. The engine reads only CCs 1, 64, 120, 121 and 123, and the map never holds them, so the output is the same either way.
+
+**In `libs/interop`** (`anoesis::interop`, [midi/](../../libs/interop/anoesis_interop/midi/)), knowing nothing about Brutalis:
+- [cc_map.hpp](../../libs/interop/anoesis_interop/midi/cc_map.hpp): `CcMap`, what each of the 128 CCs drives, as a number the plugin gives meaning to (a row's index, or a negative number of its own), or nothing.
+  - It is one map for defaults and learned CCs alike.
+  - Links are one to one. The CCs it is made with as reserved are never mapped or learned.
+  - The message thread arms a learn. The audio thread completes it with the next CC that isn't reserved (a compare-and-swap, so only one learn takes an armed target), and `takeLearned()` tells the message thread to save.
+  - `toText()` and `fromText()` write and read `cc=name;…`, with each name from a lookup the caller supplies. A load clears the map first and skips what it can't read. Lock-free, and it allocates only in `toText()`.
+- [cc_laws.hpp](../../libs/interop/anoesis_interop/midi/cc_laws.hpp): `hostValueForCc()`, a CC value as a row's host value from its `ParameterSpec`:
+  - a switch is on at 64 and above;
+  - a menu is in equal bins over its labels (not its host steps);
+  - a stepped row is in equal bins;
+  - a continuous row is centred at 64 if `isBipolar()` (minimum below 0, maximum above), else value / 127.
+
+  `bendForCc()` is the bend centred: 64 is 8192 and 127 is 16383.
+- [cc_pickup.hpp](../../libs/interop/anoesis_interop/midi/cc_pickup.hpp): `CcPickup`, per row: whether a CC takes the knob.
+  - With pickup off, it always does.
+  - With pickup on, it takes the knob within half a step (0.5 / 127) or once the controller crosses the knob, and follows from then on.
+  - The knob moving to anything the CCs didn't set (the host, the editor, a load) re-arms it.
+  - Sized at construction; the audio thread's alone.
+- [parameter.hpp](../../libs/interop/anoesis_interop/parameters/parameter.hpp): `Parameter::notifyHost()` tells the host and the listeners the value the parameter holds (`sendValueChangedMessageToListeners()`). It doesn't set the value again, doesn't mark it dirty and starts no gesture.
+- [user_settings_file.hpp](../../libs/interop/anoesis_interop/state/user_settings_file.hpp): `text()` and `setText()` for text values beside the numbers.
+
+**In `plugin/`**:
+- [midi_control.hpp](../../plugin/source/midi_control.hpp):
+  - the targets that aren't rows: `Target::bend` (−2), `program` (−3) and `bank` (−4);
+  - the engine's CCs (`engineCcs`: 1, 64, 120, 121, 123), which the map reserves;
+  - `defaultCcs()`, the manual's 77 knobs by row ID, checked against the tracked list [default_ccs.txt](../../tests/golden/parameters/default_ccs.txt);
+  - the map's text by row ID, with the specials by name (`bend`, `program`, `bank`).
+- [instance_settings.hpp](../../plugin/source/instance_settings.hpp): `SettingsStore` holds the process's one map and the two switches, under `midi_map`, `midi_respond` and `midi_pickup` in `Anoesis Audio/Brutalis.settings`.
+  - A file with no map gives the default map; an empty map stays empty.
+  - `forget()`, `resetMidiMap()`, `setRespondToCcs()` and `setPickup()` save at once (the switches only when they change).
+  - `saveMidiMap()` saves after a learn.
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp):
+  - **Each block takes its CCs before the timeline builds** (`takeControlChanges()`), but only if "respond to CCs" is on. A CC first completes an armed learn, which takes its knob at once, pickup or not.
+  - A CC mapped to a row and taken by pickup becomes the row's host point at its sample (ramp 0), exactly as the host's automation does. The row is set to the block's last value (`setValue()`, on the audio thread) and flagged for the host.
+  - Program and bank CCs keep their value for M1.10 (`learnedProgram()`, `learnedBank()`).
+  - When MIDI goes to the engine, a CC mapped to anything isn't passed on. A CC learned to the bend becomes a pitch-bend message at its sample (`forward()`).
+  - **`messageTick()`** runs on the message thread from a `juce::TimedCallback` at 30 Hz, started only where a message manager exists (tests call it themselves). It calls `notifyHost()` once for each flagged row and saves the map after a learn.
+- The stage-1 prototype's processor turns "respond to CCs" off (its own store in a temporary file), because the prototype maps CCs before the processor sees them.
+
+**The tests.**
+- [tests/interop/midi_control_test.cpp](../../tests/interop/midi_control_test.cpp) (`[midi]`, 10 cases):
+  - the map: one to one, reserved CCs, out of range, a learn taking the first CC that isn't reserved once, the text round trip and a tolerant load;
+  - the laws: centred at 64 on three bipolar ranges, every value rising, the ends reached; bins for steps; menus over their labels; switches; the bend;
+  - pickup: jump, within half a step, crossing, re-armed when the knob moves;
+  - `notifyHost()`, which tells the listeners and changes nothing;
+  - text in the settings file;
+  - the map on two threads.
+- [tests/plugin/midi_control_test.cpp](../../tests/plugin/midi_control_test.cpp) (`MIDI control:`, 11 cases and a hidden report):
+  - **the plugin is the prototype to the bit at the decided settings**;
+  - the default map: the prototype's manual map less the engine's CCs, and the tracked list;
+  - the laws: the prototype's for every row and every value;
+  - learn and forget:
+    - the engine's CCs skipped;
+    - one to one;
+    - live in a second instance;
+    - on any channel;
+    - saved;
+    - forgotten and reset;
+  - a tolerant load, and an emptied map staying empty;
+  - the bend at rest and at 127, and program and bank;
+  - "respond to CCs" off;
+  - jump, pickup, pickup re-armed after the host moves a knob, and a learn under pickup;
+  - the host told only from `messageTick()`, once per row;
+  - no allocation in a block with CCs, learns, the bend and pickup;
+  - the threads: two instances' audio threads learning and moving knobs while the message thread arms, forgets, resets, switches settings and ticks.
+- ThreadSanitizer: the new tests in both executables are clean.
+
+**Measured** (relwithdebinfo on the development Mac, `"[midi-control-report]"`):
+- a block of 512 with 64 mapped CCs costs 223.1 µs against 215.0 µs for the same moves as host points (median of 2000), so 0.13 µs a CC;
+- the default map is 1,422 bytes of text and loads in 25 µs;
+- a save of the settings file takes 408 µs, and the file is 1,648 bytes.
+
+The first run of the report gave −8.7 µs a CC. The host's side was timed with the test's own lookups (each row found by its ID, as text), so it was charged for work a host doesn't do. With them prepared outside the timing, the figure is stage 1's (0.12 µs).
+
+**Not yet seen:**
+- what real hosts record and show when a CC moves a knob, and whether one needs a gesture (M1.12, MC5);
+- Linux and Windows (Version CI at the next `vX.Y.0`);
+- the GUI's Learn, Forget and reset, and the two settings (M1.11);
+- program and bank acted on (M1.10).
 
 ## What this pushes on
 

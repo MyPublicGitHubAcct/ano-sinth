@@ -8,6 +8,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -34,11 +35,15 @@ struct InstanceSettings
 /// else (as Synth::setOversampling()).
 [[nodiscard]] InstanceSettings sanitised(const InstanceSettings& s) noexcept;
 
-/// The per-user file of defaults for new instances: `Anoesis Audio/Brutalis.settings`
-/// in the user's application data, read when the store is made and on
-/// reload(), written at once by saveDefaults() (the settings page's "save as
-/// default"). Missing or broken: InstanceSettings{}. Thread-safe; never the
-/// audio thread. Task 5 adds the MIDI learn map as keys of its own.
+/// The per-user file: `Anoesis Audio/Brutalis.settings` in the user's
+/// application data, read when the store is made and on reload(), written at
+/// once on a change. It holds the defaults for new instances (written by
+/// saveDefaults(), the settings page's "save as default"; missing or broken:
+/// InstanceSettings{}) and MIDI control (docs/interop/midi-control.md#as-built):
+/// the CC map, "respond to CCs" and pickup. One store per process (the
+/// processors share the user's), so its map is live in every instance.
+/// Thread-safe; the audio thread only reads the map and the two switches and
+/// completes a learn.
 class SettingsStore
 {
 public:
@@ -52,6 +57,43 @@ public:
     /// Reads the file again.
     void reload();
 
+    /// The CC map (one per process): the default map for a new user, the
+    /// file's otherwise. Its targets are rows (their index) and
+    /// midi::Target. The message thread arms learns; a learn completes on the
+    /// audio thread and a processor's messageTick() saves it.
+    [[nodiscard]] anoesis::interop::CcMap& midiMap() noexcept
+    {
+        return map;
+    }
+    [[nodiscard]] const anoesis::interop::CcMap& midiMap() const noexcept
+    {
+        return map;
+    }
+    /// Writes the map now. False if the file couldn't be written.
+    bool saveMidiMap();
+    /// `target` driven by no CC, written at once.
+    bool forget(std::int32_t target);
+    /// The default map, written at once.
+    bool resetMidiMap();
+
+    /// Whether CCs move knobs and learn (Sylenth1's `controlchanges`); on
+    /// for a new user. Off, every CC is MIDI only: the engine still reads its
+    /// own.
+    [[nodiscard]] bool respondsToCcs() const noexcept
+    {
+        return respond.load(std::memory_order_relaxed);
+    }
+    /// Whether a knob somewhere else waits for the controller to cross it
+    /// (anoesis::interop::CcPickup); off for a new user: knobs jump.
+    [[nodiscard]] bool picksUp() const noexcept
+    {
+        return pickup.load(std::memory_order_relaxed);
+    }
+    /// Each writes the file at once if the value changed. False if it
+    /// couldn't.
+    bool setRespondToCcs(bool on);
+    bool setPickup(bool on);
+
     [[nodiscard]] const juce::File& file() const noexcept
     {
         return settings.file();
@@ -63,9 +105,18 @@ public:
     static constexpr std::string_view driftKey = "drift";
     static constexpr std::string_view realtimeKey = "oversampling_realtime";
     static constexpr std::string_view renderKey = "oversampling_render";
+    static constexpr std::string_view midiMapKey = "midi_map";
+    static constexpr std::string_view respondKey = "midi_respond";
+    static constexpr std::string_view pickupKey = "midi_pickup";
 
 private:
+    void readMidi();
+    bool saveMidi();
+
     anoesis::interop::UserSettingsFile settings;
+    anoesis::interop::CcMap map;
+    std::atomic<bool> respond{true};
+    std::atomic<bool> pickup{false};
 };
 
 } // namespace brutalis

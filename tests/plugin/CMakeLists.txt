@@ -17,6 +17,8 @@ target_sources(brutalis_plugin_tests PRIVATE
     vst3_proxies_test.cpp
     # M1.9 task 4, stage 2: the state outside presets as decided.
     session_state_test.cpp
+    # M1.9 task 5, stage 2: MIDI control as decided.
+    midi_control_test.cpp
     # M1.9 task 5, stage 1: MIDI control's candidates on task 4's plugin
     # (docs/interop/midi-control.md).
     midi_candidates.cpp

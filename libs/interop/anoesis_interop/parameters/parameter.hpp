@@ -36,6 +36,12 @@ public:
         return *row;
     }
 
+    /// Tells the host and the other listeners the value the parameter holds,
+    /// as a change, without setting it again (no dirty mark, no gesture): for
+    /// a value the audio thread set with setValue() (a CC's move). The
+    /// message thread (docs/interop/midi-control.md#as-built).
+    void notifyHost();
+
     float getValue() const override;
     void setValue(float newValue) override;
     float getDefaultValue() const override;

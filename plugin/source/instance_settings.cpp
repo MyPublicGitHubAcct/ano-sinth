@@ -3,6 +3,8 @@
 
 #include "instance_settings.hpp"
 
+#include "midi_control.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -62,7 +64,10 @@ InstanceSettings sanitised(const InstanceSettings& s) noexcept
 
 SettingsStore::SettingsStore() : SettingsStore(anoesis::interop::UserSettingsFile::defaultLocation(company, product)) {}
 
-SettingsStore::SettingsStore(const juce::File& file) : settings(file, lockName) {}
+SettingsStore::SettingsStore(const juce::File& file) : settings(file, lockName), map(midi::engineCcs)
+{
+    readMidi();
+}
 
 InstanceSettings SettingsStore::defaults() const
 {
@@ -89,6 +94,67 @@ bool SettingsStore::saveDefaults(const InstanceSettings& s)
 void SettingsStore::reload()
 {
     settings.reload();
+    readMidi();
+}
+
+void SettingsStore::readMidi()
+{
+    // No map in the file: a new user's, the default map. An empty one is a
+    // map with every CC forgotten.
+    if (const auto text = settings.text(midiMapKey))
+    {
+        midi::loadMapText(map, *text);
+    }
+    else
+    {
+        midi::assignDefaults(map);
+    }
+    respond.store(settings.number(respondKey).value_or(1.0) >= 0.5, std::memory_order_relaxed);
+    pickup.store(settings.number(pickupKey).value_or(0.0) >= 0.5, std::memory_order_relaxed);
+}
+
+bool SettingsStore::saveMidi()
+{
+    settings.setNumber(versionKey, 1.0);
+    settings.setText(midiMapKey, midi::mapText(map));
+    settings.setNumber(respondKey, respondsToCcs() ? 1.0 : 0.0);
+    settings.setNumber(pickupKey, picksUp() ? 1.0 : 0.0);
+    return settings.save();
+}
+
+bool SettingsStore::saveMidiMap()
+{
+    return saveMidi();
+}
+
+bool SettingsStore::forget(std::int32_t target)
+{
+    map.forget(target);
+    return saveMidi();
+}
+
+bool SettingsStore::resetMidiMap()
+{
+    midi::assignDefaults(map);
+    return saveMidi();
+}
+
+bool SettingsStore::setRespondToCcs(bool on)
+{
+    if (respond.exchange(on, std::memory_order_relaxed) == on)
+    {
+        return true;
+    }
+    return saveMidi();
+}
+
+bool SettingsStore::setPickup(bool on)
+{
+    if (pickup.exchange(on, std::memory_order_relaxed) == on)
+    {
+        return true;
+    }
+    return saveMidi();
 }
 
 } // namespace brutalis

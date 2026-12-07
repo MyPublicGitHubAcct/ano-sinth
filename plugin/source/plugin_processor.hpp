@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace brutalis
 {
@@ -57,6 +58,10 @@ struct Readout
 /// preset's menus as cells, sent to the engine as events; the instance's
 /// settings (master tuning, drift, the two oversampling factors), starting
 /// from the user's defaults; the readouts; and the session the host saves.
+/// MIDI control (docs/interop/midi-control.md#as-built): a CC the user's map
+/// gives a row is that row's host point at its sample, the row set on the
+/// audio thread and the host told from the message thread's timer; a CC
+/// learned to the bend is a centred bend.
 class PluginProcessor final : public juce::AudioProcessor, public shim::PointSink
 {
 public:
@@ -164,6 +169,38 @@ public:
     /// written.
     bool saveSettingsAsDefault();
 
+    /// The settings file this instance reads: its defaults, and MIDI
+    /// control's map and switches, shared by the process's instances.
+    [[nodiscard]] SettingsStore& settingsStore() const noexcept
+    {
+        return *store;
+    }
+    /// The message thread's work, which the instance's timer does about 30
+    /// times a second: the host told of each row a CC moved since (a
+    /// notification alone: no gesture, the value not set again), and the
+    /// CC map saved after a learn. Public for tests, which run no message loop.
+    void messageTick();
+    /// The last value of a CC learned to the program or the bank, or -1
+    /// (M1.10 acts on them). Any thread.
+    [[nodiscard]] int learnedProgram() const noexcept
+    {
+        return programValue.load(std::memory_order_relaxed);
+    }
+    [[nodiscard]] int learnedBank() const noexcept
+    {
+        return bankValue.load(std::memory_order_relaxed);
+    }
+    /// CCs that moved a knob, and that a knob waiting for pickup ignored,
+    /// since construction. Read them only while no block is processed.
+    [[nodiscard]] std::size_t ccMoves() const noexcept
+    {
+        return ccMoveCount;
+    }
+    [[nodiscard]] std::size_t ccIgnored() const noexcept
+    {
+        return ccIgnoredCount;
+    }
+
     /// The readouts after the last block. Any thread.
     [[nodiscard]] Readout readout() const noexcept
     {
@@ -261,6 +298,13 @@ private:
 
     void resetEngine() noexcept;
     void addMidi(const juce::MidiMessage& m, int at) noexcept;
+    /// The block's CCs through the map, before its points are built: each
+    /// one a row takes is a host point at its sample, and the row is set to
+    /// its last at the end.
+    void takeControlChanges(const juce::MidiBuffer& midi) noexcept;
+    /// A message of the block for the engine: a CC the map took isn't one;
+    /// a CC learned to the bend is a bend.
+    void forward(const juce::MidiMessage& m, int at) noexcept;
 
     /// The oversampling factor in use: the render setting in the host's
     /// offline mode, else the real-time one.
@@ -299,6 +343,20 @@ private:
     std::size_t tempoCount = 0;
     std::size_t resetCount = 0;
     TransportCounts counts;
+    // MIDI control: the audio thread's but for the flags the timer takes.
+    anoesis::interop::CcPickup pickup;
+    std::vector<float> ccValues;         ///< per row: the last value a CC gave it in the block
+    std::vector<std::uint8_t> ccTouched; ///< per row: a CC moved it in the block
+    std::vector<std::uint32_t> ccRows;   ///< the rows moved in the block, by count
+    std::size_t ccRowCount = 0;
+    std::vector<std::atomic<std::uint8_t>> tellHost; ///< per row: the timer tells the host
+    bool respondThisBlock = true;
+    std::size_t ccMoveCount = 0;
+    std::size_t ccIgnoredCount = 0;
+    std::atomic<int> programValue{-1};
+    std::atomic<int> bankValue{-1};
+    // Last, so it stops before the rest goes (the destructor stops it first).
+    juce::TimedCallback tick{[this] { messageTick(); }};
 
     JUCE_LEAK_DETECTOR(PluginProcessor)
 };
