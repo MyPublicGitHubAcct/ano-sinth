@@ -7,7 +7,9 @@
 // 512; in block 10 Main Volume jumps from 1 to 0.3 at an offset, as VST3 sends
 // a jump (the old value at offset - 1, the new at offset). The output must
 // first move there, at offsets 0, 200 and 511, and the same render twice must
-// be the same.
+// be the same. Each render is a new instance given the same saved state, as a
+// reopened project gives it (docs/interop/session-state.md#as-built): the
+// state holds the engine's seed, so the drift is the same in every render.
 //
 // usage: vst3_offsets <bundle.vst3>
 
@@ -15,6 +17,7 @@
 // funknown.cpp with INIT_CLASS_IID.
 #define INIT_CLASS_IID
 #include <pluginterfaces/base/funknown.cpp> // NOLINT(bugprone-suspicious-include)
+#include <pluginterfaces/base/ibstream.h>
 #include <pluginterfaces/base/ipluginbase.h>
 #include <pluginterfaces/vst/ivstaudioprocessor.h>
 #include <pluginterfaces/vst/ivstcomponent.h>
@@ -31,6 +34,7 @@
 #include <dlfcn.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -134,6 +138,66 @@ struct Events final : IEventList
     }
 };
 
+/// A stream in memory, for the component's getState() and setState().
+struct Stream final : IBStream
+{
+    std::vector<char> bytes;
+    int64 position = 0;
+    tresult PLUGIN_API queryInterface(const TUID /*iid*/, void** obj) override
+    {
+        *obj = nullptr;
+        return kNoInterface;
+    }
+    NO_REFS
+    tresult PLUGIN_API read(void* buffer, int32 numBytes, int32* numBytesRead) override
+    {
+        const auto available = static_cast<int64>(bytes.size()) - position;
+        const auto n = static_cast<int32>(std::clamp<int64>(numBytes, 0, std::max<int64>(available, 0)));
+        std::memcpy(buffer, bytes.data() + position, static_cast<size_t>(n));
+        position += n;
+        if (numBytesRead != nullptr)
+        {
+            *numBytesRead = n;
+        }
+        return kResultOk;
+    }
+    tresult PLUGIN_API write(void* buffer, int32 numBytes, int32* numBytesWritten) override
+    {
+        const auto end = static_cast<size_t>(position) + static_cast<size_t>(numBytes);
+        bytes.resize(std::max(bytes.size(), end));
+        std::memcpy(bytes.data() + position, buffer, static_cast<size_t>(numBytes));
+        position += numBytes;
+        if (numBytesWritten != nullptr)
+        {
+            *numBytesWritten = numBytes;
+        }
+        return kResultOk;
+    }
+    tresult PLUGIN_API seek(int64 pos, int32 mode, int64* result) override
+    {
+        auto base = static_cast<int64>(bytes.size()); // kIBSeekEnd
+        if (mode == kIBSeekSet)
+        {
+            base = 0;
+        }
+        else if (mode == kIBSeekCur)
+        {
+            base = position;
+        }
+        position = std::clamp<int64>(base + pos, 0, static_cast<int64>(bytes.size()));
+        if (result != nullptr)
+        {
+            *result = position;
+        }
+        return kResultOk;
+    }
+    tresult PLUGIN_API tell(int64* pos) override
+    {
+        *pos = position;
+        return kResultOk;
+    }
+};
+
 /// JUCE's VST3 parameter ID: the ID's String::hashCode(), Studio One's top
 /// bit cleared.
 ParamID juceId(const char* id)
@@ -217,7 +281,7 @@ IPluginFactory* loadFactory(const std::filesystem::path& bundle)
     return factory();
 }
 
-std::vector<float> render(IPluginFactory* factory, int offset, bool jump)
+IComponent* create(IPluginFactory* factory)
 {
     // The audio component's class.
     PClassInfo info{};
@@ -236,6 +300,35 @@ std::vector<float> render(IPluginFactory* factory, int offset, bool jump)
         std::exit(1);
     }
     component->initialize(nullptr);
+    return component;
+}
+
+void destroy(IComponent* component)
+{
+    component->terminate();
+    component->release();
+}
+
+/// A new instance's state, saved: what a project holds.
+std::vector<char> savedState(IPluginFactory* factory)
+{
+    auto* component = create(factory);
+    Stream stream;
+    component->getState(&stream);
+    destroy(component);
+    return stream.bytes;
+}
+
+std::vector<float> render(IPluginFactory* factory, const std::vector<char>& state, int offset, bool jump)
+{
+    auto* component = create(factory);
+    Stream stream;
+    stream.bytes = state;
+    if (component->setState(&stream) != kResultOk)
+    {
+        std::fprintf(stderr, "setState failed\n");
+        std::exit(1);
+    }
     IAudioProcessor* processor = nullptr;
     component->queryInterface(IAudioProcessor::iid, reinterpret_cast<void**>(&processor));
     SpeakerArrangement stereo = SpeakerArr::kStereo;
@@ -305,8 +398,7 @@ std::vector<float> render(IPluginFactory* factory, int offset, bool jump)
     processor->setProcessing(false);
     component->setActive(false);
     processor->release();
-    component->terminate();
-    component->release();
+    destroy(component);
     return rendered;
 }
 
@@ -345,12 +437,13 @@ int run(int argc, const char* const* argv)
         std::fprintf(stderr, "cannot load %s\n", argv[1]);
         return 1;
     }
+    const auto state = savedState(factory);
     int failures = 0;
     for (const int offset : {0, 200, 511})
     {
-        const auto plain = render(factory, offset, false);
-        const auto again = render(factory, offset, false);
-        const auto moved = render(factory, offset, true);
+        const auto plain = render(factory, state, offset, false);
+        const auto again = render(factory, state, offset, false);
+        const auto moved = render(factory, state, offset, true);
         int first = -1;
         for (std::size_t i = 0; i < plain.size(); ++i)
         {

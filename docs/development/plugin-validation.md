@@ -88,7 +88,7 @@ pluginval and auval check that the plugin behaves as a plugin. They don't check 
 
   It renders a held chord in blocks of 512 and checks that a jump in Main Volume at offset 0, 200 or 511 first moves the output at that sample.
 - **`offsets:AU`** ([au_offsets.cpp](../../tests/plugin/hosts/au_offsets.cpp), macOS) registers the built AU's factory in its own process, under a made-up description, so nothing is installed. It checks `AudioUnitSetParameter` and an immediate scheduled event at offsets 0 and 200. It also checks that a 64-frame ramp from offset 200 first moves the output at 224, the plugin's 32-sample grid.
-- Each host renders every case twice without the change, and the two renders must be identical.
+- Each host renders every case twice without the change, and the two renders must be identical. Every render is a new instance given the same saved state (the VST3 component's `setState()`, the AU's `kAudioUnitProperty_ClassInfo`), as a reopened project gives it. The state holds the engine's seed, so the drift, on by default since M1.9 task 4, is the same in every render ([session-state.md](../interop/session-state.md#as-built)). This also runs the session's save and load through both formats' real entry points.
 
 Both are labeled `offsets`, so every route that runs tests runs them, `tools/check.sh` included. Like pluginval and auval, they are skipped in sanitizer builds.
 

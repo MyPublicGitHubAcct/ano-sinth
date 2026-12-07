@@ -5,11 +5,15 @@
 
 #include "engine_feed.hpp"
 #include "engine_outputs.hpp"
+#include "instance_settings.hpp"
 #include "parameter_table.hpp"
 #include "reset_fade.hpp"
+#include "session_layout.hpp"
 #include "shims/host_points.hpp"
 
+#include <anoesis/dsp/core/process_spec.hpp>
 #include <anoesis/dsp/engine/synth.hpp>
+#include <anoesis/dsp/modulation/registry.hpp>
 #include <anoesis/dsp/oscillators/min_blep.hpp>
 #include <anoesis_interop/anoesis_interop.hpp>
 
@@ -28,13 +32,31 @@ namespace brutalis
 /// every instance (32 ms and 33 KB to build: docs/interop/parameters.md).
 [[nodiscard]] const anoesis::dsp::MinBlepTable& sharedMinBlepTable();
 
+/// The readouts the audio thread publishes after each block, for the GUI's
+/// timer (docs/interop/session-state.md#as-built).
+struct Readout
+{
+    float left = 0.0f; ///< the meter's reading per channel, linear
+    float right = 0.0f;
+    bool overLeft = false; ///< the meter's over light per channel
+    bool overRight = false;
+    std::uint32_t activeVoices = 0; ///< the Voices readout
+    std::uint32_t maximumVoices = 0;
+    std::uint32_t activeNotes = 0;
+    std::uint64_t block = 0; ///< the block that published it, counted from construction
+};
+
 /// The Brutalis audio processor: the engine (anoesis::dsp::engine::Synth)
 /// driven by the host's parameters and MIDI (docs/interop/parameters.md),
 /// through the parameter table (docs/interop/parameter-table.md), and by the
 /// host's time (docs/interop/host-bridge.md#as-built): its automation points
 /// at their samples, through the shims in front of JUCE's wrappers; its tempo;
 /// its transport (a start, a loop and a locate reset the engine, crossfaded;
-/// a stop releases the notes); its reset.
+/// a stop releases the notes); its reset. Outside the host's parameters
+/// (docs/interop/session-state.md#as-built): the interface state and the
+/// preset's menus as cells, sent to the engine as events; the instance's
+/// settings (master tuning, drift, the two oversampling factors), starting
+/// from the user's defaults; the readouts; and the session the host saves.
 class PluginProcessor final : public juce::AudioProcessor, public shim::PointSink
 {
 public:
@@ -53,11 +75,22 @@ public:
 
     struct Options
     {
-        /// The engine's seed; none draws one for this instance (task 4 saves
-        /// it with the session).
+        /// The engine's seed; none draws one for this instance.
         std::optional<std::uint64_t> seed;
         std::size_t eventCapacity = defaultEventCapacity;
         std::size_t pointCapacity = defaultPointCapacity;
+        /// The store of defaults; none: the user's, shared by the process's
+        /// instances. It must outlive the processor.
+        SettingsStore* store = nullptr;
+        /// The instance's settings; none: the store's defaults.
+        std::optional<InstanceSettings> settings;
+    };
+
+    /// What the last session load found.
+    struct LoadReport
+    {
+        std::size_t unknown = 0; ///< names this build doesn't know (a newer build's), skipped
+        std::size_t missing = 0; ///< rows the session didn't hold, set to their defaults
     };
 
     /// The transport's events seen since construction.
@@ -101,7 +134,63 @@ public:
     /// The engine's seed.
     [[nodiscard]] std::uint64_t seed() const noexcept
     {
-        return engineSeed;
+        return engineSeed.load(std::memory_order_relaxed);
+    }
+
+    // The interface state and the preset's menus: any thread (the editor, a
+    // host's thread). Each reaches the engine at the next block's start.
+    void setSolo(bool on) noexcept;
+    /// Part A (0) or B (1).
+    void selectPart(std::size_t part) noexcept;
+    /// The arpeggiator's step page: 0 or 1. No event: the interface's alone.
+    void showStepPage(std::size_t page) noexcept;
+    void setDestination(std::size_t slot, anoesis::dsp::modulation::Destination d) noexcept;
+    /// A misc pair's source (its two slots).
+    void setMiscSource(std::size_t misc, anoesis::dsp::modulation::Source s) noexcept;
+    [[nodiscard]] bool solo() const noexcept;
+    [[nodiscard]] std::size_t selectedPart() const noexcept;
+    [[nodiscard]] std::size_t stepPage() const noexcept;
+    [[nodiscard]] anoesis::dsp::modulation::Destination destination(std::size_t slot) const noexcept;
+    [[nodiscard]] anoesis::dsp::modulation::Source miscSource(std::size_t misc) const noexcept;
+
+    /// The instance's settings. The message thread (the settings page; a
+    /// restored session). Tuning and drift reach the engine at the next
+    /// block; a new factor in use rebuilds the engine at once, the audio held
+    /// off by suspendProcessing() for a block or so.
+    void setSettings(const InstanceSettings& s);
+    [[nodiscard]] InstanceSettings settings() const noexcept;
+    /// The settings page's "save as default": the instance's settings become
+    /// the user's defaults for new instances. False if the file couldn't be
+    /// written.
+    bool saveSettingsAsDefault();
+
+    /// The readouts after the last block. Any thread.
+    [[nodiscard]] Readout readout() const noexcept
+    {
+        return readouts.read();
+    }
+
+    /// The engine; only while no block is processed (tests, the editor's
+    /// readouts go through readout()).
+    [[nodiscard]] anoesis::dsp::engine::Synth& engine() noexcept
+    {
+        return *synth;
+    }
+
+    /// Engine rebuilds since construction (a new factor in use, a session
+    /// load).
+    [[nodiscard]] std::size_t rebuilds() const noexcept
+    {
+        return rebuildCount;
+    }
+    /// Engine events from the cells in the last block.
+    [[nodiscard]] std::size_t cellEvents() const noexcept
+    {
+        return cellEventCount;
+    }
+    [[nodiscard]] const LoadReport& lastLoad() const noexcept
+    {
+        return loadReport;
     }
     /// A row's value as the audio thread last received it, in the row's
     /// range, and an output's value as last sent to the engine. Read them
@@ -173,10 +262,34 @@ private:
     void resetEngine() noexcept;
     void addMidi(const juce::MidiMessage& m, int at) noexcept;
 
-    std::uint64_t engineSeed;
+    /// The oversampling factor in use: the render setting in the host's
+    /// offline mode, else the real-time one.
+    [[nodiscard]] std::size_t factor() const noexcept;
+    /// The cells' values, as a new engine takes them.
+    void applyCells(anoesis::dsp::engine::Synth& s) const noexcept;
+    /// The cells changed since the last block, as events at its start.
+    void drainCells() noexcept;
+    void setSettingCells(const InstanceSettings& s) noexcept;
+    /// A new engine with `newSeed` at the parameters' and cells' values now,
+    /// prepared if this is, swapped in while suspendProcessing() holds the
+    /// audio off. The message thread.
+    void rebuildEngine(std::uint64_t newSeed);
+    void restore(const anoesis::interop::SessionState& state);
+
+    std::optional<juce::SharedResourcePointer<SettingsStore>> userStore;
+    SettingsStore* store;
+    std::atomic<std::uint64_t> engineSeed; ///< written by a rebuild, read by a save on any thread
     std::unique_ptr<anoesis::dsp::engine::Synth> synth;
     anoesis::interop::ParameterBinding binding;
-    EngineOutputs outputs; ///< the audio thread's
+    EngineOutputs outputs;              ///< the audio thread's
+    const EngineOutputs initialOutputs; ///< the init patch's, for a rebuild
+    anoesis::interop::StateCells cells;
+    anoesis::interop::Published<Readout> readouts;
+    std::optional<anoesis::dsp::ProcessSpec> spec; ///< prepareToPlay()'s
+    std::uint64_t blockCount = 0;
+    std::size_t cellEventCount = 0;
+    std::size_t rebuildCount = 0;
+    LoadReport loadReport;
     std::size_t parameterEventCount = 0;
     EngineFeed feed;
     anoesis::interop::AutomationTimeline timeline; ///< the audio thread's

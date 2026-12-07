@@ -4,7 +4,9 @@
 #include "parameter_spec.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 
 namespace anoesis::interop
 {
@@ -40,6 +42,16 @@ float normalise(const ParameterSpec& row, float value) noexcept
 {
     const float span = row.maximum - row.minimum;
     return span > 0.0f ? std::clamp((value - row.minimum) / span, 0.0f, 1.0f) : 0.0f;
+}
+
+float valueAt(const ParameterSpec& row, float normalised) noexcept
+{
+    const float atDefault = normalise(row, row.defaultValue);
+    if (std::bit_cast<std::uint32_t>(normalised) == std::bit_cast<std::uint32_t>(atDefault))
+    {
+        return row.defaultValue;
+    }
+    return denormalise(row, normalised);
 }
 
 bool isValidParameterId(std::string_view id) noexcept

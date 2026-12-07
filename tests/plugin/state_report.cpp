@@ -9,6 +9,7 @@
 
 #include "state_candidates.hpp"
 
+#include "earlier_settings.hpp"
 #include "plugin_processor.hpp"
 
 #include <anoesis/dsp/modulation/registry.hpp>
@@ -339,7 +340,8 @@ void blockCosts()
     std::cout << "\n### Table 6: the audio thread, 8 held notes, blocks of 512 (µs a block, median of " << runs
               << ")\n\n| Processor | Oversampling | Drift 0 | Drift 1.5 cents (on) |\n|---|---|---|---|\n";
     {
-        brutalis::PluginProcessor plugin(brutalis::PluginProcessor::Options{.seed = 1});
+        brutalis::PluginProcessor plugin(
+            brutalis::PluginProcessor::Options{.seed = 1, .settings = anoesis::test::earlierSettings()});
         plugin.setRateAndBufferSizeDetails(st::rate, block);
         plugin.prepareToPlay(st::rate, block);
         const double us = blockCost(plugin, [](int) {});

@@ -9,6 +9,7 @@
 // output sent only when its value changes; and the plugin rendering as the
 // prototype's processor, to the bit.
 
+#include "earlier_settings.hpp"
 #include "parameter_table.hpp"
 #include "parameter_text.hpp"
 #include "plugin_processor.hpp"
@@ -272,7 +273,7 @@ TEST_CASE("a synced knob shows its note value with Sync on, unless its LFO is fr
 
 TEST_CASE("a host sees each row's text, which follows Sync and Free", "[plugin][table]")
 {
-    const brutalis::PluginProcessor plugin{{.seed = 1}};
+    const brutalis::PluginProcessor plugin{{.seed = 1, .settings = anoesis::test::earlierSettings()}};
     const auto text = [&](std::string_view id, float normalised)
     {
         return plugin.parameter(rowOf(id)).getText(normalised, 0).toStdString();
@@ -301,7 +302,7 @@ TEST_CASE("a host sees each row's text, which follows Sync and Free", "[plugin][
 
 TEST_CASE("the engine starts at the init patch, the table's defaults", "[plugin][table]")
 {
-    const brutalis::PluginProcessor plugin{{.seed = 1}};
+    const brutalis::PluginProcessor plugin{{.seed = 1, .settings = anoesis::test::earlierSettings()}};
     const auto& t = table();
     std::vector<float> defaults;
     for (std::size_t r = 0; r < t.rows.size(); ++r)
@@ -321,7 +322,7 @@ TEST_CASE("the engine starts at the init patch, the table's defaults", "[plugin]
 
 TEST_CASE("an output is sent only when its value changes", "[plugin][table]")
 {
-    brutalis::PluginProcessor plugin{{.seed = 1}};
+    brutalis::PluginProcessor plugin{{.seed = 1, .settings = anoesis::test::earlierSettings()}};
     plugin.setRateAndBufferSizeDetails(sc::rate, 64);
     plugin.prepareToPlay(sc::rate, 64);
     juce::AudioBuffer<float> buffer(2, 64);
@@ -351,7 +352,7 @@ TEST_CASE("the plugin renders as the prototype's processor, to the bit, at any h
     const int block = GENERATE(1, 37, 4096);
     CAPTURE(block);
     const auto script = tb::tableScript(tb::tableFor({}));
-    brutalis::PluginProcessor plugin{{.seed = 1}};
+    brutalis::PluginProcessor plugin{{.seed = 1, .settings = anoesis::test::earlierSettings()}};
     tb::TableProcessor prototype;
     const auto out = renderFlushed(plugin, script, block);
     CHECK(sc::peak(out) > 0.01f);

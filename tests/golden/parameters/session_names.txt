@@ -1,0 +1,34 @@
+# Brutalis's persisted session names: "<section> <name>", one per entry.
+# Permanent once released (docs/interop/session-state.md#as-built): a host's
+# project holds the plugin's session under these names. Never remove, rename
+# or reuse one; a new name is added here in the same change that adds it. The
+# rows' names are their parameter IDs (ids.txt). tests/plugin/session_state_test.cpp
+# checks the plugin's names against this list.
+engine seed
+menus mod.mod_env_1.destination_1
+menus mod.mod_env_1.destination_2
+menus mod.mod_env_2.destination_1
+menus mod.mod_env_2.destination_2
+menus mod.lfo_1.destination_1
+menus mod.lfo_1.destination_2
+menus mod.lfo_2.destination_1
+menus mod.lfo_2.destination_2
+menus mod.misc_1a.destination_1
+menus mod.misc_1a.destination_2
+menus mod.misc_1b.destination_1
+menus mod.misc_1b.destination_2
+menus mod.misc_2a.destination_1
+menus mod.misc_2a.destination_2
+menus mod.misc_2b.destination_1
+menus mod.misc_2b.destination_2
+menus mod.misc_1a.source
+menus mod.misc_1b.source
+menus mod.misc_2a.source
+menus mod.misc_2b.source
+interface ui.solo
+interface ui.part
+interface ui.step_page
+settings settings.master_tune
+settings settings.drift
+settings settings.oversampling.realtime
+settings settings.oversampling.render

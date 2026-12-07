@@ -12,7 +12,10 @@
 // its offset (0 or 200); a ramp at its first value along the line, on the
 // plugin's 32-sample grid counted from its start (block 10 starts at 5120,
 // so a ramp from 200 first moves at 224). The same render twice must be the
-// same.
+// same. Each render is a new instance given the same saved state
+// (kAudioUnitProperty_ClassInfo), as a reopened project gives it
+// (docs/interop/session-state.md#as-built): the state holds the engine's
+// seed, so the drift is the same in every render.
 //
 // usage: au_offsets <bundle.component> <factory function>
 
@@ -48,7 +51,7 @@ AudioComponentDescription description()
     return d;
 }
 
-std::vector<float> render(int offset, const std::string& mode, bool change)
+AudioUnit create()
 {
     auto desc = description(); // NOLINT(misc-const-correctness): the API takes it non-const
     AudioComponent component = AudioComponentFindNext(nullptr, &desc);
@@ -56,6 +59,36 @@ std::vector<float> render(int offset, const std::string& mode, bool change)
     if (component == nullptr || AudioComponentInstanceNew(component, &unit) != noErr)
     {
         std::fprintf(stderr, "cannot instantiate\n");
+        std::exit(1);
+    }
+    return unit;
+}
+
+/// A new instance's state, saved: what a project holds. The caller releases
+/// it.
+CFPropertyListRef savedState()
+{
+    auto* unit = create();
+    CFPropertyListRef state = nullptr;
+    UInt32 size = sizeof(state);
+    if (AudioUnitGetProperty(unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, static_cast<void*>(&state),
+                             &size) != noErr ||
+        state == nullptr)
+    {
+        std::fprintf(stderr, "cannot save the state\n");
+        std::exit(1);
+    }
+    AudioComponentInstanceDispose(unit);
+    return state;
+}
+
+std::vector<float> render(CFPropertyListRef state, int offset, const std::string& mode, bool change)
+{
+    auto* unit = create();
+    if (AudioUnitSetProperty(unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0,
+                             static_cast<const void*>(&state), sizeof(state)) != noErr)
+    {
+        std::fprintf(stderr, "cannot restore the state\n");
         std::exit(1);
     }
     AudioStreamBasicDescription format{};
@@ -210,6 +243,7 @@ int run(int argc, const char* const* argv)
         int offset;
         int expected;
     };
+    const auto* const state = savedState();
     int failures = 0;
     const std::vector<Case> cases{
         {.mode = "set", .offset = 0, .expected = 0},       {.mode = "set", .offset = 200, .expected = 200},
@@ -218,9 +252,9 @@ int run(int argc, const char* const* argv)
     };
     for (const Case& c : cases)
     {
-        const auto plain = render(c.offset, c.mode, false);
-        const auto again = render(c.offset, c.mode, false);
-        const auto moved = render(c.offset, c.mode, true);
+        const auto plain = render(state, c.offset, c.mode, false);
+        const auto again = render(state, c.offset, c.mode, false);
+        const auto moved = render(state, c.offset, c.mode, true);
         int first = -1;
         for (std::size_t i = 0; i < plain.size(); ++i)
         {
@@ -237,6 +271,7 @@ int run(int argc, const char* const* argv)
                     "repeatable: %s)\n",
                     pass ? "pass" : "FAIL", c.mode, c.offset, first, c.expected, repeatable ? "yes" : "no");
     }
+    CFRelease(state);
     return failures == 0 ? 0 : 1;
 }
 

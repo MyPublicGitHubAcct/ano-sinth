@@ -11,6 +11,7 @@
 #include "bridge_candidates.hpp"
 
 #include "allocation_counter.hpp"
+#include "earlier_settings.hpp"
 #include "plugin_processor.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -220,7 +221,8 @@ TEST_CASE("JUCE's delivery is the plugin without its shims' points, to the bit",
     for (const int block : {1, 37, 4096})
     {
         br::BridgeProcessor candidate{asBuilt};
-        brutalis::PluginProcessor plugin{brutalis::PluginProcessor::Options{.seed = 1}};
+        brutalis::PluginProcessor plugin{
+            brutalis::PluginProcessor::Options{.seed = 1, .settings = anoesis::test::earlierSettings()}};
         const auto a = br::render(candidate, session, block);
         const auto b = br::render(plugin, session, block, false);
         CHECK(std::isinf(br::differenceDb(a, b)));

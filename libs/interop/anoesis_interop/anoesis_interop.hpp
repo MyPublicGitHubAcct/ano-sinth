@@ -25,3 +25,8 @@
 #include "parameters/parameter.hpp"
 #include "parameters/parameter_binding.hpp"
 #include "parameters/parameter_spec.hpp"
+#include "state/instance_seeds.hpp"
+#include "state/published.hpp"
+#include "state/session_state.hpp"
+#include "state/state_cells.hpp"
+#include "state/user_settings_file.hpp"

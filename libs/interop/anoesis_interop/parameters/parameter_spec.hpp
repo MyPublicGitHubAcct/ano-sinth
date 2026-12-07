@@ -78,6 +78,14 @@ struct ParameterSpec
 /// The row's value as a normalised value, clamped to 0 to 1.
 [[nodiscard]] float normalise(const ParameterSpec& row, float value) noexcept;
 
+/// The row's value at a host value, as an engine takes it
+/// (docs/interop/session-state.md#as-built): the default itself at the
+/// default's host value, else denormalise(). A default off the host's grid
+/// (10 on 0 to 15) comes back from its host value a rounding off, so without
+/// this a host or a session setting a row to its default would put the
+/// engine a rounding away from it.
+[[nodiscard]] float valueAt(const ParameterSpec& row, float normalised) noexcept;
+
 /// True for a permanent ID's form: one or more sections of `a-z`, `0-9` and
 /// `_`, joined by single dots, starting with a letter.
 [[nodiscard]] bool isValidParameterId(std::string_view id) noexcept;

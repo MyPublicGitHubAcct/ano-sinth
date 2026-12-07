@@ -5,14 +5,19 @@
 
 #include "brutalis_info.hpp"
 #include "engine_midi.hpp"
+#include "menu_keys.hpp"
 
 #include <anoesis/dsp/core/process_spec.hpp>
 #include <anoesis_gui/anoesis_gui.hpp>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <map>
 #include <random>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace brutalis
@@ -49,6 +54,63 @@ anoesis::dsp::engine::EngineEvent midiEvent(const anoesis::dsp::engine::MidiMess
     return e;
 }
 
+anoesis::dsp::engine::EngineEvent parameterEvent(anoesis::dsp::engine::Param p, float value, std::size_t index) noexcept
+{
+    anoesis::dsp::engine::EngineEvent e;
+    e.kind = anoesis::dsp::engine::EventKind::parameter;
+    e.param = p;
+    e.value = value;
+    e.index = static_cast<std::uint8_t>(index);
+    return e;
+}
+
+bool sameFloat(float a, float b) noexcept
+{
+    return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
+}
+
+/// Part select's cell as the engine's part index.
+std::uint8_t partOf(float v) noexcept
+{
+    return (v >= 0.5f) ? std::uint8_t{1} : std::uint8_t{0};
+}
+
+/// The table's rows by ID.
+const std::map<std::string_view, std::size_t, std::less<>>& rowsById()
+{
+    static const auto index = []
+    {
+        std::map<std::string_view, std::size_t, std::less<>> m;
+        const auto& rows = parameterTable().rows;
+        for (std::size_t i = 0; i < rows.size(); ++i)
+        {
+            m.emplace(rows[i].id, i);
+        }
+        return m;
+    }();
+    return index;
+}
+
+void applyDrift(anoesis::dsp::engine::Synth& s, float cents) noexcept
+{
+    auto& voices = s.voices();
+    for (std::size_t i = 0; i < anoesis::dsp::engine::Synth::Allocator::maxVoices; ++i)
+    {
+        voices.voice(i).drift().setDepthCents(cents);
+    }
+}
+
+/// The store an instance reads its defaults from: the one it was given, else
+/// the user's, which the constructor made shared when none was given.
+SettingsStore* chosenStore(SettingsStore* given, std::optional<juce::SharedResourcePointer<SettingsStore>>& shared)
+{
+    if (given != nullptr || !shared.has_value())
+    {
+        return given;
+    }
+    return &(*shared).get();
+}
+
 } // namespace
 
 const anoesis::dsp::MinBlepTable& sharedMinBlepTable()
@@ -61,21 +123,32 @@ PluginProcessor::PluginProcessor() : PluginProcessor(Options{}) {}
 
 PluginProcessor::PluginProcessor(Options options)
     : juce::AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+      userStore(options.store == nullptr ? std::optional<juce::SharedResourcePointer<SettingsStore>>{std::in_place}
+                                         : std::nullopt),
+      store(chosenStore(options.store, userStore)),
       engineSeed(options.seed.has_value() ? *options.seed : drawSeed()),
-      synth(std::make_unique<anoesis::dsp::engine::Synth>(sharedMinBlepTable(), engineSeed)),
+      synth(std::make_unique<anoesis::dsp::engine::Synth>(sharedMinBlepTable(), engineSeed.load())),
       binding(*this, parameterSpecs()),
       outputs(parameterTable()),
-      feed(std::max(options.eventCapacity, parameterTable().outputs.size() + 1)),
+      initialOutputs(parameterTable()),
+      cells(initialCells(options.settings.value_or(store->defaults()))),
+      feed(std::max(options.eventCapacity, parameterTable().outputs.size() + cellEventRoom + 1)),
       timeline(defaultHostValues(), options.pointCapacity, rampGrid)
 {
     // The engine starts at the init patch, the table's defaults, which count
-    // as sent.
+    // as sent, and at the cells' values: the settings, every menu at None.
     outputs.applyDefaults(*synth);
+    applyCells(*synth);
+    synth->setOversampling(factor());
+    anoesis::interop::InstanceSeeds::hold(seed());
     // A shim making this instance takes its points here.
     shim::attachToCreatingShim(*this, *this);
 }
 
-PluginProcessor::~PluginProcessor() = default;
+PluginProcessor::~PluginProcessor()
+{
+    anoesis::interop::InstanceSeeds::release(seed());
+}
 
 anoesis::interop::Parameter& PluginProcessor::parameter(std::size_t row) const noexcept
 {
@@ -85,11 +158,14 @@ anoesis::interop::Parameter& PluginProcessor::parameter(std::size_t row) const n
 void PluginProcessor::prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock)
 {
     const auto maxBlock = static_cast<std::size_t>(std::max(maximumExpectedSamplesPerBlock, 1));
-    synth->prepare(anoesis::dsp::ProcessSpec{
+    spec = anoesis::dsp::ProcessSpec{
         .sampleRate = static_cast<float>(sampleRate),
         .maxBlockSize = maxBlock,
         .numChannels = 2,
-    });
+    };
+    // The factor in use: the host has said by now whether it renders offline.
+    synth->setOversampling(factor());
+    synth->prepare(spec.value_or(anoesis::dsp::ProcessSpec{}));
     // prepare() puts the engine's tempo back to 120 BPM: the host's is sent
     // again.
     transport.restart();
@@ -184,6 +260,10 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         ++tempoCount;
     }
 
+    // The interface state, the menus and the settings set since the last
+    // block, at its start.
+    drainCells();
+
     // The rows changed without points (the editor, the host's own setting,
     // the host's automation where its points didn't fit), at the block's
     // start. Each changed row marks the outputs that read it; each output
@@ -224,6 +304,20 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     }
     feed.finish();
     fade.mix(channels[0], channels[1], n);
+
+    // The readouts, whole, for the GUI's timer.
+    const auto& meter = synth->meter();
+    const auto& voices = synth->voices();
+    readouts.publish(Readout{
+        .left = meter.channel(0).reading(),
+        .right = meter.channel(1).reading(),
+        .overLeft = meter.channel(0).over(),
+        .overRight = meter.channel(1).over(),
+        .activeVoices = static_cast<std::uint32_t>(voices.activeVoices()),
+        .maximumVoices = static_cast<std::uint32_t>(voices.maximumVoices()),
+        .activeNotes = static_cast<std::uint32_t>(voices.activeNotes()),
+        .block = ++blockCount,
+    });
 
     // Any channel past the two the engine writes is silent.
     for (int ch = 2; ch < buffer.getNumChannels(); ++ch)
@@ -293,10 +387,423 @@ const juce::String PluginProcessor::getProgramName(int /*index*/)
 
 void PluginProcessor::changeProgramName(int /*index*/, const juce::String& /*newName*/) {}
 
-void PluginProcessor::getStateInformation(juce::MemoryBlock& /*destData*/) {}
+// ---------------------------------------------------------------------------
+// Outside the host's parameters (docs/interop/session-state.md#as-built).
 
-void PluginProcessor::setStateInformation(const void* /*data*/, int /*sizeInBytes*/) {}
+std::size_t PluginProcessor::factor() const noexcept
+{
+    const auto c = isNonRealtime() ? Cell::render : Cell::realtime;
+    return static_cast<std::size_t>(cells.get(cellIndex(c)));
+}
 
+void PluginProcessor::applyCells(anoesis::dsp::engine::Synth& s) const noexcept
+{
+    using anoesis::dsp::engine::Param;
+    s.setImmediately(Param::solo, cells.get(cellIndex(Cell::solo)));
+    s.setImmediately(Param::partSelect, 0.0f, partOf(cells.get(cellIndex(Cell::partSelect))));
+    s.setImmediately(Param::masterTune, cells.get(cellIndex(Cell::masterTune)));
+    applyDrift(s, cells.get(cellIndex(Cell::drift)));
+    for (std::size_t slot = 0; slot < destinationMenus; ++slot)
+    {
+        s.setImmediately(Param::routeDestination, cells.get(cellIndex(Cell::destination, slot)),
+                         static_cast<std::uint8_t>(slot));
+    }
+    for (std::size_t m = 0; m < miscMenus; ++m)
+    {
+        const float v = cells.get(cellIndex(Cell::miscSource, m));
+        const auto slot = firstMiscSlot + (2 * m);
+        s.setImmediately(Param::routeSource, v, static_cast<std::uint8_t>(slot));
+        s.setImmediately(Param::routeSource, v, static_cast<std::uint8_t>(slot + 1));
+    }
+}
+
+void PluginProcessor::drainCells() noexcept
+{
+    using anoesis::dsp::engine::Param;
+    cellEventCount = 0;
+    const auto add = [&](Param p, float v, std::size_t index)
+    {
+        feed.add(0, parameterEvent(p, v, index));
+        ++cellEventCount;
+    };
+    cells.drain(
+        [&](std::size_t c, float v)
+        {
+            const auto firstDestination = cellIndex(Cell::destination);
+            const auto firstMisc = cellIndex(Cell::miscSource);
+            if (c == cellIndex(Cell::solo))
+            {
+                add(Param::solo, v, 0);
+            }
+            else if (c == cellIndex(Cell::partSelect))
+            {
+                add(Param::partSelect, 0.0f, partOf(v));
+            }
+            else if (c == cellIndex(Cell::masterTune))
+            {
+                add(Param::masterTune, v, 0);
+            }
+            else if (c == cellIndex(Cell::drift))
+            {
+                // Drift has no Param: the voices take it before the block.
+                applyDrift(*synth, v);
+            }
+            else if (c >= firstDestination && c < firstDestination + destinationMenus)
+            {
+                add(Param::routeDestination, v, c - firstDestination);
+            }
+            else if (c >= firstMisc && c < firstMisc + miscMenus)
+            {
+                const auto slot = firstMiscSlot + (2 * (c - firstMisc));
+                add(Param::routeSource, v, slot);
+                add(Param::routeSource, v, slot + 1);
+            }
+            // The step page is the interface's alone; a factor is taken by a
+            // rebuild or the next prepareToPlay().
+        });
+}
+
+void PluginProcessor::setSolo(bool on) noexcept
+{
+    cells.set(cellIndex(Cell::solo), on ? 1.0f : 0.0f);
+}
+
+void PluginProcessor::selectPart(std::size_t part) noexcept
+{
+    cells.set(cellIndex(Cell::partSelect), static_cast<float>(std::min<std::size_t>(part, 1)));
+}
+
+void PluginProcessor::showStepPage(std::size_t page) noexcept
+{
+    cells.set(cellIndex(Cell::stepPage), static_cast<float>(std::min<std::size_t>(page, 1)));
+}
+
+void PluginProcessor::setDestination(std::size_t slot, anoesis::dsp::modulation::Destination d) noexcept
+{
+    if (slot < destinationMenus && static_cast<std::size_t>(d) < menus::destinationKeys.size())
+    {
+        cells.set(cellIndex(Cell::destination, slot), static_cast<float>(d));
+    }
+}
+
+void PluginProcessor::setMiscSource(std::size_t misc, anoesis::dsp::modulation::Source s) noexcept
+{
+    if (misc < miscMenus && static_cast<std::size_t>(s) < menus::sourceKeys.size())
+    {
+        cells.set(cellIndex(Cell::miscSource, misc), static_cast<float>(s));
+    }
+}
+
+bool PluginProcessor::solo() const noexcept
+{
+    return cells.get(cellIndex(Cell::solo)) >= 0.5f;
+}
+
+std::size_t PluginProcessor::selectedPart() const noexcept
+{
+    return partOf(cells.get(cellIndex(Cell::partSelect)));
+}
+
+std::size_t PluginProcessor::stepPage() const noexcept
+{
+    return static_cast<std::size_t>(cells.get(cellIndex(Cell::stepPage)));
+}
+
+anoesis::dsp::modulation::Destination PluginProcessor::destination(std::size_t slot) const noexcept
+{
+    return static_cast<anoesis::dsp::modulation::Destination>(
+        static_cast<int>(cells.get(cellIndex(Cell::destination, slot))));
+}
+
+anoesis::dsp::modulation::Source PluginProcessor::miscSource(std::size_t misc) const noexcept
+{
+    return static_cast<anoesis::dsp::modulation::Source>(
+        static_cast<int>(cells.get(cellIndex(Cell::miscSource, misc))));
+}
+
+InstanceSettings PluginProcessor::settings() const noexcept
+{
+    return InstanceSettings{
+        .masterTuneHz = cells.get(cellIndex(Cell::masterTune)),
+        .driftCents = cells.get(cellIndex(Cell::drift)),
+        .realtime = static_cast<std::uint32_t>(cells.get(cellIndex(Cell::realtime))),
+        .render = static_cast<std::uint32_t>(cells.get(cellIndex(Cell::render))),
+    };
+}
+
+void PluginProcessor::setSettingCells(const InstanceSettings& s) noexcept
+{
+    const auto v = sanitised(s);
+    cells.set(cellIndex(Cell::masterTune), v.masterTuneHz);
+    cells.set(cellIndex(Cell::drift), v.driftCents);
+    cells.set(cellIndex(Cell::realtime), static_cast<float>(v.realtime));
+    cells.set(cellIndex(Cell::render), static_cast<float>(v.render));
+}
+
+void PluginProcessor::setSettings(const InstanceSettings& s)
+{
+    const auto before = factor();
+    setSettingCells(s);
+    if (factor() != before && spec.has_value())
+    {
+        rebuildEngine(seed());
+    }
+}
+
+bool PluginProcessor::saveSettingsAsDefault()
+{
+    return store->saveDefaults(settings());
+}
+
+void PluginProcessor::rebuildEngine(std::uint64_t newSeed)
+{
+    // No block runs from here until the resume: JUCE's wrappers render under
+    // the callback lock and output silence while suspended. The audio
+    // thread's objects are this thread's meanwhile.
+    suspendProcessing(true);
+    auto fresh = std::make_unique<anoesis::dsp::engine::Synth>(sharedMinBlepTable(), newSeed);
+    outputs.applyDefaults(*fresh);
+    applyCells(*fresh);
+    fresh->setOversampling(factor());
+    if (spec.has_value())
+    {
+        fresh->prepare(spec.value_or(anoesis::dsp::ProcessSpec{}));
+    }
+    // Every row as its parameter holds it now, after prepare() as a running
+    // engine takes them: the engine is at the session's values at once, and
+    // the next block finds nothing changed.
+    const auto& table = parameterTable();
+    for (std::size_t r = 0; r < table.rows.size(); ++r)
+    {
+        outputs.receive(r, binding.parameter(r).value());
+    }
+    outputs.send([](const anoesis::dsp::engine::EngineEvent&) {});
+    // Only the outputs away from the init patch, as a running engine has
+    // received them: setting the others again moves the output by a rounding.
+    for (std::size_t i = 0; i < table.outputs.size(); ++i)
+    {
+        if (!sameFloat(outputs.sentValue(i), initialOutputs.sentValue(i)))
+        {
+            fresh->setImmediately(table.outputs[i].param, outputs.sentValue(i), table.outputs[i].index);
+        }
+    }
+    std::swap(synth, fresh);
+    anoesis::interop::InstanceSeeds::move(seed(), newSeed);
+    engineSeed.store(newSeed, std::memory_order_relaxed);
+    // The new engine plays at 120 BPM until it hears the host's tempo; a fade
+    // of the old engine has nothing to add.
+    transport.forgetTempo();
+    fade.clear();
+    ++rebuildCount;
+    suspendProcessing(false);
+    // The old engine is freed here, on this thread.
+}
+
+void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
+{
+    namespace io = anoesis::interop;
+    io::SessionState state;
+    state.version = session::version;
+    state.add(std::string{session::engineSection}).addText(std::string{session::seedName}, session::seedText(seed()));
+
+    const auto& rows = parameterTable().rows;
+    auto& rowSection = state.add(std::string{session::rowsSection});
+    rowSection.entries.reserve(rows.size());
+    for (std::size_t r = 0; r < rows.size(); ++r)
+    {
+        // The host value: what the parameter holds and the host's lane draws,
+        // exact on the way back.
+        rowSection.addNumber(std::string{rows[r].id}, static_cast<double>(binding.parameter(r).getValue()));
+    }
+
+    auto& menuSection = state.add(std::string{session::menusSection});
+    for (std::size_t slot = 0; slot < destinationMenus; ++slot)
+    {
+        const auto d = static_cast<std::size_t>(destination(slot));
+        menuSection.addText(session::destinationName(slot), std::string{menus::destinationKeys[d].key});
+    }
+    for (std::size_t m = 0; m < miscMenus; ++m)
+    {
+        const auto src = static_cast<std::size_t>(miscSource(m));
+        menuSection.addText(session::miscSourceName(m), std::string{menus::sourceKeys[src].key});
+    }
+
+    auto& ui = state.add(std::string{session::interfaceSection});
+    ui.addNumber(std::string{session::soloName}, static_cast<double>(cells.get(cellIndex(Cell::solo))));
+    ui.addNumber(std::string{session::partName}, static_cast<double>(cells.get(cellIndex(Cell::partSelect))));
+    ui.addNumber(std::string{session::pageName}, static_cast<double>(cells.get(cellIndex(Cell::stepPage))));
+
+    const auto s = settings();
+    auto& own = state.add(std::string{session::settingsSection});
+    own.addNumber(std::string{session::tuneName}, static_cast<double>(s.masterTuneHz));
+    own.addNumber(std::string{session::driftName}, static_cast<double>(s.driftCents));
+    own.addNumber(std::string{session::realtimeName}, static_cast<double>(s.realtime));
+    own.addNumber(std::string{session::renderName}, static_cast<double>(s.render));
+
+    destData = io::encodeSession(state, session::root);
+}
+
+void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
+{
+    const auto state =
+        anoesis::interop::decodeSession(data, static_cast<std::size_t>(std::max(sizeInBytes, 0)), session::root);
+    // Data that isn't a session changes nothing.
+    if (state.has_value() && state->version >= 1)
+    {
+        restore(*state);
+    }
+}
+
+void PluginProcessor::restore(const anoesis::interop::SessionState& state)
+{
+    namespace mod = anoesis::dsp::modulation;
+    loadReport = {};
+    const auto& rows = parameterTable().rows;
+    std::vector<bool> seen(rows.size(), false);
+    if (const auto* section = state.find(session::rowsSection))
+    {
+        const auto& byId = rowsById();
+        for (const auto& e : section->entries)
+        {
+            const auto it = byId.find(e.name);
+            const auto host = section->number(e.name);
+            if (it == byId.end() || !host.has_value())
+            {
+                ++loadReport.unknown;
+                continue;
+            }
+            seen[it->second] = true;
+            binding.parameter(it->second)
+                .setValueNotifyingHost(std::clamp(static_cast<float>(host.value_or(0.0)), 0.0f, 1.0f));
+        }
+    }
+    // A row the session doesn't hold (it is older than the row) takes its
+    // default.
+    for (std::size_t r = 0; r < rows.size(); ++r)
+    {
+        if (!seen[r])
+        {
+            ++loadReport.missing;
+            binding.parameter(r).setValueNotifyingHost(normalisedOf(rows[r], rows[r].defaultValue));
+        }
+    }
+
+    // Every menu to None first: a menu the session doesn't hold, or whose key
+    // this build doesn't know, loads as None.
+    for (std::size_t slot = 0; slot < destinationMenus; ++slot)
+    {
+        setDestination(slot, mod::Destination::none);
+    }
+    for (std::size_t m = 0; m < miscMenus; ++m)
+    {
+        setMiscSource(m, mod::Source::none);
+    }
+    if (const auto* section = state.find(session::menusSection))
+    {
+        for (const auto& e : section->entries)
+        {
+            bool known = false;
+            for (std::size_t slot = 0; slot < destinationMenus && !known; ++slot)
+            {
+                if (e.name == session::destinationName(slot))
+                {
+                    setDestination(slot, menus::byKey(menus::destinationKeys, e.text).value_or(mod::Destination::none));
+                    known = true;
+                }
+            }
+            for (std::size_t m = 0; m < miscMenus && !known; ++m)
+            {
+                if (e.name == session::miscSourceName(m))
+                {
+                    setMiscSource(m, menus::byKey(menus::sourceKeys, e.text).value_or(mod::Source::none));
+                    known = true;
+                }
+            }
+            loadReport.unknown += known ? 0 : 1;
+        }
+    }
+
+    // The interface as it was left, Solo included.
+    bool soloOn = false;
+    std::size_t part = 0;
+    std::size_t page = 0;
+    if (const auto* section = state.find(session::interfaceSection))
+    {
+        for (const auto& e : section->entries)
+        {
+            const auto v = static_cast<float>(section->number(e.name).value_or(0.0));
+            if (e.name == session::soloName)
+            {
+                soloOn = v >= 0.5f;
+            }
+            else if (e.name == session::partName)
+            {
+                part = partOf(v);
+            }
+            else if (e.name == session::pageName)
+            {
+                page = (v >= 0.5f) ? 1 : 0;
+            }
+            else
+            {
+                ++loadReport.unknown;
+            }
+        }
+    }
+    setSolo(soloOn);
+    selectPart(part);
+    showStepPage(page);
+
+    // The session's own settings; one it doesn't hold keeps the instance's.
+    auto s = settings();
+    if (const auto* section = state.find(session::settingsSection))
+    {
+        for (const auto& e : section->entries)
+        {
+            const auto v = section->number(e.name);
+            const bool known = e.name == session::tuneName || e.name == session::driftName ||
+                               e.name == session::realtimeName || e.name == session::renderName;
+            if (!known || !v.has_value())
+            {
+                ++loadReport.unknown;
+                continue;
+            }
+            if (e.name == session::tuneName)
+            {
+                s.masterTuneHz = static_cast<float>(v.value_or(0.0));
+            }
+            else if (e.name == session::driftName)
+            {
+                s.driftCents = static_cast<float>(v.value_or(0.0));
+            }
+            else if (e.name == session::realtimeName)
+            {
+                s.realtime = static_cast<std::uint32_t>(std::clamp(v.value_or(1.0), 0.0, 16.0));
+            }
+            else
+            {
+                s.render = static_cast<std::uint32_t>(std::clamp(v.value_or(1.0), 0.0, 16.0));
+            }
+        }
+    }
+    setSettingCells(s);
+
+    // One rebuild: the session's seed, unless another live instance holds it
+    // (a duplicated track keeps its own), the factor, and every value at once.
+    std::uint64_t target = seed();
+    if (const auto* section = state.find(session::engineSection))
+    {
+        if (const auto text = section->text(session::seedName))
+        {
+            if (const auto saved = session::seedOf(*text))
+            {
+                const bool mine = *saved == seed();
+                target = (!mine && anoesis::interop::InstanceSeeds::isHeld(*saved)) ? seed() : *saved;
+            }
+        }
+    }
+    rebuildEngine(target);
+}
 } // namespace brutalis
 
 // JUCE's plugin wrappers call this to create the processor.

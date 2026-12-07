@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Anoesis Audio
+
+#pragma once
+
+#include "instance_settings.hpp"
+
+#include <anoesis/dsp/modulation/registry.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace brutalis
+{
+
+/// What the plugin keeps outside its host parameters, cell by cell
+/// (docs/interop/session-state.md#as-built): the interface state, the
+/// instance's settings, and the preset's menus. Each is a value in the
+/// processor's StateCells.
+enum class Cell : std::uint8_t
+{
+    solo = 0,
+    partSelect = 1,
+    stepPage = 2,
+    masterTune = 3,
+    drift = 4,
+    realtime = 5,
+    render = 6,
+    destination = 7, ///< 16 cells: a slot's destination menu (a Destination as a number)
+    miscSource = 23, ///< 4 cells: a misc slot pair's source menu (a Source as a number)
+    count = 27,
+};
+
+inline constexpr std::size_t cellCount = static_cast<std::size_t>(Cell::count);
+inline constexpr std::size_t destinationMenus = 16;
+inline constexpr std::size_t miscMenus = 4;
+/// The misc pairs' first slot: misc menu m feeds slots 8 + 2m and 9 + 2m.
+inline constexpr std::size_t firstMiscSlot = 8;
+/// The most engine events the cells send in one block.
+inline constexpr std::size_t cellEventRoom = 3 + destinationMenus + (2 * miscMenus);
+
+[[nodiscard]] constexpr std::size_t cellIndex(Cell c, std::size_t offset = 0) noexcept
+{
+    return static_cast<std::size_t>(c) + offset;
+}
+
+/// Every cell's value for a new instance: Solo off, part A, the first step
+/// page, `settings`, every menu at None.
+[[nodiscard]] std::vector<float> initialCells(const InstanceSettings& settings);
+
+/// The session's layout: its root element, version and sections, and the
+/// persisted names of what isn't a row. Permanent once released: every name
+/// is in the tracked list tests/golden/parameters/session_names.txt.
+namespace session
+{
+
+inline constexpr std::string_view root = "brutalis_session";
+inline constexpr int version = 1;
+
+inline constexpr std::string_view engineSection = "engine";
+inline constexpr std::string_view rowsSection = "rows";
+inline constexpr std::string_view menusSection = "menus";
+inline constexpr std::string_view interfaceSection = "interface";
+inline constexpr std::string_view settingsSection = "settings";
+
+inline constexpr std::string_view seedName = "seed";
+inline constexpr std::string_view soloName = "ui.solo";
+inline constexpr std::string_view partName = "ui.part";
+inline constexpr std::string_view pageName = "ui.step_page";
+inline constexpr std::string_view tuneName = "settings.master_tune";
+inline constexpr std::string_view driftName = "settings.drift";
+inline constexpr std::string_view realtimeName = "settings.oversampling.realtime";
+inline constexpr std::string_view renderName = "settings.oversampling.render";
+
+/// A slot's destination menu, as the table names the slot's amounts:
+/// mod.lfo_1.destination_1 for mod.lfo_1.amount_1.
+[[nodiscard]] std::string destinationName(std::size_t slot);
+/// A misc pair's source menu: mod.misc_1a.source.
+[[nodiscard]] std::string miscSourceName(std::size_t misc);
+
+/// Every persisted name but the rows' (which are the parameter IDs): section,
+/// name.
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> names();
+
+/// A seed as text (hexadecimal), and back; none for text that isn't one.
+[[nodiscard]] std::string seedText(std::uint64_t seed);
+[[nodiscard]] std::optional<std::uint64_t> seedOf(std::string_view text);
+
+} // namespace session
+
+} // namespace brutalis

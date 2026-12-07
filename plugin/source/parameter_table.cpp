@@ -64,7 +64,7 @@ std::optional<std::size_t> rowIndex(std::string_view id)
 
 float rowValueOf(const Row& row, float normalised) noexcept
 {
-    return io::denormalise(rangeOf(row), normalised);
+    return io::valueAt(rangeOf(row), normalised);
 }
 
 float normalisedOf(const Row& row, float value) noexcept

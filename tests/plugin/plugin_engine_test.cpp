@@ -8,6 +8,7 @@
 // allocation on the audio thread; a seed per instance; and every host value
 // reaching the engine.
 
+#include "earlier_settings.hpp"
 #include "parameter_table.hpp"
 #include "plugin_processor.hpp"
 #include "table_processor.hpp"
@@ -44,7 +45,7 @@ std::vector<float> renderFlushed(P& p, const sc::Script& s, int block, int annou
 
 brutalis::PluginProcessor::Options seededOne(std::size_t capacity = brutalis::PluginProcessor::defaultEventCapacity)
 {
-    return {.seed = 1, .eventCapacity = capacity};
+    return {.seed = 1, .eventCapacity = capacity, .settings = anoesis::test::earlierSettings()};
 }
 
 std::size_t rowCount()

@@ -15,6 +15,8 @@ target_sources(brutalis_plugin_tests PRIVATE
     # proxies.
     host_bridge_test.cpp
     vst3_proxies_test.cpp
+    # M1.9 task 4, stage 2: the state outside presets as decided.
+    session_state_test.cpp
     # M1.9 task 4, stage 1: the state outside presets' candidates on task 3's
     # plugin (docs/interop/session-state.md).
     state_candidates.cpp

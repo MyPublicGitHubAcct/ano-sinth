@@ -10,3 +10,7 @@
 #include "parameters/parameter.cpp"
 #include "parameters/parameter_binding.cpp"
 #include "parameters/parameter_spec.cpp"
+#include "state/instance_seeds.cpp"
+#include "state/session_state.cpp"
+#include "state/state_cells.cpp"
+#include "state/user_settings_file.cpp"

@@ -12,6 +12,7 @@
 #include "bridge_candidates.hpp"
 
 #include "allocation_counter.hpp"
+#include "earlier_settings.hpp"
 #include "plugin_processor.hpp"
 #include "shims/host_points.hpp"
 
@@ -53,7 +54,7 @@ br::Settings decided()
 
 brutalis::PluginProcessor::Options seededOne()
 {
-    return brutalis::PluginProcessor::Options{.seed = 1};
+    return brutalis::PluginProcessor::Options{.seed = 1, .settings = anoesis::test::earlierSettings()};
 }
 
 /// The chorus and the delay on, Feedback 60%.
@@ -329,7 +330,11 @@ TEST_CASE("the host bridge allocates nothing on the audio thread", "[host-bridge
 
 TEST_CASE("a row whose points don't fit takes the host's value at the block's start", "[host-bridge]")
 {
-    brutalis::PluginProcessor plugin{brutalis::PluginProcessor::Options{.seed = 1, .pointCapacity = 2}};
+    brutalis::PluginProcessor plugin{brutalis::PluginProcessor::Options{
+        .seed = 1,
+        .pointCapacity = 2,
+        .settings = anoesis::test::earlierSettings(),
+    }};
     plugin.setRateAndBufferSizeDetails(br::rate, 512);
     plugin.prepareToPlay(br::rate, 512);
     juce::AudioBuffer<float> buffer(2, 512);

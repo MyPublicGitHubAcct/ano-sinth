@@ -20,7 +20,7 @@ Parameter::Parameter(const ParameterSpec& spec, std::uint32_t rowIndex, DirtyBit
 
 float Parameter::value() const noexcept
 {
-    return denormalise(*row, normalised.load(std::memory_order_relaxed));
+    return valueAt(*row, normalised.load(std::memory_order_relaxed));
 }
 
 float Parameter::getValue() const

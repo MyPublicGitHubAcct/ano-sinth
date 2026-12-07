@@ -7,6 +7,7 @@
 // component, process() passes each queue's points with their offsets and
 // lines to the processor that attached, and the references balance.
 
+#include "earlier_settings.hpp"
 #include "plugin_processor.hpp"
 
 // JUCE's VST3 headers in full (after JUCE itself, whose warning macros they
@@ -414,7 +415,8 @@ I* queried(FUnknown* from)
 TEST_CASE("the VST3 shim wraps the audio component, and only it", "[host-bridge]")
 {
     // The proxies forward to fakes; the processor only gives its parameters.
-    brutalis::PluginProcessor processor{brutalis::PluginProcessor::Options{.seed = 1}};
+    brutalis::PluginProcessor processor{
+        brutalis::PluginProcessor::Options{.seed = 1, .settings = anoesis::test::earlierSettings()}};
     Seen seen;
     Sink sink;
     {

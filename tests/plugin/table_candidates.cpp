@@ -429,7 +429,9 @@ namespace
 
 float rowValueOf(const Row& row, float normalised) noexcept
 {
-    return interop::denormalise(specFor(row), normalised);
+    // As the binding gives the engine a row since M1.9 task 4: the default
+    // itself at the default's host value (docs/interop/session-state.md#as-built).
+    return interop::valueAt(specFor(row), normalised);
 }
 
 float normalisedOf(const Row& row, float value) noexcept

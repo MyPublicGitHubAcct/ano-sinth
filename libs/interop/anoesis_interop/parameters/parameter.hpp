@@ -28,7 +28,8 @@ public:
     /// its bit. `rows` is what the spec's text and parse functions read.
     Parameter(const ParameterSpec& spec, std::uint32_t rowIndex, DirtyBits& dirty, const RowValues& rows);
 
-    /// The row's value, in its own range and snapped to its steps.
+    /// The row's value, in its own range and snapped to its steps; the
+    /// default itself at the default's host value (valueAt()).
     [[nodiscard]] float value() const noexcept;
     [[nodiscard]] const ParameterSpec& spec() const noexcept
     {

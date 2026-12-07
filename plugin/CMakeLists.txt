@@ -13,11 +13,13 @@ target_sources(brutalis_plugin_common INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_feed.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_midi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_outputs.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/instance_settings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/parameter_laws.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/parameter_table.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/parameter_text.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/plugin_processor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/reset_fade.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/session_layout.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/shims/host_points.cpp)
 target_include_directories(brutalis_plugin_common INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/source
