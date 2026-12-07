@@ -557,7 +557,7 @@ Gathered for M1.5 task 5 (2026-11-23): what the modulation slots are to a host a
 |---|---|---|---|
 | M28 | Are the modulation slots host parameters: the amounts, the destination menus, the misc source menus? | **The amounts are automatable** (the developer, a user's MIDI learn); the menus probably too, since v3.050 ("option controls"). *Ours, recommended by M1.5 task 5's stage 1: the amounts automatable, the menus preset state, not automatable, because a menu's host value moves when Phase 2 adds a row ([modulation-hand-offs.md](../dsp/modulation-hand-offs.md#recommendations)).* *Decided 2026-11-23 for ours, whatever the demo shows: the amounts automatable and learnable, the menus preset state by key.* | The host's automation list: look for Mod Env 1's two amounts and its two destinations, and a Misc source. Automate one of each and play it back. Right-click each: MIDI Learn offered? |
 | M29 | Copy to Part A/B and the modulation slots. | **Not copied, not rewritten**: the panel belongs to no part. *Decided 2026-11-23 as our working hypothesis (M1.10); the demo still settles it.* | Mod Env 1 to Cutoff A at +5. Copy Part A to Part B: does the slot still read Cutoff A, or also Cutoff B, or change? |
-| M30 | A 7-bit CC on a bipolar amount: linear (no exact centre) or centred at 64. | **Linear**, −10 + 20 × v / 127 (the user's report: 63 just below 0, 64 just above). For M1.9, which decides one law for every bipolar knob. *Decided 2026-11-23: M1.9 decides it, for every bipolar knob at once.* | Learn a CC to an amount. Send 0, 63, 64, 127 and read the LCD at each. |
+| M30 | A 7-bit CC on a bipolar amount: linear (no exact centre) or centred at 64. | **Linear**, −10 + 20 × v / 127 (the user's report: 63 just below 0, 64 just above). For M1.9, which decides one law for every bipolar knob. *Decided 2026-11-23: M1.9 decides it, for every bipolar knob at once.* *M1.9 task 5's stage 1 (2026-12-07) recommends centred at 64 for every bipolar row; see MC1.* | Learn a CC to an amount. Send 0, 63, 64, 127 and read the LCD at each. |
 
 
 ### LFOs
@@ -1157,6 +1157,7 @@ Gathered for M1.7 task 8 (2026-11-29). The prototypes and their measurements are
 - Every main knob has a **default CC** assignment (the table is on pp. 31–32, CC 1–127, including CC 123 All Notes Off). *M1.5 task 5 (2026-11-23): the table has no modulation control: no amount, no source or destination selector, and no Mod Envelope knob ([Global destinations, parameters and CCs](#global-destinations-parameters-and-ccs)).*
 - **MIDI Learn and Forget** are available from each knob's right-click menu. Learned assignments **persist across sessions** (global, not stored per preset).
 - *M1.9 task 1 (2026-12-05): what a host sees of these controls is in [§17](#17-the-parameter-layer-m19) (HP1–HP4).*
+- *M1.9 task 5 (2026-12-07): the whole default map, `MidiLearn.dat`, the `<MIDI>` switches and the changelog's learn lines are in [§17, MIDI control](#midi-control-what-is-known) (MC1–MC9).*
 
 ## 13. UI interaction (p. 10)
 
@@ -1175,7 +1176,7 @@ These are not DSP features, but they are expected UI behavior:
 
 ## 15. Additions after manual v2.5 (from the v3.x changelog)
 
-Source: [official changelog](https://lennardigital.com/sylenth1/whatsnew.php). The latest entry is v3.075 (April 2026). Only changes relevant to the engine or to features are listed; skins, licensing, and bug fixes are left out.
+Source: [official changelog](https://lennardigital.com/sylenth1/whatsnew.php). The latest entry is v3.077 (25 November 2026; read 2026-12-07). Only changes relevant to the engine or to features are listed; skins, licensing, and bug fixes are left out.
 
 **Sound engine**
 - v3.050: oscillators have less aliasing and more high-frequency content; filter response is improved (see [§3](#3-filters-pp-5-1618)).
@@ -1197,6 +1198,7 @@ Source: [official changelog](https://lennardigital.com/sylenth1/whatsnew.php). T
 **Host and MIDI**
 - v3.008: sample-accurate automation, "if the host supports it" (the developer, 2016). See [§16](#16-the-engine-m18) (EN1–EN3) and [§17](#the-host-bridge-what-is-known) (HB1–HB4).
 - v3.008, v3.050, v3.063, v3.072: MIDI learn by Ctrl-click, a MIDI-learn auto-switch option, MIDI learn for bank and program select, and MIDI learn for pitch bend.
+- v3.077: a **MIDI learn value pickup** option, and a **MIDI bank select (CC 0)** option. See [§17](#midi-control-what-is-known) (MC1–MC9).
 - v3.050: better host automation of buttons and option controls.
 
 **UI**
@@ -1267,7 +1269,7 @@ The prototypes and measurements are in [engine-midi.md](../dsp/engine-midi.md) (
 
 ## 17. The parameter layer (M1.9)
 
-Gathered for M1.9 task 1 (2026-12-05): what Sylenth1 shows a host, for the parameter layer between the host and the engine. The prototypes and measurements are in [parameters.md](../interop/parameters.md). Task 2 added [the parameter table](#the-parameter-table-what-is-known), task 3 [the host bridge](#the-host-bridge-what-is-known) (HB1–HB4), task 4 [the state outside presets](#the-state-outside-presets-what-is-known) (SS1–SS6). What JUCE 9.0.5 does with parameters is read in `external/JUCE` and recorded there, not here.
+Gathered for M1.9 task 1 (2026-12-05): what Sylenth1 shows a host, for the parameter layer between the host and the engine. The prototypes and measurements are in [parameters.md](../interop/parameters.md). Task 2 added [the parameter table](#the-parameter-table-what-is-known), task 3 [the host bridge](#the-host-bridge-what-is-known) (HB1–HB4), task 4 [the state outside presets](#the-state-outside-presets-what-is-known) (SS1–SS6), task 5 [MIDI control](#midi-control-what-is-known) (MC1–MC9). What JUCE 9.0.5 does with parameters is read in `external/JUCE` and recorded there, not here.
 
 ### Host parameters: what is known
 
@@ -1346,3 +1348,31 @@ Gathered for M1.9 task 4 (2026-12-06): where Sylenth1 keeps what isn't in a pres
 | SS4 | Does a project hold the whole bank or only the current preset? | **The whole bank** (one user's report). Decided for ours in M1.10. | Edit preset 5 of the bank, select preset 1, save the project; reopen it with the factory bank on disk unchanged: is preset 5 still edited? Also the size of the project's plugin chunk with one bank against another. |
 | SS5 | Does a duplicated track drift like its original, to the bit? | **No**: each instance seeds its own drift. *Ours: a copy keeps its own seed while the original lives (decided 2026-12-06).* | Drift at 0.120; one held chord; duplicate the track; render each alone, phase-invert one against the other: silence means the same drift. Repeat after reopening the project. |
 | SS6 | Is a learned CC shared with an instance that is already running? | **No**: `MidiLearn.dat` is read at start, like `Settings.xml`. | Two instances; learn CC 74 to Cutoff in the first; move CC 74 into the second: does it respond? Then insert a third. |
+
+### MIDI control: what is known
+
+Gathered for M1.9 task 5 (2026-12-07): the default CC map, MIDI learn and forget, and what a CC does to a knob. The prototype and its measurements are in [midi-control.md](../interop/midi-control.md), which also records what JUCE 9.0.5's wrappers do with CCs and with a parameter set on the audio thread.
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| The default map | 80 entries, CC 1–127: Modwheel 1, Portamento 5, Main Volume 7, Mix A and B 8–9, each oscillator's Volume, Phase, Detune, Stereo and Pan 10–29, Hold Pedal 64, Chorus Delay and Dry/Wet 65–66, Filter A/B Drive 67–68, Resonance 69–70, Filter Ctrl Resonance 71, Filter A/B Cutoff 72–73, Filter Ctrl Cutoff and Keytrack 74–75, AmpEnv A and B 76–83, LFO 1 and 2 Rate, Gain, Offset 84–89, Reverb and Delay Dry/Wet 91–92, Distortion Amount and Dry/Wet 93–94, Phaser Dry/Wet, CenterFreq, Spread 95–97, Reverb Predelay, Damp, Size, Width 102–105, Delay Time Left, Time Right, LowCut, HighCut, Smear, Spread, Feedback, Width 106–113, Phaser LR Offset, Width, LFO Rate, LFO Gain, Feedback 114–118, EQ Bass 119, All Notes Off 123, Comp Threshold, Attack, Release 124, 125, 127. The full table, with our rows, is in [midi-control.md](../interop/midi-control.md#sylenth1). | Manual pp. 31–32 | High |
+| Learn and forget | Right-click a knob: Learn or Forget. "The knob will instantly be linked to the controller." Learned CCs are stored "permanently". | Manual pp. 10–11 | High |
+| One map | The default map and learned CCs live in `MidiLearn.dat`: deleting it restores the default mapping (a user, 2017); the developer's empty file clears "all midi mappings… so Sylenth1 will not respond to any CC or NRPN values. It will only respond to ProgramChanges, pitchbend and modwheel" (2019). | KVR [t=479436](https://www.kvraudio.com/forum/viewtopic.php?t=479436) | High |
+| What can be learned | "Every knob/control on Sylenth1 can be automated either through host automation or midi automation"; CC or (N)RPN (the developer, 2020). v2.0: "Rebuilt MIDI learn functionality for ALL controls including support for RPN and NRPN messages." v3.063: learn for bank and program selection; v3.072: for the bend. A user (2025): right-click the preset name to learn it; CC 0 selects the sub-bank. | KVR [p=7826542](https://www.kvraudio.com/forum/viewtopic.php?p=7826542); oldnews3.php; [changelog](https://lennardigital.com/sylenth1/whatsnew.php); [t=621425](https://www.kvraudio.com/forum/viewtopic.php?t=621425) | High |
+| Jump or pickup | A user (v2.01, 2008): a learned knob "reverts to the controller's value immediately". The developer: "MIDI learn value pickup will be available in the upcoming update" (2008). v3.077 (2026): "Added MIDI learn value pickup option." | KVR [t=227515](https://www.kvraudio.com/forum/viewtopic.php?t=227515); changelog | High that a knob jumps by default; nothing on how the pickup option decides it has reached the knob. |
+| The switches | `<MIDI controlchanges="0" programchanges="0" pitchbend="1" autoswitchonlearn="0"/>`, the developer's line to stop unwanted MIDI changes; `programchanges="0"` stops program changes (the troubleshooting page). `autoswitchonlearn` is v3.050's "midi learn autoswitch control option"; nothing explains it. | Lennard, KVR [p=9210569](https://www.kvraudio.com/forum/viewtopic.php?p=9210569) (2026); [troubleshooting](https://lennardigital.com/support/osx/trouble.php) | High for the switches; none for `autoswitchonlearn`. |
+| Host automation | v3.075: "Fixes automation deactivation issue in Ableton." Nothing says what deactivated it. | Changelog | Low that it concerns MIDI. |
+
+### MIDI control: questions
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| MC1 | A 7-bit CC on a bipolar knob: linear or centred at 64? (M30, for every bipolar knob) | **Linear** for Sylenth1 (a user's report). *Ours, recommended by M1.9 task 5's stage 1: centred at 64 for bipolar rows ([midi-control.md](../interop/midi-control.md#recommendations), 4).* | Learn a CC to Pan and to a modulation amount; send 0, 63, 64, 127 and read the LCD at each. |
+| MC2 | Which channel does a default or learned CC listen on? | **Omni.** *Ours, recommended: omni.* | Learn CC 30 on channel 1; send CC 30 on channel 2 and 16: does the knob move? The same for a default CC (74). |
+| MC3 | Learning a CC that is another knob's default: does that knob lose it? Learning a second CC for a knob: does the first still work? | **Yes and no** (one to one). *Ours, recommended: one to one.* | Learn CC 74 to Filter A Cutoff, then move CC 74: does Filter Ctrl Cutoff move too? Learn CC 30 then CC 31 to Mix A: does CC 30 still move it? |
+| MC4 | A stepped control or menu from a CC: equal bands, or the ends half-width? | **Equal bands** (unknown). *Ours, recommended: equal bins over the real entries.* | Learn a CC to Osc A1's waveform (8 entries); sweep 0–127 one value at a time: the CC values where the waveform changes. |
+| MC5 | Does a knob a CC moves reach the host: its display, and its automation while recording? | **Unknown.** v3.075's Ableton fix may be about it. *Ours, recommended: the host told from the message thread with a notification alone; M1.12 checks what hosts record.* | In Live and in Reaper, record-arm automation, move a learned CC: is a lane written? Does the host's parameter display follow? |
+| MC6 | v3.077's pickup option: where it is, its default, and when it takes over (crossing, equality, a window). | **Off by default; takes over on crossing.** *Ours, recommended: jump by default, pickup a setting, by crossing or within half a step.* | Pickup on; set Pan to 0 with the mouse; sweep a learned CC up from 0: the CC value at which Pan starts to follow. |
+| MC7 | What `autoswitchonlearn` switches. | **The part shown** when a learned CC moves a knob of the other part (a guess from the name). | Set it to 1; learn a CC to Osc B1 Volume while Part A is shown; move the CC: does the display switch to Part B? |
+| MC8 | Can the wheel (CC 1) or the pedal (CC 64) be learned to a knob, and does it then do both? | **Unknown.** *Ours, recommended: not learnable.* | Arm a learn on Cutoff and move the wheel: is it learned? If so, does the wheel still modulate? |
+| MC9 | Does Forget on a default CC last across a restart, and does deleting `MidiLearn.dat` bring it back? | **Yes and yes** (the user's 2017 report). *Ours, recommended: one map, with a reset to defaults.* | Forget CC 74 on Filter Ctrl Cutoff; restart; move CC 74. Then delete `MidiLearn.dat`, restart, move it again. |
