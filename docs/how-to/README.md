@@ -10,7 +10,7 @@ The write-ups in [docs/dsp/](../dsp/) record **what** was built and **why**: the
 | [Effects](effects.md) | A master effect (M1.7): the invariants every effect keeps, the prototype's standard axes and process loop, the measurements that decided each question, the reverb worked through all five steps, the decisions every effect raised and what decided them, and the pitfalls tasks 1–5 found. | Written 2026-11-29 from tasks 1–5; tasks 6–8 add to it |
 | [The engine](engine.md) | Integrating decided parts into the engine (M1.8): hand-offs as requirements, the test assemblies as references, the event script and its busy form, what the framework delivers, the measurements of wiring, block independence, order, buffers and splits, building it against the decision, and the pitfalls task 1 found. | Begun 2026-12-03 from task 1 (both stages); each task adds to it |
 
-Planned (PLAN.md, Phase 4, How-to guides): oscillators and waveforms (M1.1), envelopes, LFOs and tempo sync (M1.2), filters (M1.3), the voice (M1.4), modulation (M1.5), the arpeggiator and step sequencer (M1.6), and later interop and presets, the GUI, validation, Phase 2 additions, Phase 3 optimisation and Phase 5's Rack modules.
+Planned (PLAN.md, Phase 4, How-to guides): oscillators and waveforms (M1.1), envelopes, LFOs and tempo sync (M1.2), filters (M1.3), the voice (M1.4), modulation (M1.5), the arpeggiator and step sequencer (M1.6), and later interop and presets (begun in M1.10 task 1), the GUI, validation, Phase 2 additions, Phase 3 optimisation and Phase 5's Rack modules.
 
 ## What every guide covers
 
