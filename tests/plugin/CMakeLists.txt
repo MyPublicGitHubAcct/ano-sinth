@@ -23,6 +23,12 @@ target_sources(brutalis_plugin_tests PRIVATE
     locking_test.cpp
     # M1.9 task 7, stage 2: the AmpEnv link as decided.
     amp_link_test.cpp
+    # M1.10 task 1, stage 1: the preset format's candidates on Brutalis
+    # (docs/interop/preset-format.md).
+    preset_file_candidates.cpp
+    preset_file_candidates_test.cpp
+    preset_report.cpp
+    ${PROJECT_SOURCE_DIR}/tests/interop/preset_candidates.cpp
     # M1.9 task 7, stage 1: the AmpEnv link's candidates on task 6's plugin
     # (docs/interop/amp-envelope-link.md).
     link_candidates.cpp

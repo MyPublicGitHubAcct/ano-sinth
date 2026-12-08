@@ -16,6 +16,10 @@ target_sources(anoesis_interop_tests PRIVATE
     locking_test.cpp
     # M1.9 task 7, stage 2: the row link (the AmpEnv link's generic part).
     row_link_test.cpp
+    # M1.10 task 1, stage 1: the preset format's candidates
+    # (docs/interop/preset-format.md).
+    preset_candidates.cpp
+    preset_candidates_test.cpp
     # M1.9 task 1, stage 1: the binding candidates (docs/interop/parameters.md).
     binding_candidates.cpp
     binding_candidates_test.cpp

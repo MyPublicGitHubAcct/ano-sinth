@@ -1152,6 +1152,26 @@ Gathered for M1.7 task 8 (2026-11-29). The prototypes and their measurements are
 - Load and save single presets and whole banks (Sylenth1 uses `.fxp` and `.fxb`; ours will use our own format).
 - Menu actions: Copy, Paste, Insert, Delete, **Clear** (initialize), **Randomize**, **Reset** (undo all edits to the preset), and rename.
 
+### The preset file: what is known
+
+Gathered for M1.10 task 1 (2026-12-07). The prototype, the measurements and what other products do are in [preset-format.md](../interop/preset-format.md). **Clean-room note:** the template below describes Sylenth1's file; our format takes nothing from its layout, and no Sylenth1 preset or bank is read (M1.10's invariant).
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| The container | VST2's: a big-endian `CcnK` header, then `FxCk` (a preset of floats), `FPCh` (a preset as a chunk), `FxBk` or `FBCh` (a bank); the plug-in ID `syl1`; a 28-byte name (36 in a bank's entries). No author, category or comment. | [FXPSylenth1Preset.bt](https://github.com/perivar/AudioVSTToolbox/blob/master/PresetConverter/Assorted/FXPSylenth1Preset.bt), rev. 1.3 | Medium (a third party's reading). |
+| The contents | About 240 fields by position, nearly all little-endian 32-bit floats, menus and switches as float bit patterns, in roughly alphabetical order of their names (§17). | The same template | Medium. |
+| Versions | 2011, 2202 and 2211, each a layout: 2202 and 2211 add `ZEQMode` after the rest. An unknown version reads nothing. New fields went at the end. | The same template | Medium for the three; nothing on v3's files, which hold v3's Swing and the AmpEnv link somewhere. |
+| A change of meaning | v3.029 removed negative volume modulation, with "a legacy option" keeping the v2 engine's behaviour. The fix for an old project silent under v3 was `useV2Engine="1"` in the global `Settings.xml`: one switch for every project, the file holding no version that could choose the rule. | [Changelog](https://lennardigital.com/sylenth1/whatsnew.php); Lennard, KVR [p=9239260](https://www.kvraudio.com/forum/viewtopic.php?p=9239260) (2026) | High that the option is global (§17). |
+| Interface state in a preset | The v2 file holds `Solo` and `YPartSelect` (§17). | The same template | Medium. Whether loading a preset changes them is PF1. |
+
+### The preset file: questions
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| PF1 | Does loading a preset change Solo and Part select, which the v2 file holds? | **Yes** for Part select, since the file holds it; Solo unknown. *Ours: a preset never holds them (decided in M1.4 task 5; [preset-format.md](../interop/preset-format.md), recommendation 6).* | Select Part B and turn Solo on; save the preset; select Part A, Solo off; load it: the part shown and Solo. Then load a factory preset saved with Part A. |
+| PF2 | Does a preset saved with the AmpEnv link on and A ≠ B (made by hand, or by an older version) load with the pair apart? | **No**: part A wins (AL6). | With the demo: link off, set A and B apart, save; link on, save again under another name; reload each and read B's knobs. |
+| PF3 | What does Sylenth1 do with a preset from a newer version, or a damaged one? | It loads what it can, silently. | Not measurable with one version of the demo; recorded for completeness. *Ours: loads what it knows and says so; a damaged file is refused whole (recommendations 8 and 9).* |
+
 ## 12. MIDI control (pp. 10–11, 31–32)
 
 - Every main knob has a **default CC** assignment (the table is on pp. 31–32, CC 1–127, including CC 123 All Notes Off). *M1.5 task 5 (2026-11-23): the table has no modulation control: no amount, no source or destination selector, and no Mod Envelope knob ([Global destinations, parameters and CCs](#global-destinations-parameters-and-ccs)).*
