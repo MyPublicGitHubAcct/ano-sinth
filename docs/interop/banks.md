@@ -5,9 +5,9 @@ M1.10 task 2: how 512 presets are kept together, what a host sees of them, and w
 - **Theory:** a bank as fixed slots or as a folder of files; what a broken preset inside a bank should cost; what a host's program list is in VST3 and AU, and why it is fixed in size; what a session can hold beyond the current sound; where a user's files belong.
 - **The evidence:** Sylenth1's manual (pp. 11–13) and every changelog line on banks and presets; what JUCE 9.0.5's VST3 and AU wrappers do with a program list; what pluginval and auval do with one.
 - **The prototype:** three stores for a bank on task 1's preset format, a toy table's tests, Brutalis's presets selected through the processor's `load()`, three sessions, and the real plugin built with 1, 128 and 512 programs and run through both validators.
-- **What it measured**, what the build found, and **the recommendations** for the project owner (five of them choices).
+- **What it measured**, what the build found, **the recommendations** for the project owner (five of them choices), **the project owner's decision**, what stage 2 needs, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-08). The project owner's decision comes next.
+**Status:** stage 1 done (2026-12-08). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-08)); stage 2 builds it.
 
 ## Theory
 
@@ -250,6 +250,30 @@ A bank held in memory makes a selection a `load()` alone. A folder read file by 
 | 14 | **The demo** | BK1–BK6 (inventory §11) and SS4. | The manual leaves the arrows, the sub-bank buttons and the edits' fate unsaid. | | |
 
 **Choices for the project owner:** 1 (the bank file: one inline file, an archive, or a folder), 3 (the host's list: 512, 128 or none), 5 (an edit kept in its slot, or dropped), 6 (the session: changed slots, current only, or the whole bank), 8 (where files live: documents, or beside the settings).
+
+## The project owner's decision (2026-12-08)
+
+The project owner chose every recommendation ("do recommended"; Decisions log), the five choices included:
+- **The bank file (1): one inline XML file**, `.brutalisbank`, root `brutalis_bank` with its own integer `format` from 1, a `meta` (name, author, comment), four `sub_bank` elements (index, optional name), each preset task 1's document with its `slot`; saved through a temporary file renamed over the old one; export to and import from a folder of preset files (task 4's actions).
+- **A broken bank (2):** a refused preset leaves its slot at Init, reported by slot; a file that isn't a bank (no parse, no end tag, no `format`, not UTF-8, over 8 MiB) is refused whole and nothing changes; a slot or sub-bank twice refuses the second; a missing slot is Init.
+- **The host's program list (3): 512**, fixed, program n slot n, named by its preset; every selection tells the host with `withProgramChanged`; `changeProgramName()` renames the slot.
+- **A restore and a waiting load (4):** a session restore drops a load no block has taken.
+- **Edits (5): kept in their slot** until the bank is reloaded; saving the bank writes them.
+- **The session (6): the bank file's name, the slot, and the slots this instance changed**; restored over the file's bank, or over a bank of Init presets under the saved name if the file is missing (reported).
+- **The session's encoding (7):** the current preset in task 1's format; the session's `version` 2, version 1 still read.
+- **Where files live (8): `Anoesis Audio/Brutalis/` in the user's documents**, with `Banks/` and `Presets/`; `content_folder` in the per-user file moves it.
+- **A new instance's bank (9):** `default_bank` in the per-user file, else the factory bank (task 5's; until then the init bank); a missing or refused default reported.
+- **Threads and reading (10):** files on the message thread only; a bank file read once per process, keyed by path and modification time.
+- **Browsing (11):** the processor calls listed in the table, next and previous wrapping the bank, the bank menu in natural order, dropped files into consecutive slots, a loaded preset keeping its own name.
+- **The split (12)**, **the corpus (13)** and **the demo (14)** as recommended.
+
+## What stage 2 needs
+
+- **`libs/interop`** (beside `preset_file`): a `Bank` (name, author, comment, four sub-bank names, 512 `PresetFile`s), `encodeBank()` and `decodeBank()` (a `BankLoad`: the bank, the refused slots with their reasons, the missing count, newer, the error), the slot and program mapping, `stepSlot()`, `findByName()`, `compareNatural()`, and a once-per-process bank cache keyed by path and modification time; `LoadSlot` gains a call that drops a waiting load. Tests on a toy table of their own, the prototype's cases, each run against an inert stub first.
+- **`plugin/`**: the bank's names (`brutalis_bank`, `.brutalisbank`, the folders, `content_folder`, `default_bank`, the session's `bank` element) on a tracked list; `getNumPrograms()` 512, `getCurrentProgram()`, `setCurrentProgram()`, `getProgramName()`, `changeProgramName()`; `selectProgram()`, `nextProgram()`, `previousProgram()`, `findProgram()`, `loadBank()`, `saveBank()`, `loadPresetFiles()`, `bankFiles()`; the session at version 2 with the preset embedded and the changed slots; a restore dropping a waiting load; a new instance's bank from the setting.
+- **Tests:** the prototype's, against the processor as built; the restore hazard first, failing.
+- **The corpus:** `tests/golden/banks/format-1/` and version-2 sessions in `tests/golden/sessions/`.
+- **The validators** pass with 512 programs, in the plugin's own CTest tests.
 
 ## What this pushes on
 
