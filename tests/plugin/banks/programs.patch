@@ -1,0 +1,64 @@
+diff -ru a/plugin/source/plugin_processor.cpp b/plugin/source/plugin_processor.cpp
+--- a/plugin/source/plugin_processor.cpp	2026-12-08 10:02:16
++++ b/plugin/source/plugin_processor.cpp	2026-12-08 10:02:25
+@@ -556,21 +556,44 @@
+     return 0.0;
+ }
+ 
++// M1.10 task 2's validator experiment (tests/plugin/banks/try-programs.sh):
++// BRUTALIS_TRY_PROGRAMS programs, each a distinct whole patch loaded through
++// load(), the host told with withProgramChanged().
++#ifndef BRUTALIS_TRY_PROGRAMS
++#define BRUTALIS_TRY_PROGRAMS 1
++#endif
++
+ int PluginProcessor::getNumPrograms()
+ {
+-    return 1; // Hosts misbehave if this is 0. Programs arrive with presets (M1.10).
++    return BRUTALIS_TRY_PROGRAMS;
+ }
+ 
+ int PluginProcessor::getCurrentProgram()
+ {
+-    return 0;
++    return tryProgram;
+ }
+ 
+-void PluginProcessor::setCurrentProgram(int /*index*/) {}
++void PluginProcessor::setCurrentProgram(int index)
++{
++    if (index < 0 || index >= getNumPrograms())
++    {
++        return;
++    }
++    tryProgram = index;
++    // Program k: the init patch with every row moved by a step of its own.
++    auto target = anoesis::interop::presetDefaults(presets::layout());
++    for (std::size_t r = 0; r < target.rows.size(); ++r)
++    {
++        const double x = 0.6180339887 * static_cast<double>((r + 1) * static_cast<std::size_t>(index + 1));
++        target.rows[r] = static_cast<float>(x - std::floor(x));
++    }
++    load(target);
++    updateHostDisplay(ChangeDetails().withProgramChanged(true));
++}
+ 
+-const juce::String PluginProcessor::getProgramName(int /*index*/)
++const juce::String PluginProcessor::getProgramName(int index)
+ {
+-    return {};
++    return "Program " + juce::String(index + 1);
+ }
+ 
+ void PluginProcessor::changeProgramName(int /*index*/, const juce::String& /*newName*/) {}
+diff -ru a/plugin/source/plugin_processor.hpp b/plugin/source/plugin_processor.hpp
+--- a/plugin/source/plugin_processor.hpp	2026-12-08 10:02:16
++++ b/plugin/source/plugin_processor.hpp	2026-12-08 10:02:25
+@@ -442,6 +442,7 @@
+     EngineOutputs loadOutputs; ///< the audio thread's: the outputs a load sets at once
+     std::size_t audioLoads = 0;
+     std::size_t timerLoads = 0;
++    int tryProgram = 0; ///< M1.10 task 2's experiment: the program selected
+     /// Events for the next block's start: what a rebuild set that the engine
+     /// takes only at a reset (the arpeggiator's switch).
+     std::array<anoesis::dsp::engine::EngineEvent, 4> startEvents{};

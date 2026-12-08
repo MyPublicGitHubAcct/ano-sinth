@@ -1172,6 +1172,34 @@ Gathered for M1.10 task 1 (2026-12-07). The prototype, the measurements and what
 | PF2 | Does a preset saved with the AmpEnv link on and A ≠ B (made by hand, or by an older version) load with the pair apart? | **No**: part A wins (AL6). | With the demo: link off, set A and B apart, save; link on, save again under another name; reload each and read B's knobs. |
 | PF3 | What does Sylenth1 do with a preset from a newer version, or a damaged one? | It loads what it can, silently. | Not measurable with one version of the demo; recorded for completeness. *Ours: loads what it knows and says so; a damaged file is refused whole (recommendations 8 and 9).* |
 
+### Banks: what is known
+
+Gathered for M1.10 task 2 (2026-12-08). The prototype and the measurements are in [banks.md](../interop/banks.md). **Clean-room note:** no Sylenth1 bank or preset file is read; our bank file takes nothing from `.fxb`.
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| The bank | "Sylenth1 soundbanks contain 512 presets divided over four sub-banks of 128 presets each. The currently selected sub-bank and program are shown on top of Sylenth's LCD display." The picture: four sub-bank buttons and "137: ARP Fifth Prophet". | Manual p. 11 | High. Programs are numbered 1–512 across the bank. |
+| Changing programs | From the host; the Program Select arrows; a popup of "128 program numbers. You can switch sub-banks by clicking their number to the left of the program name"; MIDI program change ("only… the first 128 programs"). | Manual p. 11 | High. What the arrows do at a sub-bank's end (BK3) and whether a sub-bank click loads (BK2) aren't said. |
+| Presets and banks as files | Preset Save As (`.fxp`); "To load a preset to the currently selected program number… You can select multiple files at once"; Bank Load and Save As (`.fxb`). Rename by "clicking the small dot". | Manual pp. 12–13 | High. Several files load into consecutive slots by the wording (BK6). |
+| Editing the bank | Copy, Paste, Insert, Delete, Clear, Randomize, and Reset: "undo all parameter changes you made to the selected preset". | Manual p. 13 | High. Reset implies the edits are kept with the slot until undone (BK1). |
+| The bank folder and menu | v3.024: "Added alphanumeric sorting in soundbanks menu." v3.031: "Now displays loaded soundbank in Bank menu (ticked)." v3.032: "Added menu option to set custom soundbank folder." v3.063: "Preset folder remember bug fixed." | [Changelog](https://lennardigital.com/sylenth1/whatsnew.php) | High: the Bank menu lists a folder's bank files, sorted, the loaded one ticked. |
+| The default bank | v3.010: "Added default factorybank option in settings file." v3.073: "Allows empty DefaultBank string in Settings file." v3.077: "Added menu option Bank > Set as Default." | The same | High: a new instance opens the bank named in the settings file. |
+| Files dropped on the plugin | v3.028, v3.029: "File drag and drop for fxb and fxp files added." v3.029: "Added option to load presets by filename." v3.072: ".vstpreset and .fst preset files (drag & drop)". v3.073: "Studio One .preset files". | The same | High for drag-and-drop. "Load presets by filename" is ambiguous (BK4). |
+| Program change from MIDI and the host | v3.010, v3.064: "Midi Bank Select bug fixed." v3.063: "Added Midi learn for bank- and program selection." "Fixed slow preset browsing in AU version." v3.075: "Fixes preset change hangs in Reason VST3." v3.077: "Added MIDI bankselect (CC0) option." | The same | High that a bank select (CC0) picks the sub-bank in v3.077 (task 3). |
+| Robustness | v3.009: "Crash on invalid preset names fixed." "Export bank to presets bug fixed." v3.010: "Preset loading compatibility solved (error 8 bug)." v3.020: "UTF-8 folder names bug fixed." v3.066: "Fixed preset loading issue." | The same | High that a bank can be exported as preset files; names and folder names must survive any UTF-8. |
+| What a project holds | One user: a project saves "the entire bank of 512 presets" (§17, SS4). | KVR forum, 2008 | Low. |
+
+### Banks: questions
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| BK1 | Does an edit stay in its slot when another program is selected and then this one again? | **Yes** (VST2's programs; Reset's wording). *Ours: [banks.md](../interop/banks.md), recommendation 5.* | Edit preset 5's cutoff, select 6, select 5: the cutoff. |
+| BK2 | Does clicking a sub-bank's number load a program, or only change the popup's list? | Only the list. | Select 137; click sub-bank 1: the sound and the LCD's number. |
+| BK3 | What do the Program Select arrows do at 128 and at 512? | They cross into the next sub-bank, and wrap from 512 to 1. | Select 128, click next; select 512, click next; select 1, click previous. |
+| BK4 | What is v3.029's "load presets by filename"? | The loaded preset takes its file's name rather than the one inside it. | Rename a saved `.fxp` file and load it: the name on the LCD; look for the option in the menus. |
+| BK5 | What does a host's program list show: 512, or the current sub-bank's 128? | 512. | In REAPER and Logic, open the host's preset menu: the count and the names. |
+| BK6 | Several preset files loaded at once: consecutive slots from the current one? What past 512? | Consecutive; the rest dropped. | Select 510 and load four `.fxp` files. |
+
 ## 12. MIDI control (pp. 10–11, 31–32)
 
 - Every main knob has a **default CC** assignment (the table is on pp. 31–32, CC 1–127, including CC 123 All Notes Off). *M1.5 task 5 (2026-11-23): the table has no modulation control: no amount, no source or destination selector, and no Mod Envelope knob ([Global destinations, parameters and CCs](#global-destinations-parameters-and-ccs)).*
@@ -1212,8 +1240,8 @@ Source: [official changelog](https://lennardigital.com/sylenth1/whatsnew.php). T
 - v3.053: **Link AmpEnv A and B** option. What it does is unknown beyond the changelog line; a parameter link by the evidence (medium), decided 2026-11-22 (built in M1.9). See [AmpEnv A/B link](#ampenv-ab-link) (AL1–AL10).
 - v3.031 and v3.053: **parameter and part locking**, so locked values survive preset changes. See [§17, Locking](#locking-what-is-known) (LK1–LK7).
 - v3.063 and v3.066: **Copy to Part A/B** and further "Copy To" menu options.
-- v3.024: alphanumeric sorting in the bank menus.
-- v3.029 and later: drag-and-drop preset loading. Option to load presets by file name.
+- v3.024: alphanumeric sorting in the bank menus. See [§11, Banks](#banks-what-is-known) (BK1–BK6).
+- v3.029 and later: drag-and-drop preset loading. Option to load presets by file name (BK4).
 
 **Host and MIDI**
 - v3.008: sample-accurate automation, "if the host supports it" (the developer, 2016). See [§16](#16-the-engine-m18) (EN1–EN3) and [§17](#the-host-bridge-what-is-known) (HB1–HB4).
@@ -1365,7 +1393,7 @@ Gathered for M1.9 task 4 (2026-12-06): where Sylenth1 keeps what isn't in a pres
 | SS1 | Does a project restore Solo and Part select? | **Yes**, since the preset holds them. *Ours: interface state saved with the session and restored as saved (decided 2026-12-06, [session-state.md](../interop/session-state.md#the-project-owners-decision-2026-12-06)).* | Solo on with Part B selected; save the host project; open another; reopen it: Solo's state and the part shown. |
 | SS2 | Does a project keep its own tuning, drift and oversampling, or take `Settings.xml`'s at the next open? | **Takes the file's**: nothing of them is in the preset, and every change needs a restart. *Ours: each instance owns them and saves them with its session (decided 2026-12-06).* | Save a project at `frequency="440"`; set 432, restart, reopen: the pitch of A4. The same with `oscdrift` at 0 and 0.120 (W-series renders) and with `render` at 1 and 4 (alias level of a bright patch in an offline bounce). |
 | SS3 | Does a `Settings.xml` change reach a running instance? | **No**: read once at start ("save and restart"). | With an instance open, change `frequency` and save the file; play A4; then insert a second instance: does it take the new value while the first keeps the old? |
-| SS4 | Does a project hold the whole bank or only the current preset? | **The whole bank** (one user's report). Decided for ours in M1.10. | Edit preset 5 of the bank, select preset 1, save the project; reopen it with the factory bank on disk unchanged: is preset 5 still edited? Also the size of the project's plugin chunk with one bank against another. |
+| SS4 | Does a project hold the whole bank or only the current preset? | **The whole bank** (one user's report). *Ours: the slots this instance changed, not the whole bank (3.5 MB per instance); [banks.md](../interop/banks.md), recommendation 6, awaiting the decision.* | Edit preset 5 of the bank, select preset 1, save the project; reopen it with the factory bank on disk unchanged: is preset 5 still edited? Also the size of the project's plugin chunk with one bank against another. |
 | SS5 | Does a duplicated track drift like its original, to the bit? | **No**: each instance seeds its own drift. *Ours: a copy keeps its own seed while the original lives (decided 2026-12-06).* | Drift at 0.120; one held chord; duplicate the track; render each alone, phase-invert one against the other: silence means the same drift. Repeat after reopening the project. |
 | SS6 | Is a learned CC shared with an instance that is already running? | **No**: `MidiLearn.dat` is read at start, like `Settings.xml`. | Two instances; learn CC 74 to Cutoff in the first; move CC 74 into the second: does it respond? Then insert a third. |
 

@@ -26,6 +26,12 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.10 task 1, stage 2: the preset file as decided, and its corpus.
     preset_file_test.cpp
     preset_corpus_test.cpp
+    # M1.10 task 2, stage 1: banks, programs and the session on Brutalis
+    # (docs/interop/banks.md).
+    program_candidates.cpp
+    program_candidates_test.cpp
+    bank_report.cpp
+    ${PROJECT_SOURCE_DIR}/tests/interop/bank_candidates.cpp
     # M1.10 task 1, stage 1: the preset format's candidates on Brutalis
     # (docs/interop/preset-format.md).
     preset_file_candidates.cpp
