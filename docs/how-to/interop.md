@@ -2,7 +2,7 @@
 
 Interop work (M1.9, M1.10) is everything between a host and the engine: host parameters and the table behind them, the host's time, the state a session keeps, MIDI control, locking, linked controls, and presets and banks. It differs from a DSP component in three ways: the host and the framework are half the system, so their behaviour is evidence; most of what is decided is permanent once released (IDs, keys, names, file formats); and the code splits between a library that must know nothing about Brutalis and a plugin that holds everything that does. This guide is the interop-specific part of the process. Read [the common process](component-process.md) first; this guide doesn't repeat it.
 
-Begun 2026-12-07 from M1.9's seven tasks ([parameters.md](../interop/parameters.md) to [amp-envelope-link.md](../interop/amp-envelope-link.md)), with the parameter table as its worked example, and from M1.10 task 1's stage 1 ([preset-format.md](../interop/preset-format.md)). Each later task adds to it.
+Begun 2026-12-07 from M1.9's seven tasks ([parameters.md](../interop/parameters.md) to [amp-envelope-link.md](../interop/amp-envelope-link.md)), with the parameter table as its worked example, and from M1.10 task 1 ([preset-format.md](../interop/preset-format.md)). Each later task adds to it.
 
 ## What is different about interop work
 
@@ -61,6 +61,8 @@ The common process's step 4 holds. What interop adds:
 - **Tests against an inert stub first**, then the real code, so each test is known to fail (M1.9 counted 14 of 14 breaks caught in task 4, 19 of 19 in task 7).
 - **Bit for bit the prototype**, in everything observable: the audio, every host message in order, every row's value, the bytes of a saved session or file.
 - **The tracked list in the same commit**, and its test: the code's names must be exactly the list's.
+- **A corpus for a file format** (M1.10 task 1): files written once by a hidden generator that writes only what is missing, each with an expectation built without the loader (the patch it must load to, every float as its bits), then never regenerated. A test loads every file in every later build. Keep the files' bytes out of git's line-ending conversion (`.gitattributes`).
+- **The fuzz test over more than one seed**: stage 1's seed never cut a preset inside its root's start tag, which JUCE reads as an empty root; stage 2's second seed did.
 - **The audio thread checked twice:** `AllocationCounter` around `processBlock()` with the feature busy, and a `tsan` test with the message thread, the host's thread and the audio thread all running (`tools/check.sh --tsan`).
 - **pluginval and auval** at the end of every task, through `ctest -L pluginval` and `ctest -L auval`.
 - **One host by hand** only where a model can't answer (task 7's REAPER procedure), written as a procedure the project owner can follow, and carried to M1.12.
@@ -98,7 +100,8 @@ The common process's step 4 holds. What interop adds:
 | **A restored session without its arpeggiator** | The rebuild set the arpeggiator's switch with `setImmediately()`, which the engine takes only at the next reset (task 6, table 6). | Locking's measurement of a restore, compared with an immediate load. | The rebuild applies the switch so it takes effect, tested first. |
 | **A click metric that measured the patch** | Comparing the largest step after a load with the 10 ms before it read the new patch's own edges as a click (task 6). | Turning the effects off made the "click" larger. | Measured against the larger of both patches' own edges. |
 | **A mirrored copy recorded a tick late** | Telling the host from the timer stamps a mirrored value up to 33 ms after its cause; a latching host re-records it every pass and an overriding one disables the lane (task 7, table 4). | The host model over repeated passes. | The host's own automation is mirrored but not told. |
-| **A binary format that loads in part** | JUCE's `ValueTree::readFromStream` returns what it read before the damage; 879 of 1000 cut presets loaded (M1.10 task 1, table 4). | The fuzz test compared cut files' loads with the original. | A text encoding; a cut document has no closing tag. |
+| **A binary format that loads in part** | JUCE's `ValueTree::readFromStream` returns what it read before the damage; 879 of 1000 cut presets loaded (M1.10 task 1, table 4). | The fuzz test compared cut files' loads with the original. | A text encoding; a cut document has no closing tag (but see the next row). |
+| **A cut file JUCE reads as an empty root** | JUCE 9.0.5's parser returns the root, with no error, from text that ends inside its start tag (`<brutalis_preset format="1"`); every row would then load at its default (M1.10 task 1, stage 2). Stage 1's fuzz test never cut there and measured 0 loads in part. | Stage 2's fuzz test, over a second seed. | A whole file must end with its root's end tag; a corpus case and a library test pin it. |
 | **An entity test that expected the wrong failure** | A billion-laughs preset loaded, as the name `j`: JUCE doesn't expand DTD entities in attributes (M1.10 task 1). | The hostile test failed. | Recorded as the expectation: harmless, no expansion, no file read. |
 
 ## Checklist (stage 1)

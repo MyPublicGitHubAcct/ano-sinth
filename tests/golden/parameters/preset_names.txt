@@ -1,0 +1,18 @@
+# Brutalis's preset file: its root element, extension, attribute, sections and
+# metadata names, "<kind> <name>". Permanent once released
+# (docs/interop/preset-format.md#as-built): never remove, rename or reuse one;
+# a new name is added here in the same change that adds it. The rows are the
+# parameter IDs (ids.txt), the menus the session's names (session_names.txt),
+# their values the keys in menu_keys.txt.
+# tests/plugin/preset_file_test.cpp checks the format against this list.
+root brutalis_preset
+extension .brutalis
+attribute format
+section meta
+section rows
+section menus
+meta name
+meta author
+meta category
+meta comment
+meta build

@@ -8,6 +8,7 @@
 #include "engine_midi.hpp"
 #include "menu_keys.hpp"
 #include "midi_control.hpp"
+#include "preset_layout.hpp"
 
 #include <anoesis/dsp/core/process_spec.hpp>
 #include <anoesis_gui/anoesis_gui.hpp>
@@ -1087,6 +1088,26 @@ anoesis::interop::Patch PluginProcessor::patch() const
     }
     p.cells.push_back(link.on() ? 1.0f : 0.0f);
     return p;
+}
+
+std::string PluginProcessor::savePreset(anoesis::interop::PresetMetadata meta) const
+{
+    anoesis::interop::Preset preset;
+    meta.build = info::version;
+    preset.meta = std::move(meta);
+    preset.patch = patch();
+    return anoesis::interop::encodePreset(presets::layout(), preset);
+}
+
+anoesis::interop::PresetLoad PluginProcessor::loadPreset(std::span<const char> bytes)
+{
+    auto loaded = anoesis::interop::decodePreset(presets::layout(), bytes, presets::migrations());
+    if (loaded.preset.has_value())
+    {
+        // AL6: part A's amp envelope wins in the patch built; then one load.
+        load(presets::partAWins(loaded.preset.value_or(anoesis::interop::Preset{}).patch));
+    }
+    return loaded;
 }
 
 void PluginProcessor::setPatchCell(std::size_t cell, float value) noexcept

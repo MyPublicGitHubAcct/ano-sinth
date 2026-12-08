@@ -23,6 +23,9 @@ target_sources(brutalis_plugin_tests PRIVATE
     locking_test.cpp
     # M1.9 task 7, stage 2: the AmpEnv link as decided.
     amp_link_test.cpp
+    # M1.10 task 1, stage 2: the preset file as decided, and its corpus.
+    preset_file_test.cpp
+    preset_corpus_test.cpp
     # M1.10 task 1, stage 1: the preset format's candidates on Brutalis
     # (docs/interop/preset-format.md).
     preset_file_candidates.cpp

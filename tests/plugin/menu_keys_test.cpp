@@ -9,6 +9,7 @@
 
 #include "menu_keys.hpp"
 #include "parameter_laws.hpp"
+#include "parameter_table.hpp"
 
 #include "../dsp/modulation/modulation_model.hpp"
 
@@ -19,6 +20,7 @@
 #include <cstddef>
 #include <fstream>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -87,6 +89,21 @@ std::set<Entry> plugin()
     {
         add("distortion_type", menus::distortionTypeKey(static_cast<fx::DistortionType>(i)));
     }
+    const auto addAll = [&](std::string_view menu, std::span<const std::string_view> list)
+    {
+        for (const auto k : list)
+        {
+            add(menu, k);
+        }
+    };
+    addAll("osc_wave", menus::oscWaveKeys);
+    addAll("lfo_wave", menus::lfoWaveKeys);
+    addAll("filter_input", menus::filterInputKeys);
+    addAll("filter_type", menus::filterTypeKeys);
+    addAll("filter_slope", menus::filterSlopeKeys);
+    addAll("portamento_mode", menus::portamentoModeKeys);
+    addAll("chorus_mode", menus::chorusModeKeys);
+    addAll("eq_mode", menus::eqModeKeys);
     return keys;
 }
 
@@ -187,4 +204,27 @@ TEST_CASE("every menu key is in the tracked list", "[plugin][menu-keys]")
         // Removed or renamed: keys are permanent once released.
         CHECK(keys.contains(e));
     }
+}
+
+TEST_CASE("every menu row of names has a key per entry; the phaser's LFO rate is no menu of names",
+          "[plugin][menu-keys]")
+{
+    const auto& rows = brutalis::parameterTable().rows;
+    std::size_t keyed = 0;
+    for (const auto& row : rows)
+    {
+        CAPTURE(row.id);
+        const auto keys = menus::menuRowKeys(row.labels);
+        if (row.kind != brutalis::Kind::choice || row.id == "fx.phaser.lfo_rate")
+        {
+            CHECK(keys.empty());
+            continue;
+        }
+        ++keyed;
+        CHECK(keys.size() == row.labels.size());
+    }
+    CHECK(keyed == 18);
+    // The registries' keys, as the arrays hold them.
+    CHECK(menus::arpModeKeys[0] == menus::arpModeKey(seq::ArpMode{}));
+    CHECK(menus::arpVelocityKeys[3] == "step_key");
 }

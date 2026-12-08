@@ -5,9 +5,9 @@ M1.10 task 1 (D7): the file a Brutalis preset is saved in and loaded from, and t
 - **Theory:** what a preset format must settle (the encoding, the numbers, the units, how entries are named, versioning and migration, tolerance, robustness, file names), each in general before this codebase.
 - **The evidence:** Sylenth1's `.fxp` as a third-party template reads it, three open-source synths' formats, what JUCE 9.0.5's XML, JSON and `ValueTree` code does, and what the plugin already has (the session's codec, M1.9 task 4).
 - **The prototype:** one generic codec with every candidate as a setting, on a toy table with a version 1 and a version 2, and on Brutalis's table and the plugin as built.
-- **What it measured**, the **recommendations** for the project owner (four of them choices), **the project owner's decision**, what stage 2 needs, and what this pushes on.
+- **What it measured**, the **recommendations** for the project owner (four of them choices), **the project owner's decision**, what stage 2 needed, **as built**, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-07). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-07)); stage 2 builds it.
+**Status:** done (2026-12-07). Stage 1 measured the candidates; the project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-07)); stage 2 built it ([as built](#as-built)).
 
 ## Theory
 
@@ -344,12 +344,108 @@ The project owner chose every recommendation ("do every recommendation"; Decisio
 
 The prototype's `Settings{}` defaults already are these choices, so they don't change.
 
-## What stage 2 needs
+## What stage 2 needed
 
 - **`libs/interop`** (a new `presets/preset_file.hpp/.cpp`, beside `patch_load`): `PresetLayout`, `PresetMetadata`, `encodePreset()` to text and `decodePreset()` to a `PresetLoad` (the patch, the metadata, the report: unknown, missing, unknown keys, steps run, newer, the error), `PresetMigration` and the runner, `shortestText()`, `safeFileName()`; the session's `SessionState` as the document, and XML written with LF and one attribute a line. Tests on a toy table of their own: the prototype's cases, run against an inert stub first.
 - **`plugin/`**: the 15 keys in `menu_keys.hpp` and `menu_keys.txt` (with the arpeggiator's and the distortion's, read from the registries); Brutalis's `PresetLayout`; `PluginProcessor::savePreset()` (the patch now and the metadata, as text) and `loadPreset()` (decode, part A wins, one `load()`; a refused file changes nothing and says why); the preset's names on a tracked list beside `session_names.txt`.
 - **Bit for bit the prototype**: the files the library writes equal the prototype's at the decided settings, byte for byte, and load to the same patch; the plugin plays a loaded preset as the original to the bit.
 - **The corpus** (recommendation 14) and its test; **the fuzz test** on the library's loader; **pluginval and auval** as the tests run them (nothing a host sees changes in task 1).
+
+## As built
+
+Stage 2 (2026-12-07) built the decision. Each test ran first against an inert stub (every function returning nothing), where every behaviour test failed: the library's 16 of 16, and the plugin's 8 of 8 (the corpus's included). The two tracked-list tests passed against the stub, because they check names and keys written with them. Then the real code went in.
+
+**One thing the build found.** JUCE 9.0.5's parser returns the root, with no error, from text that ends inside the root's start tag: a file cut after `<brutalis_preset format="1"` loaded as an empty preset, with every row at its default. Stage 1's fuzz test never cut there (table 4: 0 loads in part for XML), but stage 2's, over a second seed, did. So **a whole file must end with its root's end tag**, and a file that doesn't is refused as "not a preset". A library test cuts a file there on purpose, and so does the corpus's `refused-cut`. The prototype keeps the flaw, as measured. Its files and every load of a whole file are unchanged.
+
+**In `libs/interop`** (`anoesis::interop`, [presets/preset_file.hpp](../../libs/interop/anoesis_interop/presets/preset_file.hpp)), knowing nothing about Brutalis:
+- **`PresetLayout`**: the root, the format this build writes, the rows (`ParameterSpec`s), each row's keys (a menu of names, or empty for a host value), and the cells (`PresetCell`: a name and its keys, `keys[0]` what an unknown key loads as).
+- **`Preset`**: a `PresetMetadata` (name, author, category, comment, build) and a `Patch`.
+- **`PresetMigration`**: a target format and a step on the document. The steps run in order of their target. A step to a format the file already has, or past this build's, never runs.
+- **`encodePreset()`**: `presetDocument()` (the `meta`, `rows` and `menus` sections, a row as its shortest exact number or its key, a cell as its key), then `writePresetDocument()` (XML, one attribute a line, LF, UTF-8 with its header).
+- **`decodePreset()`**: refused if empty, over `maxPresetBytes` (1 MiB), not UTF-8, without the root's end tag, not under the root, or without `format`. Otherwise `presetFromDocument()` runs the migrations, then builds the whole patch from the init patch (`presetDefaults()`).
+  - **Tolerated and counted in the `PresetReport`:** unknown names and sections; missing rows; unknown keys (a cell at `keys[0]`, a row at its default); a newer format.
+  - **Clamped:** a value outside 0–1. A stepped row is also snapped to its steps.
+  - **Refused, with the reason:** a value that isn't a finite float, a row or menu twice, text that isn't UTF-8, a format below 1. A refused file has no preset, so nothing loads in part.
+- **`shortestNumberText()` and `readNumberText()`**: the reader accepts a number's form only (an optional sign, digits with at most one point, an optional exponent), so `0.5.5`, which JUCE's `getDoubleValue()` reads as 0.5, is refused.
+- **`safeFileName()`**: the prototype's rule.
+
+**In `plugin/`**:
+- [menu_keys.hpp](../../plugin/source/menu_keys.hpp): the 15 keys as proposed. The arpeggiator's modes and velocity modes and the distortion's types are taken from the registries. `menuRowKeys(labels)` gives a row its keys. Static asserts tie each list to its labels: one key per entry, valid and unique. All are in the tracked [menu_keys.txt](../../tests/golden/parameters/menu_keys.txt), under `osc_wave`, `lfo_wave`, `filter_input`, `filter_type`, `filter_slope`, `portamento_mode`, `chorus_mode` and `eq_mode`.
+- [preset_layout.hpp](../../plugin/source/preset_layout.hpp) (`brutalis::presets`):
+  - the root `brutalis_preset`, format 1 and the extension `.brutalis`;
+  - `layout()`: 220 rows, 18 by key, and the 21 cells under the session's names;
+  - `migrations()`: none at format 1;
+  - `partAWins()`: with the link on, B's four amp envelope rows take A's;
+  - `fileName()`: the safe name plus the extension.
+  - The format's names are in the tracked [preset_names.txt](../../tests/golden/parameters/preset_names.txt).
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp):
+  - **`savePreset(meta)`**: the patch now, with the build set to this build's version;
+  - **`loadPreset(bytes)`**: decode, part A wins, then one `load()` over the locks. A refused file changes nothing, and its report says why.
+- **The corpus**, [tests/golden/presets/format-1/](../../tests/golden/presets/format-1/): 26 files, each with an `.expected` holding its report, every row's host value as its float's bits, and every cell's key:
+  - the init patch;
+  - four random patches;
+  - ten files that between them hold every entry of every menu and cell;
+  - the link on with A ≠ B;
+  - unknown names, missing rows, unknown keys, a newer format, and values out of range;
+  - five refused files: a bad value, a row twice, a menu twice, no format, and a cut.
+
+  A hidden test (`[.preset-corpus-write]`) wrote them. It writes only files that are missing, and only once the loader agrees with an expectation built without the loader. They are never regenerated, and `.gitattributes` keeps their bytes.
+
+**The tests.**
+- [tests/interop/preset_file_test.cpp](../../tests/interop/preset_file_test.cpp) (`[preset-file]`, 16 cases, on the prototype's toy table):
+  - **the prototype's files byte for byte**, and its patches, for 100 presets at each version;
+  - a round trip to the bit;
+  - the init patch;
+  - the shortest numbers (a million values, the prototype's text);
+  - the text's form;
+  - a two-line diff;
+  - the tolerances, the clamp and the snap;
+  - every refusal and its reason;
+  - a newer format;
+  - the migrations in order;
+  - 4,000 mutations, none loaded in part;
+  - hostile text;
+  - file names.
+- [tests/plugin/preset_file_test.cpp](../../tests/plugin/preset_file_test.cpp) (8 cases):
+  - the layout;
+  - **the prototype's layout and files byte for byte**;
+  - saved and loaded into another instance, playing to the bit with one load;
+  - part A wins;
+  - a load leaving Solo, Part select, the step page, the settings, the locks, the seed and a locked row alone;
+  - refusals that change nothing, and 300 mutations on a live processor;
+  - file names;
+  - the tracked names.
+- [tests/plugin/preset_corpus_test.cpp](../../tests/plugin/preset_corpus_test.cpp): every corpus file loads to its expectation, through the codec and through the processor.
+- [tests/plugin/menu_keys_test.cpp](../../tests/plugin/menu_keys_test.cpp): the new keys in the tracked list, and every menu of names keyed.
+
+All 23 deliberate breaks were caught, each by the library's tests, the plugin's or both:
+- shortest numbers always written with 9 digits;
+- the number form unchecked (so `abc` read as 0);
+- no end-tag check;
+- no clamp to 0–1;
+- a row twice allowed;
+- a menu twice allowed;
+- a newer format not reported;
+- the migrations unsorted, and every step run;
+- an unknown menu key loaded as the last entry;
+- an unknown row key counted nowhere;
+- missing rows not counted;
+- no size limit;
+- a bad value left at its default;
+- CRLF line endings;
+- Windows device names kept as they are;
+- unknown metadata names not counted;
+- part A not winning in `partAWins`;
+- part B winning;
+- the link's two keys swapped;
+- two oscillator wave keys swapped;
+- the build not set on save;
+- a refused file loading the init patch;
+- a load without part A winning.
+
+One more break, posting the loaded patch twice, changed nothing a test could see. A post replaces a load no block has taken yet ([patch_load.hpp](../../libs/interop/anoesis_interop/presets/patch_load.hpp)), so two identical posts in a row are one load: the break is equivalent, not missed. Another break was written wrongly at first: it left `numberForm` unused, and the compiler refused it. It was rewritten and caught.
+
+The codec is the prototype's, so stage 1's measurements stand (table 1: 8.8 KB, a save in 0.52 ms, a load in 0.29 ms). Nothing a host sees changed, so pluginval and auval run as before.
 
 ## What this pushes on
 

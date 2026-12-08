@@ -27,6 +27,8 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
+#include <string>
 #include <vector>
 
 namespace brutalis
@@ -234,6 +236,16 @@ public:
     /// The patch the instance holds now: every row's host value, every menu
     /// (the patch's cells). Any thread.
     [[nodiscard]] anoesis::interop::Patch patch() const;
+
+    // Presets (docs/interop/preset-format.md#as-built).
+
+    /// The patch the instance holds now as a preset file's text, with
+    /// `meta` (its build set to this build's version). Any thread.
+    [[nodiscard]] std::string savePreset(anoesis::interop::PresetMetadata meta) const;
+    /// A preset file's bytes: decoded, migrated, part A's amp envelope
+    /// winning if the link is on, then one load() over the locks. A refused
+    /// file changes nothing and its report says why. The message thread.
+    anoesis::interop::PresetLoad loadPreset(std::span<const char> bytes);
     /// Loads the audio thread took, and the timer, since construction. Read
     /// them only while no block is processed.
     [[nodiscard]] std::size_t loadsByAudio() const noexcept

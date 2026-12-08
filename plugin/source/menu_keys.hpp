@@ -7,10 +7,14 @@
 // each tied to its enum by static_asserts: one row per enum value, in the
 // enum's order; keys unique and in a-z 0-9 . _; a lookup by key, never by
 // label. The arpeggiator's modes and the distortion's types take their keys
-// from libs/dsp's registries. Every key is in the tracked list
+// from libs/dsp's registries. The other menu rows' keys (M1.10 task 1;
+// docs/interop/preset-format.md#as-built) are tied to their labels, one per
+// entry in the menu's order. Every key is in the tracked list
 // tests/golden/parameters/menu_keys.txt: permanent once released.
 
 #pragma once
+
+#include "parameter_laws.hpp"
 
 #include <anoesis/dsp/effects/distortion.hpp>
 #include <anoesis/dsp/modulation/registry.hpp>
@@ -21,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace brutalis::menus
@@ -184,6 +189,144 @@ template <typename E, std::size_t N>
 [[nodiscard]] constexpr std::string_view distortionTypeKey(anoesis::dsp::effects::DistortionType t) noexcept
 {
     return anoesis::dsp::effects::distortionTypeRow(t).key;
+}
+
+// ---------------------------------------------------------------------------
+// The menu rows a preset stores by key (M1.10 task 1): one key per label, in
+// the menu's order. The phaser's LFO rate isn't one: it is a position in the
+// note list, stored as its host value.
+
+inline constexpr std::array<std::string_view, 8> oscWaveKeys{
+    "sine", "saw", "triangle", "pulse", "hpulse", "qpulse", "trisaw", "noise",
+};
+inline constexpr std::array<std::string_view, 11> lfoWaveKeys{
+    "sine", "saw", "ramp", "triangle", "pulse", "hpulse", "qpulse", "trisaw", "lorenz", "sample_hold", "smooth",
+};
+/// Filter A's input (A, A+B, -) and filter B's (B, B+A, -): its own part,
+/// both, none.
+inline constexpr std::array<std::string_view, 3> filterInputKeys{"own", "both", "none"};
+inline constexpr std::array<std::string_view, 4> filterTypeKeys{"bypass", "lowpass", "bandpass", "highpass"};
+inline constexpr std::array<std::string_view, 2> filterSlopeKeys{"db12", "db24"};
+inline constexpr std::array<std::string_view, 2> portamentoModeKeys{"slide", "normal"};
+inline constexpr std::array<std::string_view, 2> chorusModeKeys{"single", "dual"};
+inline constexpr std::array<std::string_view, 2> eqModeKeys{"one_pole", "two_pole"};
+
+inline constexpr auto arpModeKeys = []
+{
+    std::array<std::string_view, anoesis::dsp::sequencing::modeCount> keys{};
+    for (std::size_t m = 0; m < keys.size(); ++m)
+    {
+        keys[m] = arpModeKey(static_cast<anoesis::dsp::sequencing::ArpMode>(m));
+    }
+    return keys;
+}();
+inline constexpr auto arpVelocityKeys = []
+{
+    std::array<std::string_view, velocityModeKeys.size()> keys{};
+    for (std::size_t v = 0; v < keys.size(); ++v)
+    {
+        keys[v] = velocityModeKeys[v].key;
+    }
+    return keys;
+}();
+inline constexpr auto distortionTypeKeys = []
+{
+    std::array<std::string_view, anoesis::dsp::effects::distortionTypeCount> keys{};
+    for (std::size_t t = 0; t < keys.size(); ++t)
+    {
+        keys[t] = distortionTypeKey(static_cast<anoesis::dsp::effects::DistortionType>(t));
+    }
+    return keys;
+}();
+
+/// Keys valid and unique.
+template <std::size_t N>
+[[nodiscard]] constexpr bool keyListValid(const std::array<std::string_view, N>& keys) noexcept
+{
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        if (!keyCharactersValid(keys[i]))
+        {
+            return false;
+        }
+        for (std::size_t j = 0; j < i; ++j)
+        {
+            if (keys[i] == keys[j])
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static_assert(oscWaveKeys.size() == oscWaveLabels.size() && keyListValid(oscWaveKeys));
+static_assert(lfoWaveKeys.size() == lfoWaveLabels.size() && keyListValid(lfoWaveKeys));
+static_assert(filterInputKeys.size() == filterAInputLabels.size() && keyListValid(filterInputKeys));
+static_assert(filterInputKeys.size() == filterBInputLabels.size());
+static_assert(filterTypeKeys.size() == filterTypeLabels.size() && keyListValid(filterTypeKeys));
+static_assert(filterSlopeKeys.size() == filterSlopeLabels.size() && keyListValid(filterSlopeKeys));
+static_assert(portamentoModeKeys.size() == portamentoModeLabels.size() && keyListValid(portamentoModeKeys));
+static_assert(chorusModeKeys.size() == chorusModeLabels.size() && keyListValid(chorusModeKeys));
+static_assert(eqModeKeys.size() == eqModeLabels.size() && keyListValid(eqModeKeys));
+static_assert(arpModeKeys.size() == arpModeLabels.size() && keyListValid(arpModeKeys));
+static_assert(arpVelocityKeys.size() == arpVelocityLabels.size() && keyListValid(arpVelocityKeys));
+static_assert(distortionTypeKeys.size() == distortionTypeLabels.size() && keyListValid(distortionTypeKeys));
+
+/// A menu row's keys, by the labels the table gives it: empty for a row that
+/// isn't a menu of names.
+[[nodiscard]] constexpr std::span<const std::string_view> menuRowKeys(std::span<const std::string_view> labels) noexcept
+{
+    const auto* l = labels.data();
+    if (l == nullptr)
+    {
+        return {};
+    }
+    if (l == oscWaveLabels.data())
+    {
+        return oscWaveKeys;
+    }
+    if (l == lfoWaveLabels.data())
+    {
+        return lfoWaveKeys;
+    }
+    if (l == filterAInputLabels.data() || l == filterBInputLabels.data())
+    {
+        return filterInputKeys;
+    }
+    if (l == filterTypeLabels.data())
+    {
+        return filterTypeKeys;
+    }
+    if (l == filterSlopeLabels.data())
+    {
+        return filterSlopeKeys;
+    }
+    if (l == portamentoModeLabels.data())
+    {
+        return portamentoModeKeys;
+    }
+    if (l == chorusModeLabels.data())
+    {
+        return chorusModeKeys;
+    }
+    if (l == eqModeLabels.data())
+    {
+        return eqModeKeys;
+    }
+    if (l == arpModeLabels.data())
+    {
+        return arpModeKeys;
+    }
+    if (l == arpVelocityLabels.data())
+    {
+        return arpVelocityKeys;
+    }
+    if (l == distortionTypeLabels.data())
+    {
+        return distortionTypeKeys;
+    }
+    return {};
 }
 
 } // namespace brutalis::menus

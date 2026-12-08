@@ -23,3 +23,6 @@
 # Patches against upstream sources keep their bytes: JUCE's VST3 wrapper has
 # CRLF line endings, and a normalised patch no longer applies to it.
 *.patch -text
+
+# The preset corpus keeps its bytes: each file is loaded as first written.
+tests/golden/presets/** -text

@@ -4,7 +4,8 @@
 # key; a new entry's key is added here in the same change that adds it.
 # tests/plugin/menu_keys_test.cpp checks the plugin's menus against this list.
 # The arpeggiator's modes and the distortion's types are libs/dsp's registries'
-# keys.
+# keys. The menu rows' keys from osc_wave on were added in M1.10 task 1
+# (docs/interop/preset-format.md#as-built); filter_input is both filters'.
 destination none
 destination osc.volume.a
 destination osc.volume.b
@@ -65,3 +66,37 @@ distortion_type foldback
 distortion_type clip
 distortion_type decimate
 distortion_type bitcrush
+osc_wave sine
+osc_wave saw
+osc_wave triangle
+osc_wave pulse
+osc_wave hpulse
+osc_wave qpulse
+osc_wave trisaw
+osc_wave noise
+lfo_wave sine
+lfo_wave saw
+lfo_wave ramp
+lfo_wave triangle
+lfo_wave pulse
+lfo_wave hpulse
+lfo_wave qpulse
+lfo_wave trisaw
+lfo_wave lorenz
+lfo_wave sample_hold
+lfo_wave smooth
+filter_input own
+filter_input both
+filter_input none
+filter_type bypass
+filter_type lowpass
+filter_type bandpass
+filter_type highpass
+filter_slope db12
+filter_slope db24
+portamento_mode slide
+portamento_mode normal
+chorus_mode single
+chorus_mode dual
+eq_mode one_pole
+eq_mode two_pole
