@@ -5,9 +5,9 @@ M1.10 task 1 (D7): the file a Brutalis preset is saved in and loaded from, and t
 - **Theory:** what a preset format must settle (the encoding, the numbers, the units, how entries are named, versioning and migration, tolerance, robustness, file names), each in general before this codebase.
 - **The evidence:** Sylenth1's `.fxp` as a third-party template reads it, three open-source synths' formats, what JUCE 9.0.5's XML, JSON and `ValueTree` code does, and what the plugin already has (the session's codec, M1.9 task 4).
 - **The prototype:** one generic codec with every candidate as a setting, on a toy table with a version 1 and a version 2, and on Brutalis's table and the plugin as built.
-- **What it measured**, the **recommendations** for the project owner (four of them choices), what stage 2 needs, and what this pushes on.
+- **What it measured**, the **recommendations** for the project owner (four of them choices), **the project owner's decision**, what stage 2 needs, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-07). Waiting for the project owner's decision.
+**Status:** stage 1 done (2026-12-07). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-07)); stage 2 builds it.
 
 ## Theory
 
@@ -323,6 +323,26 @@ The report ([preset_report.cpp](../../tests/plugin/preset_report.cpp), hidden, `
 | `voice.portamento_mode` | `slide`, `normal` |
 | `fx.chorus.mode` | `single`, `dual` |
 | `fx.eq.mode` | `one_pole`, `two_pole` |
+
+## The project owner's decision (2026-12-07)
+
+The project owner chose every recommendation ("do every recommendation"; Decisions log), the four choices included:
+- **The encoding (1): XML**, the session's document type, written as text: one element per section, one attribute per entry on its own line, LF line endings, UTF-8 with its header.
+- **Numbers (2): the shortest text that reads back to the float**, 1 to 9 significant digits in the classic locale, checked at save against the loader's own reader.
+- **The units (3): the host value** (0–1). A change of a row's range or a law row's law gets a migration step and a corpus file.
+- **The menu rows (4): by key**, all 18 menus of names, with the 15 provisional keys as listed above, added to the tracked list in stage 2 and permanent once released. The phaser's LFO rate stays a host value.
+- **The cells (5):** the 20 modulation menus and the AmpEnv link by key under their session names.
+- **What a preset holds (6):** `format`; `meta` (name, author, category, comment, build); `rows`; `menus`. Not the interface state, the instance's settings, the locks or the seed.
+- **Versioning and migration (7):** an integer `format` starting at 1; an ordered step for each change in meaning; unknown names and sections skipped and counted, a missing row at the init patch's value, a cell's unknown key as "-", a menu row's unknown key at the row's default, a value outside 0–1 clamped.
+- **A newer format (8):** what this build knows is loaded, and the load is reported as newer.
+- **A bad value (9): the whole file refused**, with the reason, and nothing changed: a non-number, a value not finite or past a float's range, a row or menu twice, text that isn't UTF-8, no format version, more than 1 MiB.
+- **Robustness (10):** read whole, at most 1 MiB, UTF-8 checked, parsed from text with no input source; a fuzz test of every format version.
+- **The loader's rules (11): part A wins** for the AmpEnv link, in the patch the loader builds, then one `load()`.
+- **The file (12): `.brutalis`**, the root `brutalis_preset`, the file named by the candidate's rule (table 6).
+- **The codec's split (13):** the generic codec in `libs/interop`; Brutalis's layout, migrations (none at format 1), link rule, extension and the processor's `savePreset()` and `loadPreset()` in `plugin/`.
+- **The corpus (14):** `tests/golden/presets/format-1/`, written by the stage-2 build, never regenerated.
+
+The prototype's `Settings{}` defaults already are these choices, so they don't change.
 
 ## What stage 2 needs
 
