@@ -7,7 +7,7 @@ M1.10 task 4: the actions that change a patch or the bank, short of loading a fi
 - **The prototype:** a generic randomizer, the bank's edits, an edited test, a panel codec and two clipboards on a toy table, and Brutalis's scopes, panels, twins and two Reset references in front of task 3's processor.
 - **What it measured**, **the recommendations** for the project owner (five of them choices), and what this pushes on.
 
-**Status:** stage 1 done (2026-12-11). Awaiting the project owner's decision.
+**Status:** stage 1 done (2026-12-11). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-11)); stage 2 builds it.
 
 ## Theory
 
@@ -291,6 +291,28 @@ Each edit is applied to the bank as its file holds it. The timing covers the edi
 - 5, Edited: by the unlocked rows only, or by every row;
 - 6, the bank's edits: shifting within the sub-bank, or across the bank;
 - 7, the clipboard: the system's, the process's, or the instance's.
+
+## The project owner's decision (2026-12-11)
+
+The project owner chose every recommendation ("do recommended"; Decisions log), the five choices included:
+- **Each action (1): one patch built from the patch playing, and one `load()`** over the locks, an edit of the current slot. **Clear (2): the init patch, named "Init".**
+- **Randomize (3): the balanced scope.** Every row and menu but Main Volume, Polyphony, Bend Range and Sync, never the link's switch; each menu over its real entries; the guards and caps; the sounding oscillators scaled to total one at full volume; part B's amp envelope taking part A's draw with the link on; the name kept; one generator per instance, seeded from the instance's seed.
+- **Reset (4): to the preset last loaded into the slot**, by the bank, a preset file, or the bank's Paste or Insert; a bank saved makes every slot's reference what was saved. Loaded with part A winning, its name included. The session holds the references that differ from the bank file.
+- **Edited (5): by the rows and menus no lock holds**, bit for bit against the reference.
+- **The bank's edits (6): Insert and Delete shift within the slot's sub-bank**, Insert dropping the sub-bank's last preset, Delete leaving the init preset at its end.
+- **The clipboard (7): the system clipboard, as text in D7's format**, reached through an interface; a paste refused whole if the text isn't ours, is another panel's, or is damaged.
+- The panel menus (8), Copy To (9), the rename rule (10), the names (11), the split (12), the tests (13) and the demo (14) as recommended.
+
+## What stage 2 needs
+
+- **`libs/interop`**, knowing nothing about Brutalis:
+  - **a seeded generator and a randomizer** over row and cell draws and mirrors, each row and cell consuming one draw whether drawn or kept;
+  - **the bank's edits**: paste, insert and delete on a bank, shifting within a range;
+  - **`differences()`** between two patches, leaving out the locked rows and cells;
+  - **the panel codec**: a panel's rows and cells as a D7 document under a root the caller names, read back through the preset codec's checks, refused whole on any problem; `copyRows()` between pairs of rows;
+  - **the clipboard interface**, and a rename rule for a preset's name.
+- **`plugin/`**: Randomize's kept rows, guards, caps and balance; the eight panels and their rows; the twins; the references per slot and the session's section for them; the processor's calls (`clear()`, `randomize()`, `reset()`, `edited()`, `copyToPart()`, `copyTo()`, `copyPreset()`, `pastePreset()`, `insertPreset()`, `deletePreset()`, `copyPanel()`, `pastePanel()`, `initPanel()`, the rename rule in `renameProgram()`); a system clipboard over `juce::SystemClipboard`; `action_names.txt`, tracked.
+- **Tests**, each run first against an inert stub: the generic parts on the toy table; the prototype's cases against the processor as built; a session with references and edits saved and restored to the bit; `tsan` with the bank's edits on the message thread while program changes arrive; the names on the tracked list.
 
 ## What this pushes on
 
