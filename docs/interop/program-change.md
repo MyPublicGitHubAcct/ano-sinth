@@ -7,7 +7,7 @@ M1.10 task 3: what a MIDI program change selects, how a bank select picks the su
 - **The prototype:** a reader of program changes, bank selects and the learned program and bank CCs under each candidate rule, a lock-free mailbox, and a router in front of task 2's processor with two hand-offs.
 - **What it measured**, **the recommendations** for the project owner (four of them choices), and what this pushes on.
 
-**Status:** stage 1 done (2026-12-11). Awaiting the project owner's decision.
+**Status:** stage 1 done (2026-12-11). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-11)); stage 2 builds it.
 
 ## Theory
 
@@ -248,6 +248,26 @@ Resolving one slot is cheap enough for the audio thread: it is the same `resolve
 | 12 | **The demo** | PC1–PC7 (inventory §11). | The sources leave the channel, a bank select alone, held notes and v3.077's option unsaid. | | |
 
 **Choices for the project owner:** 1 (what a program change selects: the bank select's sub-bank, the current sub-bank, or the first 128), 3 (the switch: per user or per instance), 4 (bank select: CC 0 or CC 32, CC 0 only, or 14-bit), 6 (the hand-off: on the audio thread from a prepared bank, or the timer).
+
+## The project owner's decision (2026-12-11)
+
+The project owner chose every recommendation ("do recommended"; Decisions log), the four choices included:
+- **What a program change selects (1): program n of the sub-bank the last bank select chose, else of the sub-bank playing.** A bank select's choice stands for later program changes. The program already playing does nothing.
+- **The channel (2): every channel.**
+- **The switch (3): per user**, `midi_program_changes` in the settings file, on for a new user. Off, program changes, bank selects and the learned program and bank CCs are ignored, and CC 0 and CC 32 are ordinary CCs. A host's own selection (`setCurrentProgram()`) isn't affected.
+- **Bank select (4): CC 0's value names the sub-bank (0–3), or CC 32's while CC 0 is 0**; a new CC 0 resets CC 32; a value past the fourth sub-bank chooses nothing; a bank select alone loads nothing. Behind its own per-user switch, `midi_bank_select`, on for a new user. While it is on, CC 0 and CC 32 are taken before the CC map: not learnable, not mapped, not the engine's.
+- **The learned CCs (5):** the learned program CC is a program change, the learned bank CC a bank select; two new targets, `program_next` and `program_previous`, each stepping the program when its CC rises to 64 or above from below, wrapping the bank.
+- **The hand-off (6): the selection made on the audio thread from a prepared bank**, published lock-free by the message thread with the locks; the edit left copied into preallocated storage, the new slot published at once; the kept edit and the host told by the message thread at its next tick. A selection from the message thread still goes through `load()`.
+- **Several changes (7): the last wins. Held notes (8): kept. The host (9): told once per selection that changed the program.** The split (10), the tests (11) and the demo (12) as recommended.
+
+## What stage 2 needs
+
+- **`libs/interop`**, knowing nothing about Brutalis:
+  - **a reader** of program changes, bank selects and the learned program, bank and step CCs under the two switches, giving the block's last request;
+  - **the slot a request selects**, against the slot playing;
+  - **a switch on the audio thread's side**: the bank's patches and the locks, published by the message thread without a lock; the slot playing and whether the rows are yet its patch, in one atomic word both threads change only by compare-and-swap; the edits the audio thread keeps, in a fixed ring the message thread drains in order, which the audio thread also reads for a slot it left and comes back to before the message thread has caught up; a replaced bank dropping the old bank's kept edits.
+- **`plugin/`**: the two switches' keys in the settings file; `program_next` and `program_previous` among the map's targets; the processor reading the block's program changes before its CCs, CC 0 and CC 32 taken before the map; a selection before the block, applied as a load is; the bank republished whenever a slot or a lock changes; the kept edits and the host told from the timer; the slot playing and the session reading the published slot.
+- **Tests**, each run first against an inert stub: the reader and the switch on a toy bank; the prototype's cases against the processor as built; a render with the message thread's ticks after every block and with none, the same to the bit; a program change with no message thread, its load applied in its block and its bookkeeping at the next tick; `tsan` with the message thread selecting while program changes arrive; no allocation on the audio thread at a program change.
 
 ## What this pushes on
 
