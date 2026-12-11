@@ -6,6 +6,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,15 +23,38 @@ struct SessionEntry
     std::optional<double> number; ///< set when added as a number; read back from `text`
 };
 
+struct SessionSection;
+
+/// A section's children: a vector of sections, copied without recursion
+/// (the copy walks the tree with a list of its own), so a document's depth
+/// is never the stack's.
+class SessionSections : public std::vector<SessionSection>
+{
+public:
+    using std::vector<SessionSection>::vector;
+    SessionSections() = default;
+    SessionSections(const SessionSections& other);
+    SessionSections(SessionSections&& other) noexcept = default;
+    SessionSections& operator=(const SessionSections& other);
+    SessionSections& operator=(SessionSections&& other) noexcept = default;
+    ~SessionSections() = default;
+};
+
 /// A named group of entries: one element of the session's XML, its entries
-/// the element's attributes.
+/// the element's attributes, its children the elements nested in it (a
+/// preset's sections, a bank's presets).
 struct SessionSection
 {
     std::string name;
     std::vector<SessionEntry> entries;
+    SessionSections children;
 
     void addNumber(std::string entry, double value);
     void addText(std::string entry, std::string value);
+    /// A new child section, appended.
+    SessionSection& addChild(std::string child);
+    /// The first child section by name; null if there is none.
+    [[nodiscard]] const SessionSection* child(std::string_view wanted) const noexcept;
 
     /// An entry's number: as added, or its text read back; none if there is
     /// no such entry or its text isn't a number.
@@ -48,7 +72,7 @@ struct SessionSection
 struct SessionState
 {
     int version = 0;
-    std::vector<SessionSection> sections;
+    SessionSections sections;
 
     /// A new section, appended.
     SessionSection& add(std::string name);
@@ -56,12 +80,20 @@ struct SessionState
     [[nodiscard]] const SessionSection* find(std::string_view name) const noexcept;
 };
 
+/// A section as an XML element: its entries as attributes (a number as JUCE's
+/// shortest text for the double), its children as nested elements.
+[[nodiscard]] std::unique_ptr<juce::XmlElement> sectionElement(const SessionSection& section);
+/// An element as a section: its attributes as text entries, each nested
+/// element a child (text between elements skipped).
+[[nodiscard]] SessionSection sectionOf(const juce::XmlElement& element);
+
 /// The state under a root element named `root`, with the version as its
 /// attribute.
 [[nodiscard]] juce::MemoryBlock encodeSession(const SessionState& state, std::string_view root);
 
 /// Nothing for data that isn't a session under `root` (another plugin's, a
-/// broken block, nothing at all). Elements nested in a section are skipped.
+/// broken block, nothing at all). Elements nested in a section are its
+/// children.
 [[nodiscard]] std::optional<SessionState> decodeSession(const void* data, std::size_t size, std::string_view root);
 
 } // namespace anoesis::interop

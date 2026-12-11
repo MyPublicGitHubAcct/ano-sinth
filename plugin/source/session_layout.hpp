@@ -60,13 +60,20 @@ namespace session
 {
 
 inline constexpr std::string_view root = "brutalis_session";
-inline constexpr int version = 1;
+/// 2 since M1.10 task 2: the patch as a preset, the program and the
+/// bank. Version 1 (the rows and menus as sections) is still read.
+inline constexpr int version = 2;
 
 inline constexpr std::string_view engineSection = "engine";
 inline constexpr std::string_view rowsSection = "rows";
 inline constexpr std::string_view menusSection = "menus";
 inline constexpr std::string_view interfaceSection = "interface";
 inline constexpr std::string_view settingsSection = "settings";
+/// The bank and the program (M1.10 task 2; docs/interop/banks.md#as-built):
+/// the bank file's path as this system wrote it, and the program number from
+/// 1. The patch is a preset section (presets::root) since version 2, and the
+/// slots this instance changed a bank section (banks::root).
+inline constexpr std::string_view programSection = "program";
 
 inline constexpr std::string_view seedName = "seed";
 inline constexpr std::string_view soloName = "ui.solo";
@@ -76,6 +83,8 @@ inline constexpr std::string_view tuneName = "settings.master_tune";
 inline constexpr std::string_view driftName = "settings.drift";
 inline constexpr std::string_view realtimeName = "settings.oversampling.realtime";
 inline constexpr std::string_view renderName = "settings.oversampling.render";
+inline constexpr std::string_view bankFileName = "bank_file";
+inline constexpr std::string_view programNumberName = "number";
 /// The AmpEnv A/B link's switch, a patch cell saved among the menus as
 /// linkOn or linkOff (docs/interop/amp-envelope-link.md#as-built).
 inline constexpr std::string_view linkName = "amp_env.link";

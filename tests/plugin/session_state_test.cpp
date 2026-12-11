@@ -12,10 +12,12 @@
 #include "state_candidates.hpp"
 
 #include "allocation_counter.hpp"
+#include "bank_layout.hpp"
 #include "instance_settings.hpp"
 #include "menu_keys.hpp"
 #include "parameter_table.hpp"
 #include "plugin_processor.hpp"
+#include "preset_layout.hpp"
 #include "session_layout.hpp"
 
 #include <anoesis/dsp/modulation/registry.hpp>
@@ -456,7 +458,7 @@ TEST_CASE("Session state: a session load: unknown names skipped, missing rows at
     p.setSettings(brutalis::InstanceSettings{.masterTuneHz = 450.0f});
 
     io::SessionState s;
-    s.version = 2; // a newer build's: what this build knows still loads
+    s.version = 3; // a newer build's: what this build knows still loads
     s.add("engine").addText("seed", "zz-not-hex");
     auto& rows = s.add("rows");
     rows.addNumber("filter.a.resonance", 0.4);
@@ -710,22 +712,35 @@ TEST_CASE("Session state: the session's persisted names are in the tracked list"
         // Removed or renamed: names are permanent once released.
         CHECK(inPlugin.contains(n));
     }
-    // The session holds exactly these and the rows.
+    // The session holds exactly these but version 1's menus, which are the
+    // preset's since version 2 (M1.10 task 2): the patch is a preset section
+    // and the changed slots a bank section, each with only its format of its
+    // own (their names are the preset's and the bank's tracked lists).
     brutalis::PluginProcessor p{seeded(1)};
     const auto data = stateOf(p);
     const auto s = io::decodeSession(data.getData(), data.getSize(), brutalis::session::root);
     REQUIRE(s.has_value());
-    std::size_t entries = 0;
+    std::set<std::pair<std::string, std::string>> written;
     for (const auto& section : s.value_or(io::SessionState{}).sections)
     {
+        if (section.name == brutalis::presets::root || section.name == brutalis::banks::root)
+        {
+            CHECK(section.entries.size() == 1);
+            CHECK(section.text(io::preset_names::format).has_value());
+            continue;
+        }
+        CHECK(section.children.empty());
         for (const auto& e : section.entries)
         {
-            const bool isRow = section.name == brutalis::session::rowsSection;
-            CHECK((isRow || list.contains({section.name, e.name})));
-            ++entries;
+            CAPTURE(section.name, e.name);
+            CHECK(list.contains({section.name, e.name}));
+            CHECK(written.insert({section.name, e.name}).second);
         }
     }
-    CHECK(entries == rowCount() + list.size());
+    auto expected = list;
+    std::erase_if(expected, [](const auto& n) { return n.first == brutalis::session::menusSection; });
+    CHECK(written == expected);
+    CHECK(s.value_or(io::SessionState{}).find(brutalis::session::rowsSection) == nullptr);
 }
 
 TEST_CASE("Session state: nothing allocates in a block: cells and readouts changing every block", "[plugin][state]")

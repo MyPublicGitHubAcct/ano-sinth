@@ -103,6 +103,30 @@ bool SettingsStore::saveDefaultLocks(std::string_view text)
     return settings.save();
 }
 
+std::string SettingsStore::contentFolder() const
+{
+    return settings.text(contentFolderKey).value_or(std::string{});
+}
+
+std::string SettingsStore::defaultBank() const
+{
+    return settings.text(defaultBankKey).value_or(std::string{});
+}
+
+bool SettingsStore::setContentFolder(std::string_view path)
+{
+    settings.setNumber(versionKey, 1.0);
+    settings.setText(contentFolderKey, path);
+    return settings.save();
+}
+
+bool SettingsStore::setDefaultBank(std::string_view path)
+{
+    settings.setNumber(versionKey, 1.0);
+    settings.setText(defaultBankKey, path);
+    return settings.save();
+}
+
 void SettingsStore::reload()
 {
     settings.reload();

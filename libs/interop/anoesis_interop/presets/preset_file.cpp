@@ -419,6 +419,37 @@ PresetLoad presetFromDocument(const PresetLayout& layout, SessionState doc, std:
     return out;
 }
 
+SessionSection presetSection(const PresetLayout& layout, const Preset& preset)
+{
+    auto doc = presetDocument(layout, preset);
+    const int format = doc.version;
+    SessionSection section{.name = layout.root, .entries = {}, .children = std::move(doc.sections)};
+    section.addText(std::string{names::format}, std::to_string(format));
+    return section;
+}
+
+PresetLoad presetFromSection(const PresetLayout& layout, const SessionSection& section,
+                             std::span<const PresetMigration> migrations)
+{
+    const auto format = section.text(names::format);
+    if (section.name != layout.root || !format.has_value())
+    {
+        PresetLoad refused;
+        refused.report.error = "not a preset";
+        return refused;
+    }
+    // As readPresetDocument() reads the root's attribute.
+    SessionState doc;
+    doc.version = presetText(format.value_or("")).getIntValue();
+    doc.sections.reserve(section.children.size());
+    for (const auto& child : section.children)
+    {
+        // A document's sections hold entries only.
+        doc.sections.push_back(SessionSection{.name = child.name, .entries = child.entries, .children = {}});
+    }
+    return presetFromDocument(layout, std::move(doc), migrations);
+}
+
 std::string encodePreset(const PresetLayout& layout, const Preset& preset)
 {
     return writePresetDocument(presetDocument(layout, preset), layout.root);

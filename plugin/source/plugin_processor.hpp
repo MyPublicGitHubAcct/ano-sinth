@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "bank_layout.hpp"
 #include "engine_feed.hpp"
 #include "engine_outputs.hpp"
 #include "instance_settings.hpp"
@@ -29,6 +30,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace brutalis
@@ -257,6 +259,56 @@ public:
         return timerLoads;
     }
 
+    // Banks and the host's programs (docs/interop/banks.md#as-built). The
+    // message thread, or a host's thread for its own program calls.
+
+    /// Where the instance's bank came from, as its last bank load, session
+    /// restore or construction found it.
+    struct BankReport
+    {
+        /// The bank file was read. False: none was named, or it was missing
+        /// or refused, and the bank is the init bank (under the session's name
+        /// and with its slots, after a restore).
+        bool found = false;
+        std::vector<std::size_t> refusedSlots; ///< presets the file held that were refused, at the init preset
+        std::string error;                     ///< why the named file wasn't read; empty if none was named
+    };
+
+    /// The slot the host's program and the LCD show, 0 to 511.
+    [[nodiscard]] std::size_t currentProgram() const;
+    /// A slot's preset's name; empty past the bank.
+    [[nodiscard]] std::string programName(std::size_t slot) const;
+    /// Selects a slot: the patch now stays in the current slot (unless a
+    /// load not yet taken would have replaced it), then the slot's preset,
+    /// part A's amp envelope winning, as one load(); the host told. The
+    /// current slot, or one past the bank, changes nothing: false.
+    bool selectProgram(std::size_t slot);
+    /// The next and previous slot, wrapping across the whole bank.
+    bool nextProgram();
+    bool previousProgram();
+    /// The first slot whose preset has `name`, case ignored.
+    [[nodiscard]] std::optional<std::size_t> findProgram(std::string_view name) const;
+    /// Renames a slot's preset. False past the bank.
+    bool renameProgram(std::size_t slot, std::string name);
+    /// The instance's bank: its file's, with every edit kept in its slot (not
+    /// the current slot's edit since it was selected: that is patch()).
+    [[nodiscard]] anoesis::interop::Bank bank() const;
+    /// The bank's file; none (a default File) for a bank no file holds.
+    [[nodiscard]] juce::File bankFile() const;
+    /// A bank file, read once per process: every slot its preset, the
+    /// current slot's playing (its number kept). Refused or missing, nothing
+    /// changes; the report says why.
+    BankReport loadBank(const juce::File& file);
+    /// The bank, with the current slot's edit, written to `file` through a
+    /// temporary file; then the bank's file. False if it couldn't be written.
+    bool saveBank(const juce::File& file);
+    /// Preset files into consecutive slots from the current one, the current
+    /// one then playing if its file loaded; a refused file leaves its slot.
+    anoesis::interop::FilesLoad loadPresetFiles(std::span<const juce::File> files);
+    /// The bank files in the user's banks folder, in natural order.
+    [[nodiscard]] std::vector<juce::File> bankFiles() const;
+    [[nodiscard]] BankReport lastBankLoad() const;
+
     // The AmpEnv A/B link (docs/interop/amp-envelope-link.md#as-built).
 
     /// The switch, the message thread. On: the part shown (Part select)
@@ -399,6 +451,23 @@ private:
     /// engine set at once; else on the message thread, the host told.
     void applyLoad(const anoesis::interop::ResolvedLoad& l, bool audio);
     void setPatchCell(std::size_t cell, float value) noexcept;
+    /// Version 1's patch: the rows and menus as sections of their own.
+    void restoreSections(const anoesis::interop::SessionState& state);
+    /// Version 2's: a preset section, then `exact`, the rows section of the
+    /// rows a preset can't hold exactly (left between their steps), if any.
+    void restorePatch(const anoesis::interop::SessionSection& section, const anoesis::interop::SessionSection* exact);
+    /// The bank file, the program and the changed slots; a session from
+    /// before banks keeps the instance's.
+    void restorePrograms(const anoesis::interop::SessionState& state);
+    /// A new instance's bank: the user's default bank file, else the init
+    /// bank.
+    void openDefaultBank();
+    /// Selects a slot; the host told if it didn't ask.
+    bool select(std::size_t slot, bool notifyHost);
+    /// The patch into the current slot, unless a load no block has taken
+    /// means the rows aren't the slot's: a selection drops such a load, a
+    /// save leaves it to play. programAccess held.
+    void keepEdit(bool drop);
 
     std::optional<juce::SharedResourcePointer<SettingsStore>> userStore;
     SettingsStore* store;
@@ -450,6 +519,16 @@ private:
     /// and a CC's are mirrored as they arrive, a changed row in the drain;
     /// a load's and a restore's rows are marked so the drain skips them.
     anoesis::interop::RowLink link;
+    // Banks and the host's programs: the message thread's, and a save's.
+    juce::SharedResourcePointer<banks::SharedCache> bankCache;
+    mutable std::mutex programAccess; ///< guards what follows
+    anoesis::interop::Bank programs;  ///< the instance's bank, every kept edit in its slot
+    /// The bank as its file holds it (or the init bank): a slot that differs
+    /// is a changed slot, held by the session.
+    std::shared_ptr<const anoesis::interop::Bank> programBase;
+    std::string programPath; ///< the bank file's, as this system or the session's wrote it; empty for none
+    std::size_t currentSlot = 0;
+    BankReport bankReport;
     // Last, so it stops before the rest goes (the destructor stops it first).
     juce::TimedCallback tick{[this] { messageTick(); }};
 

@@ -33,3 +33,5 @@ settings settings.master_tune
 settings settings.drift
 settings settings.oversampling.realtime
 settings settings.oversampling.render
+program bank_file
+program number

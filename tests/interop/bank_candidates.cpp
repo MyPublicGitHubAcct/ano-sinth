@@ -68,7 +68,7 @@ io::SessionState documentOf(const juce::XmlElement& element)
     return doc;
 }
 
-io::Preset initPreset(const io::PresetLayout& layout)
+io::Preset initialPreset(const io::PresetLayout& layout)
 {
     io::Preset p;
     p.meta.name = "Init";
@@ -204,7 +204,7 @@ Bank initBank(const io::PresetLayout& layout, std::string name)
 {
     Bank b;
     b.name = std::move(name);
-    b.presets.assign(slots, initPreset(layout));
+    b.presets.assign(slots, initialPreset(layout));
     return b;
 }
 

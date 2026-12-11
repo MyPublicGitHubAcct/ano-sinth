@@ -236,7 +236,9 @@ TEST_CASE("Brutalis banks: a program selected just before a session restore", "[
     // The host restores a project right after something selected a program
     // (a VST3 host's program parameter, pluginval's state tests set every
     // automatable parameter at random, the Program one included): the load
-    // waits in the slot for the next block, and the restore doesn't drop it.
+    // waits in the slot for the next block. Stage 1 found the restore didn't
+    // drop it; since stage 2 it does (docs/interop/banks.md#as-built), so the
+    // project reopens as saved either way.
     for (const bool reassert : {false, true})
     {
         const lk::Instance inst{seed, block};
@@ -255,9 +257,10 @@ TEST_CASE("Brutalis banks: a program selected just before a session restore", "[
         (void)pg::restoreSession(*inst.processor, saved, readerOf(nullptr), reassert);
         CHECK(sameBits(inst.processor->patch(), savedPatch)); // the restore, at once
         (void)render(*inst.processor, 1, false);
-        // The next block takes the waiting load: the program selected before
-        // the restore overwrites it, unless the restore posted its own.
-        CHECK(sameBits(inst.processor->patch(), savedPatch) == reassert);
+        // Before stage 2 the next block took the waiting load, the program
+        // selected before the restore overwriting it unless the restore
+        // posted its own. Now the restore drops it.
+        CHECK(sameBits(inst.processor->patch(), savedPatch));
     }
 }
 

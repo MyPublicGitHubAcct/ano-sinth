@@ -75,6 +75,8 @@ std::vector<std::pair<std::string, std::string>> names()
     {
         all.emplace_back(settingsSection, n);
     }
+    all.emplace_back(programSection, bankFileName);
+    all.emplace_back(programSection, programNumberName);
     return all;
 }
 

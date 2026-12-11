@@ -1,0 +1,24 @@
+# Brutalis's bank file and where the user's files live: its root element,
+# extension, attributes, sections and metadata names, the folders and the
+# per-user settings, "<kind> <name>". Permanent once released
+# (docs/interop/banks.md#as-built): never remove, rename or reuse one; a new
+# name is added here in the same change that adds it. Each preset in a bank is
+# the preset file's document (preset_names.txt) with its slot.
+# tests/plugin/bank_test.cpp checks the format against this list.
+root brutalis_bank
+extension .brutalisbank
+attribute format
+section meta
+meta name
+meta author
+meta comment
+section sub_bank
+attribute index
+attribute name
+attribute slot
+folder Anoesis Audio
+folder Brutalis
+folder Banks
+folder Presets
+setting content_folder
+setting default_bank

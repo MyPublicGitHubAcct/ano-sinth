@@ -131,6 +131,17 @@ inline constexpr std::string_view build = "build";
 [[nodiscard]] PresetLoad presetFromDocument(const PresetLayout& layout, SessionState doc,
                                             std::span<const PresetMigration> migrations);
 
+/// The preset as one section under the layout's root, for a document that
+/// holds presets (a bank's, a session's): its `format` entry, then the
+/// document's sections as its children. writePresetDocument() of the same
+/// preset is this section as XML.
+[[nodiscard]] SessionSection presetSection(const PresetLayout& layout, const Preset& preset);
+/// The section back, as presetFromDocument() reads a document. Refused: a
+/// section under another name, or with no `format`. Other entries of its
+/// own (a bank's `slot`) are skipped.
+[[nodiscard]] PresetLoad presetFromSection(const PresetLayout& layout, const SessionSection& section,
+                                           std::span<const PresetMigration> migrations = {});
+
 /// presetDocument() then writePresetDocument().
 [[nodiscard]] std::string encodePreset(const PresetLayout& layout, const Preset& preset);
 /// A file's bytes to a preset: refused if empty, larger than maxPresetBytes,

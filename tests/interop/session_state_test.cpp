@@ -249,6 +249,64 @@ TEST_CASE("session state: sections by name, every float back to the bit, text as
     CHECK(s.find("missing") == nullptr);
 }
 
+TEST_CASE("session state: sections nest, each child back by name with its own entries and children", "[interop][state]")
+{
+    // M1.10 task 2 (docs/interop/banks.md#as-built): a session holds a
+    // preset's sections and a bank's presets.
+    io::SessionState state;
+    state.version = 2;
+    auto& bank = state.add("bank");
+    bank.addText("format", "1");
+    auto& sub = bank.addChild("sub_bank");
+    sub.addText("index", "1");
+    auto& preset = sub.addChild("preset");
+    preset.addText("slot", "3");
+    preset.addChild("rows").addNumber("a", 0.1);
+    preset.addChild("menus").addText("m", "on");
+    bank.addChild("sub_bank").addText("index", "2");
+    state.add("flat").addNumber("b", 0.25);
+
+    const auto block = io::encodeSession(state, "test_session");
+    const auto back = io::decodeSession(block.getData(), block.getSize(), "test_session");
+    REQUIRE(back.has_value());
+    const auto& s = back.value_or(io::SessionState{});
+    REQUIRE(s.sections.size() == 2);
+    const auto* b = s.find("bank");
+    REQUIRE(b != nullptr);
+    CHECK(b->text("format") == std::optional<std::string_view>{"1"});
+    REQUIRE(b->children.size() == 2);
+    CHECK(b->children[1].text("index") == std::optional<std::string_view>{"2"});
+    CHECK(b->children[1].children.empty());
+    const auto* first = b->child("sub_bank");
+    REQUIRE(first != nullptr);
+    CHECK(first->text("index") == std::optional<std::string_view>{"1"});
+    const auto* p = first->child("preset");
+    REQUIRE(p != nullptr);
+    CHECK(p->text("slot") == std::optional<std::string_view>{"3"});
+    REQUIRE(p->children.size() == 2);
+    const auto* rows = p->child("rows");
+    REQUIRE(rows != nullptr);
+    CHECK(same(static_cast<float>(rows->number("a").value_or(-1.0)), 0.1f));
+    CHECK(p->child("menus") != nullptr);
+    CHECK(p->child("missing") == nullptr);
+    const auto* flat = s.find("flat");
+    REQUIRE(flat != nullptr);
+    CHECK(flat->children.empty());
+
+    // A section as an element and back, the same, text between elements
+    // skipped.
+    const auto element = io::sectionElement(*b);
+    REQUIRE(element != nullptr);
+    CHECK(element->getTagName() == "bank");
+    CHECK(element->getNumChildElements() == 2);
+    element->getChildElement(0)->addTextElement("text between");
+    const auto again = io::sectionOf(*element);
+    CHECK(again.name == "bank");
+    REQUIRE(again.children.size() == 2);
+    REQUIRE(again.children[0].children.size() == 1);
+    CHECK(again.children[0].children[0].child("rows") != nullptr);
+}
+
 TEST_CASE("session state: data that isn't a session under the root decodes to nothing", "[interop][state]")
 {
     io::SessionState state;

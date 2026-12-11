@@ -160,6 +160,15 @@ public:
         return state.load(std::memory_order_acquire) == State::ready;
     }
 
+    /// The message thread: a load no block has taken is dropped, never
+    /// applied (a session restored over it, a bank replaced under it). True
+    /// if one was. Waits while the audio thread applies one: taken, it stays.
+    bool drop();
+    /// The message thread: true once no load waits, after waiting while the
+    /// audio thread applies one; the rows are then the last load's and every
+    /// edit's since.
+    [[nodiscard]] bool settled();
+
 private:
     enum class State : std::uint8_t
     {

@@ -54,6 +54,15 @@ juce::MemoryBlock saveSession(brutalis::PluginProcessor& p, const Browser& b, Se
     {
         return own;
     }
+    // Since stage 2 the processor writes its own program and bank
+    // (docs/interop/banks.md#as-built): the candidate's replace them.
+    for (const auto tag : {programTag, bk::bankRoot})
+    {
+        while (auto* written = xml->getChildByName(juceText(tag)))
+        {
+            xml->removeChildElement(written, true);
+        }
+    }
     auto* program = xml->createNewChildElement(juceText(programTag));
     program->setAttribute(juceText(fileName), juceText(b.bankFile));
     program->setAttribute(juceText(slotName), static_cast<int>(b.current));

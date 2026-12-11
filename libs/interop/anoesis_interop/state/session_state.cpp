@@ -65,9 +65,129 @@ std::optional<std::string_view> SessionSection::text(std::string_view entry) con
     return std::nullopt;
 }
 
+SessionSection& SessionSection::addChild(std::string child)
+{
+    children.push_back(SessionSection{.name = std::move(child), .entries = {}, .children = {}});
+    return children.back();
+}
+
+const SessionSection* SessionSection::child(std::string_view wanted) const noexcept
+{
+    for (const auto& c : children)
+    {
+        if (c.name == wanted)
+        {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
+std::unique_ptr<juce::XmlElement> sectionElement(const SessionSection& section)
+{
+    // Without recursion: each element made, then its children queued.
+    const auto fill = [](juce::XmlElement& element, const SessionSection& from)
+    {
+        for (const auto& e : from.entries)
+        {
+            const juce::Identifier name{toJuce(e.name)};
+            if (e.number.has_value())
+            {
+                // JUCE's shortest text for the double: a float comes back
+                // exactly.
+                element.setAttribute(name, e.number.value_or(0.0));
+            }
+            else
+            {
+                element.setAttribute(name, toJuce(e.text));
+            }
+        }
+    };
+    auto root = std::make_unique<juce::XmlElement>(toJuce(section.name));
+    std::vector<std::pair<juce::XmlElement*, const SessionSection*>> pending{{root.get(), &section}};
+    while (!pending.empty())
+    {
+        const auto [element, from] = pending.back();
+        pending.pop_back();
+        fill(*element, *from);
+        for (const auto& c : from->children)
+        {
+            pending.emplace_back(element->createNewChildElement(toJuce(c.name)), &c);
+        }
+    }
+    return root;
+}
+
+SessionSection sectionOf(const juce::XmlElement& element)
+{
+    // Without recursion: each section's children made at once, then each
+    // child's queued (a vector filled once never moves its elements).
+    const auto fill = [](SessionSection& to, const juce::XmlElement& from)
+    {
+        to.name = from.getTagName().toStdString();
+        for (int i = 0; i < from.getNumAttributes(); ++i)
+        {
+            to.addText(from.getAttributeName(i).toStdString(), from.getAttributeValue(i).toStdString());
+        }
+        std::size_t count = 0;
+        for (const auto* c : from.getChildIterator())
+        {
+            count += c->isTextElement() ? 0 : 1;
+        }
+        to.children.resize(count);
+    };
+    SessionSection root;
+    std::vector<std::pair<SessionSection*, const juce::XmlElement*>> pending{{&root, &element}};
+    while (!pending.empty())
+    {
+        const auto [to, from] = pending.back();
+        pending.pop_back();
+        fill(*to, *from);
+        std::size_t i = 0;
+        for (const auto* c : from->getChildIterator())
+        {
+            if (!c->isTextElement())
+            {
+                pending.emplace_back(&to->children[i++], c);
+            }
+        }
+    }
+    return root;
+}
+
+// NOLINTNEXTLINE(bugprone-copy-constructor-init): the base's copy would recurse; the loop copies.
+SessionSections::SessionSections(const SessionSections& other)
+{
+    // Without recursion: each list's sections made with their own entries,
+    // then each one's children queued.
+    std::vector<std::pair<SessionSections*, const SessionSections*>> pending{{this, &other}};
+    while (!pending.empty())
+    {
+        const auto [to, from] = pending.back();
+        pending.pop_back();
+        to->resize(from->size());
+        for (std::size_t i = 0; i < from->size(); ++i)
+        {
+            (*to)[i].name = (*from)[i].name;
+            (*to)[i].entries = (*from)[i].entries;
+            pending.emplace_back(&(*to)[i].children, &(*from)[i].children);
+        }
+    }
+}
+
+SessionSections& SessionSections::operator=(const SessionSections& other)
+{
+    if (this != &other)
+    {
+        SessionSections copy{other};
+        swap(copy);
+    }
+    return *this;
+}
+
 SessionSection& SessionState::add(std::string name)
 {
-    sections.push_back(SessionSection{.name = std::move(name), .entries = {}});
+    sections.push_back(SessionSection{.name = std::move(name), .entries = {}, .children = {}});
     return sections.back();
 }
 
@@ -89,21 +209,7 @@ juce::MemoryBlock encodeSession(const SessionState& state, std::string_view root
     xml.setAttribute("version", state.version);
     for (const auto& section : state.sections)
     {
-        auto* element = xml.createNewChildElement(toJuce(section.name));
-        for (const auto& e : section.entries)
-        {
-            const juce::Identifier name{toJuce(e.name)};
-            if (e.number.has_value())
-            {
-                // JUCE's shortest text for the double: a float comes back
-                // exactly.
-                element->setAttribute(name, e.number.value_or(0.0));
-            }
-            else
-            {
-                element->setAttribute(name, toJuce(e.text));
-            }
-        }
+        xml.addChildElement(sectionElement(section).release());
     }
     juce::MemoryBlock block;
     juce::AudioProcessor::copyXmlToBinary(xml, block);
@@ -125,10 +231,9 @@ std::optional<SessionState> decodeSession(const void* data, std::size_t size, st
     state.version = xml->getIntAttribute("version", 0);
     for (const auto* element : xml->getChildIterator())
     {
-        auto& section = state.add(element->getTagName().toStdString());
-        for (int i = 0; i < element->getNumAttributes(); ++i)
+        if (!element->isTextElement())
         {
-            section.addText(element->getAttributeName(i).toStdString(), element->getAttributeValue(i).toStdString());
+            state.sections.push_back(sectionOf(*element));
         }
     }
     return state;

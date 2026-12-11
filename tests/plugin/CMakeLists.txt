@@ -26,6 +26,13 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.10 task 1, stage 2: the preset file as decided, and its corpus.
     preset_file_test.cpp
     preset_corpus_test.cpp
+    # M1.10 task 2, stage 2: the session corpus, every version restoring as
+    # its build saved it.
+    session_corpus_test.cpp
+    # M1.10 task 2, stage 2: banks, the host's programs and the session as
+    # decided, and the bank corpus.
+    bank_test.cpp
+    bank_corpus_test.cpp
     # M1.10 task 2, stage 1: banks, programs and the session on Brutalis
     # (docs/interop/banks.md).
     program_candidates.cpp

@@ -18,6 +18,9 @@ target_sources(anoesis_interop_tests PRIVATE
     row_link_test.cpp
     # M1.10 task 1, stage 2: the preset file as decided.
     preset_file_test.cpp
+    # M1.10 task 2, stage 2: the bank file, the nested session sections and
+    # the slot's drop, as decided.
+    preset_bank_test.cpp
     # M1.10 task 2, stage 1: banks' candidates (docs/interop/banks.md).
     bank_candidates.cpp
     bank_candidates_test.cpp

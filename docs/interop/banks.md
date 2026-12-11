@@ -5,9 +5,9 @@ M1.10 task 2: how 512 presets are kept together, what a host sees of them, and w
 - **Theory:** a bank as fixed slots or as a folder of files; what a broken preset inside a bank should cost; what a host's program list is in VST3 and AU, and why it is fixed in size; what a session can hold beyond the current sound; where a user's files belong.
 - **The evidence:** Sylenth1's manual (pp. 11–13) and every changelog line on banks and presets; what JUCE 9.0.5's VST3 and AU wrappers do with a program list; what pluginval and auval do with one.
 - **The prototype:** three stores for a bank on task 1's preset format, a toy table's tests, Brutalis's presets selected through the processor's `load()`, three sessions, and the real plugin built with 1, 128 and 512 programs and run through both validators.
-- **What it measured**, what the build found, **the recommendations** for the project owner (five of them choices), **the project owner's decision**, what stage 2 needs, and what this pushes on.
+- **What it measured**, what the build found, **the recommendations** for the project owner (five of them choices), **the project owner's decision**, what stage 2 needed, **as built**, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-08). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-08)); stage 2 builds it.
+**Status:** done (2026-12-08). Stage 1 measured the candidates; the project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-08)); stage 2 built it ([as built](#as-built)).
 
 ## Theory
 
@@ -230,6 +230,14 @@ A bank held in memory makes a selection a `load()` alone. A folder read file by 
 - **The processor skips a session section it doesn't know without counting it.** The whole-bank test expected the two new elements to be counted as unknown. They are skipped silently, as before.
 - **JUCE's zip reader asserts on damaged input** (dates, names) and never checks a CRC (Table 2).
 
+Stage 2 found five more:
+
+- **A preset can't hold a row a host left between its steps.** Task 1's format snaps a stepped row to its steps and stores a menu's row as its key, so a session holding the patch only as a preset brought 87 rows back with other values after random ones like pluginval's (the voices, octaves, switches, the arpeggiator's steps), and every menu row at its key's own value. At strictness 8, pluginval needs the state read back to equal the state set, byte for byte. So the session also writes, in its `rows` section (version 1's name), **the exact host value of each row the preset doesn't read back to the bit**. For a patch a preset holds whole, that section is empty and isn't written. The byte-for-byte test caught it: it sets every row at random, selects five programs, restores and compares.
+- **A host's own program selection isn't told back to it.** Recommendation 3 had every selection tell the host. But JUCE's VST3 controller answers `withProgramChanged` by setting its program parameter and reporting it as an edit, a gesture the host never made, whenever the processor's program differs from the parameter's. So `setCurrentProgram()` (the host's own selection) tells nothing. `selectProgram()`, the next and previous arrows, a rename of the current slot and a bank load do. A test counts the processor's change messages.
+- **Copying a tree of sections recursed.** clang-tidy's `misc-no-recursion` caught the implicit copy of a section holding its children, through `std::vector`. Copying, and the conversions to and from XML, now walk the tree with a list of their own, so a deeply nested document can't exhaust the stack through them.
+- **A menu's unknown key isn't a damaged preset.** The first damaged-slot test wrote `abc` into the first row, which is a menu (the oscillator's wave). Task 1 tolerates an unknown key (the row at its default, counted), so the bank loaded the preset. The test and the corpus's `preset-refused` now break a number row (`filter.a.cutoff`), which refuses the preset.
+- **Stage 1's prototype and the plugin now both write a `program` element.** The prototype's session read the plugin's first. It now replaces the plugin's own `program` and bank sections, so it still measures what it measured. Its restore-hazard test now passes both ways, because a restore drops the waiting load.
+
 ## Recommendations
 
 | # | Question | Recommendation | Why | Alternatives | Questions |
@@ -267,7 +275,7 @@ The project owner chose every recommendation ("do recommended"; Decisions log), 
 - **Browsing (11):** the processor calls listed in the table, next and previous wrapping the bank, the bank menu in natural order, dropped files into consecutive slots, a loaded preset keeping its own name.
 - **The split (12)**, **the corpus (13)** and **the demo (14)** as recommended.
 
-## What stage 2 needs
+## What stage 2 needed
 
 - **`libs/interop`** (beside `preset_file`): a `Bank` (name, author, comment, four sub-bank names, 512 `PresetFile`s), `encodeBank()` and `decodeBank()` (a `BankLoad`: the bank, the refused slots with their reasons, the missing count, newer, the error), the slot and program mapping, `stepSlot()`, `findByName()`, `compareNatural()`, and a once-per-process bank cache keyed by path and modification time; `LoadSlot` gains a call that drops a waiting load. Tests on a toy table of their own, the prototype's cases, each run against an inert stub first.
 - **`plugin/`**: the bank's names (`brutalis_bank`, `.brutalisbank`, the folders, `content_folder`, `default_bank`, the session's `bank` element) on a tracked list; `getNumPrograms()` 512, `getCurrentProgram()`, `setCurrentProgram()`, `getProgramName()`, `changeProgramName()`; `selectProgram()`, `nextProgram()`, `previousProgram()`, `findProgram()`, `loadBank()`, `saveBank()`, `loadPresetFiles()`, `bankFiles()`; the session at version 2 with the preset embedded and the changed slots; a restore dropping a waiting load; a new instance's bank from the setting.
@@ -275,9 +283,160 @@ The project owner chose every recommendation ("do recommended"; Decisions log), 
 - **The corpus:** `tests/golden/banks/format-1/` and version-2 sessions in `tests/golden/sessions/`.
 - **The validators** pass with 512 programs, in the plugin's own CTest tests.
 
+## As built
+
+Stage 2 (2026-12-08) built the decision. Each test ran first against an inert stub, with every new function returning nothing, and every behaviour test failed:
+- the library's: 15 of the 17 bank cases failed before the 15th stopped on a segmentation fault, at the stub's empty bank; the nested sections, the preset as a section, and both of the slot's drop tests;
+- the plugin's: all 18 bank cases, the bank corpus, and the session's names, which still found version 1's `rows` section.
+
+The session corpus of version 1 was written by the build before stage 2, and passed against the stub. Then the real code went in. Five things the build found are [above](#what-the-build-found).
+
+**In `libs/interop`** (`anoesis::interop`), knowing nothing about Brutalis:
+- [presets/preset_bank.hpp](../../libs/interop/anoesis_interop/presets/preset_bank.hpp):
+  - **`BankLayout`**: the root, the bank format this build writes, the sub-banks and the slots in each, all the plugin's choice. A test runs a bank of 2 × 3.
+  - **`Bank`**: name, author, comment, the sub-banks' names, and one `Preset` per slot.
+  - **`encodeBank()`**: `bankSection()` as XML, one attribute a line, LF. Each preset is task 1's document, with its `slot` after its `format`. With a mask, `bankSection()` writes only the slots it marks, which is how a session holds the changed ones.
+  - **`decodeBank()`** gives a `BankLoad`: the bank, the refused slots in the order found, the missing count, the unknown count, the newer flag and the count of newer presets, which slots it held, and the error.
+    - **Refused whole:** empty; over `maxBankBytes` (8 MiB); not UTF-8; without the root's end tag; not XML; another root; no `format`.
+    - **Otherwise each preset is read on its own** by `presetFromSection()`. A refused preset leaves its slot at the init preset, and the rest load. A slot held twice keeps the first and refuses the second. A sub-bank held twice, a slot past its sub-bank, and an element this build doesn't know are counted as unknown.
+  - **`initPreset()`** (the defaults, named "Init") and **`initBank()`**.
+  - **`samePreset()`** (the bits and the metadata) and **`changedSlots()`**.
+  - **`stepSlot()`**, wrapping across the whole bank.
+  - **`findPreset()`**, case ignored, the first.
+  - **`naturalLess()`**: JUCE's `compareNatural()`, the prototype's order.
+  - **`loadPresets()`**: files into consecutive slots. A refused file takes its slot's turn and leaves the slot as it was. Files past the last slot are dropped, unread.
+  - **`replaceFileAtomically()`**: a `juce::TemporaryFile` beside the target, renamed over it.
+  - **`BankCache`**: a decoded bank per file, kept while the file's modification time and size are unchanged, and shared (`std::shared_ptr<const BankLoad>`). A refused or missing file is never kept; `forget()` drops one this process just wrote. Thread-safe.
+- [state/session_state.hpp](../../libs/interop/anoesis_interop/state/session_state.hpp): a section's **children** (`SessionSections`) are its nested elements, encoded and decoded with the session. Before, they were skipped. `sectionElement()` and `sectionOf()` convert a section to and from XML. Copying and converting walk the tree without recursion.
+- [presets/preset_file.hpp](../../libs/interop/anoesis_interop/presets/preset_file.hpp): **`presetSection()`**, a preset as one section whose XML is its file's text, and **`presetFromSection()`**, which reads it back as a file is read. Another name, or no `format`, is "not a preset"; another entry of its own (a bank's `slot`) is skipped.
+- [presets/patch_load.hpp](../../libs/interop/anoesis_interop/presets/patch_load.hpp): **`LoadSlot::drop()`** drops a load no block has taken. It waits while the audio thread applies one, and a load taken stays taken. **`settled()`** is true once no load waits.
+
+**In `plugin/`**:
+- [bank_layout.hpp](../../plugin/source/bank_layout.hpp) (`brutalis::banks`):
+  - the root `brutalis_bank`, format 1, the extension `.brutalisbank`, 4 × 128 slots;
+  - the shared init bank;
+  - the folders: `contentFolder()` is the per-user `content_folder` if it is an absolute path, else `Anoesis Audio/Brutalis` in the user's documents; `banksFolder()` and `presetsFolder()` are its `Banks` and `Presets`;
+  - `SharedCache`, the process's `BankCache`, through `juce::SharedResourcePointer`.
+
+  Every name is in the tracked [bank_names.txt](../../tests/golden/parameters/bank_names.txt).
+- [instance_settings.hpp](../../plugin/source/instance_settings.hpp): `content_folder` and `default_bank` in the per-user file.
+- [session_layout.hpp](../../plugin/source/session_layout.hpp): **version 2**. Its sections, in order:
+  - `engine`;
+  - the patch as a `brutalis_preset` section, under its slot's metadata;
+  - `rows`, only if some row can't come back from the preset exactly ([above](#what-the-build-found));
+  - `interface`, `settings` and `locks`;
+  - `program`: `bank_file`, the path as this system wrote it, and `number`, from 1;
+  - a `brutalis_bank` section holding the bank's metadata, the sub-banks' names, and the slots this instance changed.
+
+  A version 1 session (rows and menus as sections) still loads. `program bank_file` and `program number` joined the tracked [session_names.txt](../../tests/golden/parameters/session_names.txt).
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp):
+  - **the host's list**: `getNumPrograms()` is 512. `getProgramName()` is the slot's preset's name. `setCurrentProgram()` selects the slot without telling the host, and `changeProgramName()` renames it.
+  - **`selectProgram(slot)`**: the patch is kept in the current slot, unless a load no block has taken means the rows aren't that slot's yet (two selections before a block). Then the slot's preset, part A winning, as one `load()`, and the host is told.
+  - **`nextProgram()`, `previousProgram()`, `findProgram()`, `renameProgram()`, `bank()`, `bankFile()`**.
+  - **`loadBank(file)`**: read through the cache. Every slot takes the file's preset, the program number is kept, and its new preset plays. A refused or missing file changes nothing; the report says why and which slots were refused.
+  - **`saveBank(file)`**: the bank, with the current slot's edit, written through a temporary file. That file is then the bank's file, and no slot is changed any more.
+  - **`loadPresetFiles(files)`**: each read to at most one byte past a preset's limit, into consecutive slots from the current one, which then plays if its file loaded.
+  - **`bankFiles()`**: the banks folder in natural order.
+  - **a new instance** opens `default_bank` if it is set, with slot 1 playing, else the init bank. A missing or refused default is reported.
+  - **`setStateInformation()`** first drops a load no block has taken.
+  - The bank's file is then found by its path, or, if it has moved or was saved on another system, by its name in the banks folder. The session's changed slots go over the file's bank. If the file is missing, they go over the init bank, under the session's name, and the load is reported (`lastBankLoad()`).
+  - A session from before banks keeps the instance's bank.
+- **The corpus.**
+  - [tests/golden/banks/format-1/](../../tests/golden/banks/format-1/) holds 9 files, each with an `.expected` giving its report, the bank's metadata and sub-banks' names, and every slot it held: name, rows as their floats' bits, and cells by key. The cases: two presets; every sub-bank named (Unicode, `&`, `<`, quotes) with a slot in each; a refused preset; a slot twice; unknown elements; a newer format; and three refusals (cut, no format, another root).
+  - [tests/golden/sessions/](../../tests/golden/sessions/) holds version 1's `init` and `edited`, written by the build before this stage, and version 2's `init`, `edited` (every row at random, so the `rows` section) and `programs` (an edit kept in its slot, a rename, the current slot edited).
+
+  Hidden tests (`[.bank-corpus-write]`, `[.session-corpus-write]`) wrote them. They write only what is missing, and only this build's version; nothing is regenerated, and `.gitattributes` keeps their bytes.
+
+**The tests.**
+- [tests/interop/preset_bank_test.cpp](../../tests/interop/preset_bank_test.cpp) (`[bank-file]`, 17 cases, on the prototype's toy table):
+  - **the prototype's inline bank byte for byte**, read back to the bit;
+  - the init bank;
+  - another shape;
+  - a refused preset;
+  - the tolerated cases;
+  - every whole refusal and its reason;
+  - a newer format;
+  - the migrations inside;
+  - 400 mutations, none loaded in part;
+  - an embedded bank through a session;
+  - the changed slots;
+  - next and previous;
+  - by name;
+  - natural order;
+  - files into slots;
+  - the atomic save;
+  - the cache.
+- The library's other new cases:
+  - nested sections ([session_state_test.cpp](../../tests/interop/session_state_test.cpp));
+  - a preset as a section, its XML the file's text ([preset_file_test.cpp](../../tests/interop/preset_file_test.cpp));
+  - dropping a load, and dropping while another thread takes loads, every load either dropped or taken ([locking_test.cpp](../../tests/interop/locking_test.cpp)).
+- [tests/plugin/bank_test.cpp](../../tests/plugin/bank_test.cpp) (`Banks:`, 19 cases):
+  - 512 programs named by their presets;
+  - a selected program playing as its file does in another instance, and as the prototype's browser, to the bit;
+  - an edit kept in its slot;
+  - two selections before a block;
+  - **a program selected just before a restore**;
+  - next, previous, by name and a rename;
+  - **the session reopening as left**, in another instance and in a duplicated track (its own seed);
+  - the file gone, then back;
+  - the file moved, and a Windows path;
+  - **the state read back byte for byte after programs and rows set at random**;
+  - loading a bank: refused, then kept number;
+  - a damaged slot;
+  - saving;
+  - preset files;
+  - natural order;
+  - the folders;
+  - the default bank, read once for two instances;
+  - the host told of the processor's own selections only;
+  - the tracked names.
+- [tests/plugin/bank_corpus_test.cpp](../../tests/plugin/bank_corpus_test.cpp) and [tests/plugin/session_corpus_test.cpp](../../tests/plugin/session_corpus_test.cpp): every file loads, or restores, to its expectation.
+- Stage 1's prototypes still pass against the build. The session's names test checks version 2's sections.
+
+All 28 deliberate breaks were caught. The library's ten breaks were run against both test executables, the plugin's eighteen against the plugin's:
+- `drop()` never dropping a load (library and plugin);
+- `settled()` true with a load waiting (library);
+- `sectionOf` dropping children (library and plugin);
+- `sectionElement` writing no children (library and plugin);
+- a section copy losing its grandchildren (library);
+- `presetFromSection` reading every format as 1 (library and plugin);
+- a slot twice keeping the second (library and plugin);
+- a refused preset not reported (library and plugin);
+- no end-tag check on a bank (library);
+- a renamed slot counted as no change (library and plugin);
+- next and previous clamping at the ends instead of wrapping (library and plugin);
+- the cache keeping refused banks (library);
+- the cache ignoring a changed file (library);
+- a refused preset file skipping its slot (library and plugin);
+- 128 programs instead of 512;
+- a restore keeping a waiting load;
+- a selection always storing the patch, even over a waiting load;
+- a selection keeping no edit;
+- no exact rows in the session;
+- the session's changed slots ignored;
+- a moved bank file not looked for by its name;
+- a bank load going back to slot 1;
+- a save without the current edit;
+- the default bank's slot 1 not played;
+- bank files listed in byte order;
+- the content folder setting ignored;
+- a host's own selection told back to the host;
+- a restored program number off by one.
+
+Five library breaks were caught by the library's tests alone, each where it lives. The plugin's tests never check `settled()` with a load waiting, never copy a section three levels deep, and never read one file twice through one cache. The plugin corpus's cut bank stops mid-element, so the XML parser refuses it before the end-tag check is reached.
+
+**Measured:**
+- The init patch's session is 6,078 bytes; version 1's was 6,220.
+- With every row at random it is 11,623 bytes, because the off-step rows are written twice.
+- The corpus's `programs` session, with two changed slots, is 17,158 bytes.
+- The codec is the prototype's, so Tables 1 to 4 stand.
+- **pluginval (strictness 10) and `auval -strict` pass with 512 programs**, in the plugin's own CTest tests. pluginval lists 512 programs, then runs its state and restoration tests.
+
+**Not yet seen:** real hosts' program menus and a project reopened with its bank file missing (M1.12); Linux and Windows (the documents folder, a Windows path read on Windows; Version CI at the next `vX.Y.0`).
+
 ## What this pushes on
 
-- **Task 3 (program change):** a program change selects slot n of the first 128, or of the current sub-bank; JUCE calls `setCurrentProgram()` only from a VST3 host's controller and an AU host's property, never from `process()`, so a host that sends program changes as processor-side automation reaches nothing (to check). Recommendation 4's fix covers a program change that lands just before a restore.
+- **Task 3 (program change):** a program change selects slot n of the first 128, or of the current sub-bank; JUCE calls `setCurrentProgram()` only from a VST3 host's controller and an AU host's property, never from `process()`, so a host that sends program changes as processor-side automation reaches nothing (to check). Recommendation 4's fix covers a program change that lands just before a restore. *As built:* a program change crossing to the message thread should call `selectProgram()`, which keeps the edit, plays the slot and tells the host. `setCurrentProgram()` is the host's own selection and tells nothing.
 - **Task 4 (the actions):** Copy, Paste, Insert, Delete and Rename act on the bank in memory and mark the slots changed (recommendation 6); Reset compares with the bank file's preset; export to and import from a folder of preset files.
 - **Task 5 (the factory content):** the factory bank a new instance opens (recommendation 9), and where it lives (in the binary, or installed).
 - **M1.11 (the GUI):** the LCD's "137: name", the four sub-bank buttons, the arrows, the popup of 128, the Bank menu in natural order with the loaded bank ticked, drag-and-drop, and the load reports ("slot 73 was damaged and is Init", "bank file not found").

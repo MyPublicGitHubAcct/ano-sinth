@@ -26,3 +26,8 @@
 
 # The preset corpus keeps its bytes: each file is loaded as first written.
 tests/golden/presets/** -text
+
+# So do the session and bank corpora: each restored or loaded as first
+# written (a session is JUCE's binary wrapper around XML).
+tests/golden/sessions/** -text
+tests/golden/banks/** -text

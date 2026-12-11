@@ -61,7 +61,7 @@ bool sameBits(const io::Patch& a, const io::Patch& b)
            std::ranges::equal(a.rows, b.rows, same) && std::ranges::equal(a.cells, b.cells, same);
 }
 
-bool samePreset(const io::Preset& a, const io::Preset& b)
+bool sameStoredPreset(const io::Preset& a, const io::Preset& b)
 {
     return sameBits(a.patch, b.patch) && a.meta.name == b.meta.name && a.meta.author == b.meta.author &&
            a.meta.category == b.meta.category && a.meta.comment == b.meta.comment && a.meta.build == b.meta.build;
@@ -136,7 +136,7 @@ void checkWholeBank(const bk::BankLoad& loaded, const bk::Bank& original)
     std::size_t same = 0;
     for (std::size_t s = 0; s < bk::slots; ++s)
     {
-        same += samePreset(b.presets[s], original.presets[s]) ? 1 : 0;
+        same += sameStoredPreset(b.presets[s], original.presets[s]) ? 1 : 0;
     }
     CHECK(same == bk::slots);
 }
@@ -211,7 +211,7 @@ TEST_CASE("banks: a broken preset inside a bank leaves the others loaded", "[int
         std::size_t same = 0;
         for (std::size_t s = 0; s < bk::slots; ++s)
         {
-            same += (s != broken && samePreset(b.presets[s], bank.presets[s])) ? 1 : 0;
+            same += (s != broken && sameStoredPreset(b.presets[s], bank.presets[s])) ? 1 : 0;
         }
         CHECK(same == bk::slots - 1);
     };
@@ -412,9 +412,9 @@ TEST_CASE("banks: preset files loaded into consecutive slots", "[interop][bank]"
     CHECK(loaded.loaded == 2);
     CHECK(loaded.refused == 1);
     CHECK(loaded.dropped == 1);
-    CHECK(samePreset(bank.presets[509], source.presets[0]));
+    CHECK(sameStoredPreset(bank.presets[509], source.presets[0]));
     CHECK(bank.presets[510].meta.name == "Init"); // the refused file's slot as it was
-    CHECK(samePreset(bank.presets[511], source.presets[2]));
+    CHECK(sameStoredPreset(bank.presets[511], source.presets[2]));
 }
 
 TEST_CASE("banks: a folder's files without numbers fill the free slots in natural order", "[interop][bank]")
@@ -438,11 +438,11 @@ TEST_CASE("banks: a folder's files without numbers fill the free slots in natura
     REQUIRE(loaded.bank.has_value());
     const auto& b = loaded.bank.value_or(bk::Bank{});
     CHECK(b.subBankNames.at(1) == "");
-    CHECK(samePreset(b.presets[129], source.presets[0]));
+    CHECK(sameStoredPreset(b.presets[129], source.presets[0]));
     // "002 Twice", "Pad 9", "Pad 10" in natural order into 128, 130, 131.
-    CHECK(samePreset(b.presets[128], source.presets[3]));
-    CHECK(samePreset(b.presets[130], source.presets[2]));
-    CHECK(samePreset(b.presets[131], source.presets[1]));
+    CHECK(sameStoredPreset(b.presets[128], source.presets[3]));
+    CHECK(sameStoredPreset(b.presets[130], source.presets[2]));
+    CHECK(sameStoredPreset(b.presets[131], source.presets[1]));
     CHECK(loaded.missing == bk::slots - 4);
     (void)dir.deleteRecursively();
 }

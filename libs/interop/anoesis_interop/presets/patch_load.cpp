@@ -280,4 +280,41 @@ void LoadSlot::post(const Patch& target, const LockSet& locks)
     state.store(State::ready, std::memory_order_release);
 }
 
+bool LoadSlot::drop()
+{
+    for (;;)
+    {
+        State s = state.load(std::memory_order_acquire);
+        if (s == State::ready)
+        {
+            // Not taken: dropped, unless the audio thread claims it first.
+            if (state.compare_exchange_weak(s, State::idle, std::memory_order_acq_rel))
+            {
+                waited = 0;
+                return true;
+            }
+            continue;
+        }
+        if (s == State::idle)
+        {
+            return false;
+        }
+        // The audio thread applies it: taken, it stays.
+        std::this_thread::yield();
+    }
+}
+
+bool LoadSlot::settled()
+{
+    for (;;)
+    {
+        const State s = state.load(std::memory_order_acquire);
+        if (s != State::applying)
+        {
+            return s != State::ready;
+        }
+        std::this_thread::yield();
+    }
+}
+
 } // namespace anoesis::interop

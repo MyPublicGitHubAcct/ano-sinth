@@ -103,6 +103,16 @@ public:
     /// Writes them now. False if the file couldn't be written.
     bool saveDefaultLocks(std::string_view text);
 
+    /// The user's folder for banks and presets (docs/interop/banks.md#as-built),
+    /// an absolute path; empty for the default, in the user's documents.
+    [[nodiscard]] std::string contentFolder() const;
+    /// The bank file a new instance opens, an absolute path; empty for none
+    /// (the factory bank).
+    [[nodiscard]] std::string defaultBank() const;
+    /// Each writes the file now. False if it couldn't be written.
+    bool setContentFolder(std::string_view path);
+    bool setDefaultBank(std::string_view path);
+
     [[nodiscard]] const juce::File& file() const noexcept
     {
         return settings.file();
@@ -118,6 +128,8 @@ public:
     static constexpr std::string_view respondKey = "midi_respond";
     static constexpr std::string_view pickupKey = "midi_pickup";
     static constexpr std::string_view locksKey = "default_locks";
+    static constexpr std::string_view contentFolderKey = "content_folder";
+    static constexpr std::string_view defaultBankKey = "default_bank";
 
 private:
     void readMidi();

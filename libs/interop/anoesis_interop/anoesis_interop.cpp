@@ -15,6 +15,7 @@
 #include "parameters/parameter_spec.cpp"
 #include "parameters/row_link.cpp"
 #include "presets/patch_load.cpp"
+#include "presets/preset_bank.cpp"
 #include "presets/preset_file.cpp"
 #include "state/instance_seeds.cpp"
 #include "state/session_state.cpp"

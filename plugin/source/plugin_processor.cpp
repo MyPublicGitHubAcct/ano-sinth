@@ -18,6 +18,7 @@
 #include <bit>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <random>
 #include <string>
 #include <string_view>
@@ -162,6 +163,8 @@ PluginProcessor::PluginProcessor(Options options)
     }
     // A new instance's locks: the user's defaults.
     (void)lockSet.setText(store->defaultLocks());
+    // And its bank: the user's default bank file, its first slot playing.
+    openDefaultBank();
     // The engine starts at the init patch, the table's defaults, which count
     // as sent, and at the cells' values: the settings, every menu at None.
     outputs.applyDefaults(*synth);
@@ -556,24 +559,297 @@ double PluginProcessor::getTailLengthSeconds() const
     return 0.0;
 }
 
+// ---------------------------------------------------------------------------
+// Banks and the host's programs (docs/interop/banks.md#as-built).
+
+namespace
+{
+
+PluginProcessor::BankReport reportOf(const anoesis::interop::BankLoad& read)
+{
+    return PluginProcessor::BankReport{
+        .found = read.bank.has_value(),
+        .refusedSlots = read.refusedSlots,
+        .error = read.error,
+    };
+}
+
+/// The read's bank, shared with the read (never changed).
+std::shared_ptr<const anoesis::interop::Bank> bankOf(const std::shared_ptr<const anoesis::interop::BankLoad>& read)
+{
+    if (read == nullptr || !read->bank.has_value())
+    {
+        return nullptr;
+    }
+    return {read, std::addressof(read->bank.value())};
+}
+
+} // namespace
+
 int PluginProcessor::getNumPrograms()
 {
-    return 1; // Hosts misbehave if this is 0. Programs arrive with presets (M1.10).
+    // Fixed for the instance's life: JUCE's VST3 program parameter has one
+    // step per program, made once.
+    return static_cast<int>(banks::slots);
 }
 
 int PluginProcessor::getCurrentProgram()
 {
-    return 0;
+    return static_cast<int>(currentProgram());
 }
 
-void PluginProcessor::setCurrentProgram(int /*index*/) {}
-
-const juce::String PluginProcessor::getProgramName(int /*index*/)
+void PluginProcessor::setCurrentProgram(int index)
 {
-    return {};
+    // The host's own selection: it knows, so it isn't told (JUCE's VST3
+    // controller would echo it as a gesture on the program parameter).
+    if (index >= 0)
+    {
+        (void)select(static_cast<std::size_t>(index), false);
+    }
 }
 
-void PluginProcessor::changeProgramName(int /*index*/, const juce::String& /*newName*/) {}
+const juce::String PluginProcessor::getProgramName(int index)
+{
+    return index < 0 ? juce::String{} : juce::String{programName(static_cast<std::size_t>(index))};
+}
+
+void PluginProcessor::changeProgramName(int index, const juce::String& newName)
+{
+    if (index >= 0)
+    {
+        (void)renameProgram(static_cast<std::size_t>(index), newName.toStdString());
+    }
+}
+
+std::size_t PluginProcessor::currentProgram() const
+{
+    const std::scoped_lock guard{programAccess};
+    return currentSlot;
+}
+
+std::string PluginProcessor::programName(std::size_t slot) const
+{
+    const std::scoped_lock guard{programAccess};
+    return slot < programs.presets.size() ? programs.presets[slot].meta.name : std::string{};
+}
+
+void PluginProcessor::keepEdit(bool drop)
+{
+    // A load no block has taken: the rows are still the patch before it, not
+    // the slot's, so there is nothing of the slot's to keep. A selection
+    // drops it (its own load replaces it); a save leaves it to play.
+    const bool waited = drop ? loads.drop() : !loads.settled();
+    if (!waited && currentSlot < programs.presets.size())
+    {
+        programs.presets[currentSlot].patch = patch();
+    }
+}
+
+bool PluginProcessor::select(std::size_t slot, bool notifyHost)
+{
+    anoesis::interop::Patch target;
+    {
+        const std::scoped_lock guard{programAccess};
+        if (slot >= programs.presets.size() || slot == currentSlot)
+        {
+            return false;
+        }
+        keepEdit(true);
+        currentSlot = slot;
+        target = programs.presets[slot].patch;
+    }
+    load(presets::partAWins(std::move(target)));
+    if (notifyHost)
+    {
+        updateHostDisplay(ChangeDetails().withProgramChanged(true));
+    }
+    return true;
+}
+
+bool PluginProcessor::selectProgram(std::size_t slot)
+{
+    return select(slot, true);
+}
+
+bool PluginProcessor::nextProgram()
+{
+    return selectProgram(anoesis::interop::stepSlot(banks::layout(), currentProgram(), 1));
+}
+
+bool PluginProcessor::previousProgram()
+{
+    return selectProgram(anoesis::interop::stepSlot(banks::layout(), currentProgram(), -1));
+}
+
+std::optional<std::size_t> PluginProcessor::findProgram(std::string_view name) const
+{
+    const std::scoped_lock guard{programAccess};
+    return anoesis::interop::findPreset(programs, name);
+}
+
+bool PluginProcessor::renameProgram(std::size_t slot, std::string name)
+{
+    bool current = false;
+    {
+        const std::scoped_lock guard{programAccess};
+        if (slot >= programs.presets.size())
+        {
+            return false;
+        }
+        programs.presets[slot].meta.name = std::move(name);
+        current = slot == currentSlot;
+    }
+    if (current)
+    {
+        // AU's present preset carries the name.
+        updateHostDisplay(ChangeDetails().withProgramChanged(true));
+    }
+    return true;
+}
+
+anoesis::interop::Bank PluginProcessor::bank() const
+{
+    const std::scoped_lock guard{programAccess};
+    return programs;
+}
+
+juce::File PluginProcessor::bankFile() const
+{
+    const std::scoped_lock guard{programAccess};
+    // A path another system wrote (a session from Windows on a Mac) is no
+    // file here.
+    const auto path = juce::String::fromUTF8(programPath.data(), static_cast<int>(programPath.size()));
+    return juce::File::isAbsolutePath(path) ? juce::File{path} : juce::File{};
+}
+
+PluginProcessor::BankReport PluginProcessor::lastBankLoad() const
+{
+    const std::scoped_lock guard{programAccess};
+    return bankReport;
+}
+
+PluginProcessor::BankReport PluginProcessor::loadBank(const juce::File& file)
+{
+    const auto read = bankCache->read(file);
+    const auto base = bankOf(read);
+    const auto report = reportOf(*read);
+    if (base == nullptr)
+    {
+        return report;
+    }
+    anoesis::interop::Patch target;
+    {
+        const std::scoped_lock guard{programAccess};
+        // The old bank's edits go with it, and a selection not yet taken.
+        (void)loads.drop();
+        programs = *base;
+        programBase = base;
+        programPath = file.getFullPathName().toStdString();
+        bankReport = report;
+        target = programs.presets[currentSlot].patch;
+    }
+    load(presets::partAWins(std::move(target)));
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
+    return report;
+}
+
+bool PluginProcessor::saveBank(const juce::File& file)
+{
+    const std::scoped_lock guard{programAccess};
+    keepEdit(false);
+    const auto text = anoesis::interop::encodeBank(banks::layout(), presets::layout(), programs);
+    if (!anoesis::interop::replaceFileAtomically(file, {text.data(), text.size()}))
+    {
+        return false;
+    }
+    bankCache->forget(file);
+    programPath = file.getFullPathName().toStdString();
+    programBase = std::make_shared<const anoesis::interop::Bank>(programs);
+    bankReport = BankReport{.found = true, .refusedSlots = {}, .error = {}};
+    return true;
+}
+
+anoesis::interop::FilesLoad PluginProcessor::loadPresetFiles(std::span<const juce::File> files)
+{
+    // Each file read whole, at most one byte past a preset's limit.
+    std::vector<std::string> texts;
+    texts.reserve(files.size());
+    for (const auto& f : files)
+    {
+        juce::FileInputStream in{f};
+        juce::MemoryBlock block;
+        if (in.openedOk())
+        {
+            (void)in.readIntoMemoryBlock(block,
+                                         static_cast<juce::pointer_sized_int>(anoesis::interop::maxPresetBytes + 1));
+        }
+        texts.emplace_back(static_cast<const char*>(block.getData()), block.getSize());
+    }
+    std::vector<std::span<const char>> bytes;
+    bytes.reserve(texts.size());
+    for (const auto& t : texts)
+    {
+        bytes.emplace_back(t.data(), t.size());
+    }
+    std::optional<anoesis::interop::Patch> target;
+    anoesis::interop::FilesLoad done;
+    {
+        const std::scoped_lock guard{programAccess};
+        const auto before = programs.presets[currentSlot];
+        done = anoesis::interop::loadPresets(presets::layout(), programs, currentSlot, bytes, presets::migrations());
+        if (!anoesis::interop::samePreset(before, programs.presets[currentSlot]))
+        {
+            target = programs.presets[currentSlot].patch;
+        }
+    }
+    if (target.has_value())
+    {
+        load(presets::partAWins(std::move(target).value_or(anoesis::interop::Patch{})));
+    }
+    return done;
+}
+
+std::vector<juce::File> PluginProcessor::bankFiles() const
+{
+    auto found = banks::banksFolder(*store).findChildFiles(juce::File::findFiles, false,
+                                                           "*" + juce::String{std::string{banks::extension}});
+    std::vector<juce::File> files{found.begin(), found.end()};
+    std::ranges::sort(
+        files, [](const juce::File& a, const juce::File& b)
+        { return anoesis::interop::naturalLess(a.getFileName().toStdString(), b.getFileName().toStdString()); });
+    return files;
+}
+
+void PluginProcessor::openDefaultBank()
+{
+    namespace io = anoesis::interop;
+    const auto path = store->defaultBank();
+    std::shared_ptr<const io::Bank> base;
+    BankReport report;
+    if (!path.empty())
+    {
+        const auto text = juce::String::fromUTF8(path.data(), static_cast<int>(path.size()));
+        const auto read = juce::File::isAbsolutePath(text) ? bankCache->read(juce::File{text}) : nullptr;
+        report = read == nullptr ? BankReport{.found = false, .refusedSlots = {}, .error = "missing"} : reportOf(*read);
+        base = bankOf(read);
+    }
+    const bool found = base != nullptr;
+    io::Patch first;
+    {
+        const std::scoped_lock guard{programAccess};
+        programBase = found ? std::move(base) : banks::initBank();
+        programs = *programBase;
+        programPath = found ? path : std::string{};
+        currentSlot = 0;
+        bankReport = std::move(report);
+        first = programs.presets.front().patch;
+    }
+    if (found)
+    {
+        // The init bank's first slot is the init patch the instance holds.
+        load(presets::partAWins(std::move(first)));
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Outside the host's parameters (docs/interop/session-state.md#as-built).
@@ -804,28 +1080,44 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     state.version = session::version;
     state.add(std::string{session::engineSection}).addText(std::string{session::seedName}, session::seedText(seed()));
 
+    // The bank: its file, the program, and the slots this instance changed
+    // from the file's (docs/interop/banks.md#as-built).
+    io::Preset current;
+    std::string path;
+    std::size_t slot = 0;
+    io::SessionSection held;
+    {
+        const std::scoped_lock guard{programAccess};
+        slot = currentSlot;
+        path = programPath;
+        current.meta = programs.presets[currentSlot].meta;
+        held = io::bankSection(banks::layout(), presets::layout(), programs, io::changedSlots(programs, *programBase));
+    }
+    // The patch as a preset (task 1's format), under its slot's metadata:
+    // every row's host value, every menu by key, the link.
+    current.patch = patch();
+    auto preset = io::presetSection(presets::layout(), current);
+    // A row a host left between its steps (automation, pluginval's random
+    // values) is no preset's value: the preset snaps it, and a menu's is its
+    // key. Each such row's host value exactly, in the rows section, so the
+    // session reads back to the bit; none for a patch a preset holds whole.
+    const auto readBack = io::presetFromSection(presets::layout(), preset, presets::migrations());
+    const auto back = readBack.preset.value_or(io::Preset{}).patch.rows;
+    io::SessionSection exact{.name = std::string{session::rowsSection}, .entries = {}, .children = {}};
     const auto& rows = parameterTable().rows;
-    auto& rowSection = state.add(std::string{session::rowsSection});
-    rowSection.entries.reserve(rows.size());
-    for (std::size_t r = 0; r < rows.size(); ++r)
+    for (std::size_t r = 0; r < rows.size() && r < current.patch.rows.size(); ++r)
     {
-        // The host value: what the parameter holds and the host's lane draws,
-        // exact on the way back.
-        rowSection.addNumber(std::string{rows[r].id}, static_cast<double>(binding.parameter(r).getValue()));
+        const float host = current.patch.rows[r];
+        if (r >= back.size() || std::bit_cast<std::uint32_t>(back[r]) != std::bit_cast<std::uint32_t>(host))
+        {
+            exact.addNumber(std::string{rows[r].id}, static_cast<double>(host));
+        }
     }
-
-    auto& menuSection = state.add(std::string{session::menusSection});
-    for (std::size_t slot = 0; slot < destinationMenus; ++slot)
+    state.sections.push_back(std::move(preset));
+    if (!exact.entries.empty())
     {
-        const auto d = static_cast<std::size_t>(destination(slot));
-        menuSection.addText(session::destinationName(slot), std::string{menus::destinationKeys[d].key});
+        state.sections.push_back(std::move(exact));
     }
-    for (std::size_t m = 0; m < miscMenus; ++m)
-    {
-        const auto src = static_cast<std::size_t>(miscSource(m));
-        menuSection.addText(session::miscSourceName(m), std::string{menus::sourceKeys[src].key});
-    }
-    menuSection.addText(std::string{session::linkName}, std::string{link.on() ? session::linkOn : session::linkOff});
 
     auto& ui = state.add(std::string{session::interfaceSection});
     ui.addNumber(std::string{session::soloName}, static_cast<double>(cells.get(cellIndex(Cell::solo))));
@@ -846,6 +1138,11 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         lockSection.addNumber(std::move(name), 1.0);
     }
 
+    auto& program = state.add(std::string{session::programSection});
+    program.addText(std::string{session::bankFileName}, path);
+    program.addNumber(std::string{session::programNumberName}, static_cast<double>(slot + 1));
+    state.sections.push_back(std::move(held));
+
     destData = io::encodeSession(state, session::root);
 }
 
@@ -862,81 +1159,19 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
 
 void PluginProcessor::restore(const anoesis::interop::SessionState& state)
 {
-    namespace mod = anoesis::dsp::modulation;
+    // A load no block has taken (a program selected just before) would land
+    // after the restore and overwrite it: dropped.
+    (void)loads.drop();
     loadReport = {};
-    const auto& rows = parameterTable().rows;
-    std::vector<bool> seen(rows.size(), false);
-    if (const auto* section = state.find(session::rowsSection))
+    // The patch: a preset since version 2; the rows and menus as sections
+    // of their own before.
+    if (const auto* preset = state.find(presets::root))
     {
-        const auto& byId = rowsById();
-        for (const auto& e : section->entries)
-        {
-            const auto it = byId.find(e.name);
-            const auto host = section->number(e.name);
-            if (it == byId.end() || !host.has_value())
-            {
-                ++loadReport.unknown;
-                continue;
-            }
-            seen[it->second] = true;
-            // A restore is no edit: the link mirrors none of its rows.
-            link.markLoaded(it->second);
-            binding.parameter(it->second)
-                .setValueNotifyingHost(std::clamp(static_cast<float>(host.value_or(0.0)), 0.0f, 1.0f));
-        }
+        restorePatch(*preset, state.find(session::rowsSection));
     }
-    // A row the session doesn't hold (it is older than the row) takes its
-    // default.
-    for (std::size_t r = 0; r < rows.size(); ++r)
+    else
     {
-        if (!seen[r])
-        {
-            ++loadReport.missing;
-            link.markLoaded(r);
-            binding.parameter(r).setValueNotifyingHost(normalisedOf(rows[r], rows[r].defaultValue));
-        }
-    }
-
-    // Every menu to None first: a menu the session doesn't hold, or whose key
-    // this build doesn't know, loads as None.
-    for (std::size_t slot = 0; slot < destinationMenus; ++slot)
-    {
-        setDestination(slot, mod::Destination::none);
-    }
-    for (std::size_t m = 0; m < miscMenus; ++m)
-    {
-        setMiscSource(m, mod::Source::none);
-    }
-    // The link as saved, off if not; restored, it copies nothing.
-    link.setOn(false);
-    if (const auto* section = state.find(session::menusSection))
-    {
-        for (const auto& e : section->entries)
-        {
-            bool known = false;
-            if (e.name == session::linkName)
-            {
-                link.setOn(e.text == session::linkOn);
-                known = true;
-            }
-            for (std::size_t slot = 0; slot < destinationMenus && !known; ++slot)
-            {
-                if (e.name == session::destinationName(slot))
-                {
-                    setDestination(slot, menus::byKey(menus::destinationKeys, e.text).value_or(mod::Destination::none));
-                    known = true;
-                }
-            }
-            for (std::size_t m = 0; m < miscMenus && !known; ++m)
-            {
-                if (e.name == session::miscSourceName(m))
-                {
-                    setMiscSource(m, menus::byKey(menus::sourceKeys, e.text).value_or(mod::Source::none));
-                    known = true;
-                }
-            }
-            loadReport.unknown += known ? 0 : 1;
-        }
+        restoreSections(state);
     }
 
     // The interface as it was left, Solo included.
@@ -1020,6 +1255,8 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
         loadReport.unknown += lockSet.setNames(names);
     }
 
+    restorePrograms(state);
+
     // One rebuild: the session's seed, unless another live instance holds it
     // (a duplicated track keeps its own), the factor, and every value at once.
     std::uint64_t target = seed();
@@ -1035,6 +1272,213 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
         }
     }
     rebuildEngine(target);
+}
+
+void PluginProcessor::restoreSections(const anoesis::interop::SessionState& state)
+{
+    namespace mod = anoesis::dsp::modulation;
+    const auto& rows = parameterTable().rows;
+    std::vector<bool> seen(rows.size(), false);
+    if (const auto* section = state.find(session::rowsSection))
+    {
+        const auto& byId = rowsById();
+        for (const auto& e : section->entries)
+        {
+            const auto it = byId.find(e.name);
+            const auto host = section->number(e.name);
+            if (it == byId.end() || !host.has_value())
+            {
+                ++loadReport.unknown;
+                continue;
+            }
+            seen[it->second] = true;
+            // A restore is no edit: the link mirrors none of its rows.
+            link.markLoaded(it->second);
+            binding.parameter(it->second)
+                .setValueNotifyingHost(std::clamp(static_cast<float>(host.value_or(0.0)), 0.0f, 1.0f));
+        }
+    }
+    // A row the session doesn't hold (it is older than the row) takes its
+    // default.
+    for (std::size_t r = 0; r < rows.size(); ++r)
+    {
+        if (!seen[r])
+        {
+            ++loadReport.missing;
+            link.markLoaded(r);
+            binding.parameter(r).setValueNotifyingHost(normalisedOf(rows[r], rows[r].defaultValue));
+        }
+    }
+
+    // Every menu to None first: a menu the session doesn't hold, or whose key
+    // this build doesn't know, loads as None.
+    for (std::size_t slot = 0; slot < destinationMenus; ++slot)
+    {
+        setDestination(slot, mod::Destination::none);
+    }
+    for (std::size_t m = 0; m < miscMenus; ++m)
+    {
+        setMiscSource(m, mod::Source::none);
+    }
+    // The link as saved, off if not; restored, it copies nothing.
+    link.setOn(false);
+    if (const auto* section = state.find(session::menusSection))
+    {
+        for (const auto& e : section->entries)
+        {
+            bool known = false;
+            if (e.name == session::linkName)
+            {
+                link.setOn(e.text == session::linkOn);
+                known = true;
+            }
+            for (std::size_t slot = 0; slot < destinationMenus && !known; ++slot)
+            {
+                if (e.name == session::destinationName(slot))
+                {
+                    setDestination(slot, menus::byKey(menus::destinationKeys, e.text).value_or(mod::Destination::none));
+                    known = true;
+                }
+            }
+            for (std::size_t m = 0; m < miscMenus && !known; ++m)
+            {
+                if (e.name == session::miscSourceName(m))
+                {
+                    setMiscSource(m, menus::byKey(menus::sourceKeys, e.text).value_or(mod::Source::none));
+                    known = true;
+                }
+            }
+            loadReport.unknown += known ? 0 : 1;
+        }
+    }
+}
+
+void PluginProcessor::restorePatch(const anoesis::interop::SessionSection& section,
+                                   const anoesis::interop::SessionSection* exact)
+{
+    namespace io = anoesis::interop;
+    const auto& layout = presets::layout();
+    const auto loaded = io::presetFromSection(layout, section, presets::migrations());
+    const auto& rows = parameterTable().rows;
+    if (loaded.preset.has_value())
+    {
+        loadReport.unknown += loaded.report.unknown + loaded.report.unknownKeys;
+        loadReport.missing += loaded.report.missing;
+    }
+    else
+    {
+        // Refused: the init patch.
+        loadReport.missing += rows.size();
+    }
+    const auto p = loaded.preset.has_value() ? loaded.preset.value_or(io::Preset{}).patch : io::presetDefaults(layout);
+    for (std::size_t r = 0; r < rows.size() && r < p.rows.size(); ++r)
+    {
+        // A restore is no edit: the link mirrors none of its rows.
+        link.markLoaded(r);
+        binding.parameter(r).setValueNotifyingHost(p.rows[r]);
+    }
+    // The menus and the link as stored: restored, the link copies nothing.
+    for (std::size_t c = 0; c < patchCells && c < p.cells.size(); ++c)
+    {
+        setPatchCell(c, p.cells[c]);
+    }
+    // The rows left between their steps, exactly as saved.
+    if (exact == nullptr)
+    {
+        return;
+    }
+    const auto& byId = rowsById();
+    for (const auto& e : exact->entries)
+    {
+        const auto it = byId.find(e.name);
+        const auto host = exact->number(e.name);
+        if (it == byId.end() || !host.has_value())
+        {
+            ++loadReport.unknown;
+            continue;
+        }
+        link.markLoaded(it->second);
+        binding.parameter(it->second)
+            .setValueNotifyingHost(std::clamp(static_cast<float>(host.value_or(0.0)), 0.0f, 1.0f));
+    }
+}
+
+void PluginProcessor::restorePrograms(const anoesis::interop::SessionState& state)
+{
+    namespace io = anoesis::interop;
+    const auto* program = state.find(session::programSection);
+    if (program == nullptr)
+    {
+        // A session from before banks: the instance's bank as it is.
+        return;
+    }
+    const auto path = std::string{program->text(session::bankFileName).value_or("")};
+    const double number = program->number(session::programNumberName).value_or(1.0);
+    const auto slot = std::isfinite(number)
+                          ? static_cast<std::size_t>(std::clamp(number, 1.0, static_cast<double>(banks::slots))) - 1
+                          : std::size_t{0};
+
+    std::shared_ptr<const io::Bank> base;
+    BankReport report;
+    std::string found = path;
+    if (!path.empty())
+    {
+        const auto text = juce::String::fromUTF8(path.data(), static_cast<int>(path.size()));
+        std::shared_ptr<const io::BankLoad> read;
+        if (juce::File::isAbsolutePath(text))
+        {
+            read = bankCache->read(juce::File{text});
+        }
+        if (bankOf(read) == nullptr)
+        {
+            // Moved, or saved on another system: a file of its name in the
+            // user's banks folder.
+            const auto name = text.fromLastOccurrenceOf("/", false, false).fromLastOccurrenceOf("\\", false, false);
+            if (name.isNotEmpty())
+            {
+                const auto moved = banks::banksFolder(*store).getChildFile(name);
+                if (auto again = bankCache->read(moved); bankOf(again) != nullptr)
+                {
+                    read = std::move(again);
+                    found = moved.getFullPathName().toStdString();
+                }
+            }
+        }
+        report = read == nullptr ? BankReport{.found = false, .refusedSlots = {}, .error = "missing"} : reportOf(*read);
+        base = bankOf(read);
+    }
+    if (base == nullptr)
+    {
+        base = banks::initBank();
+    }
+    auto bank = *base;
+    // The session's slots over the file's, and its bank's own metadata.
+    if (const auto* section = state.find(banks::root))
+    {
+        const auto loaded = io::bankFromSection(banks::layout(), presets::layout(), *section, presets::migrations());
+        loadReport.unknown += loaded.unknown;
+        if (const auto& held = loaded.bank; held.has_value())
+        {
+            bank.name = held->name;
+            bank.author = held->author;
+            bank.comment = held->comment;
+            bank.subBankNames = held->subBankNames;
+            for (std::size_t s = 0; s < bank.presets.size() && s < loaded.held.size(); ++s)
+            {
+                const bool refused = std::ranges::find(loaded.refusedSlots, s) != loaded.refusedSlots.end();
+                if (loaded.held[s] != 0 && !refused)
+                {
+                    bank.presets[s] = held->presets[s];
+                }
+            }
+        }
+    }
+    const std::scoped_lock guard{programAccess};
+    programs = std::move(bank);
+    programBase = std::move(base);
+    programPath = report.found ? found : path;
+    currentSlot = slot;
+    bankReport = std::move(report);
 }
 
 // ---------------------------------------------------------------------------

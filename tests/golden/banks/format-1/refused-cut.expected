@@ -1,0 +1,5 @@
+# What tests/golden/banks/format-1/refused-cut.brutalisbank loads to (M1.10 task 2):
+# its report, the bank's metadata and sub-bank names, then each slot it held
+# that loaded: its name, its rows' host values as their floats' bits, its
+# cells' keys. Written once; never regenerated or edited.
+refused not a bank

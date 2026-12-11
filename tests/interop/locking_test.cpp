@@ -209,6 +209,72 @@ TEST_CASE("Locking: a load no block takes is applied by the message thread's tim
     CHECK(applied == 3);
 }
 
+TEST_CASE("Locking: a load no block has taken can be dropped, and the slot says when none waits", "[locks]")
+{
+    // M1.10 task 2 (docs/interop/banks.md#as-built): a session restored, or
+    // a bank replaced, after a program was selected and before a block.
+    io::LoadSlot slot{layout().rowNames.size(), layout().cellNames.size()};
+    const io::LockSet none{layout()};
+    std::size_t applied = 0;
+    const auto apply = [&](const io::ResolvedLoad&)
+    {
+        ++applied;
+    };
+    CHECK(slot.settled());
+    CHECK_FALSE(slot.drop()); // nothing to drop
+
+    slot.post(patchOf(0.3f, 1.0f), none);
+    CHECK_FALSE(slot.settled());
+    CHECK(slot.drop());
+    CHECK(slot.settled());
+    CHECK_FALSE(slot.waiting());
+    // Dropped: no block takes it, nor the timer.
+    CHECK_FALSE(slot.take(apply));
+    CHECK_FALSE(slot.tick(apply));
+    CHECK_FALSE(slot.tick(apply));
+    CHECK_FALSE(slot.tick(apply));
+    CHECK(applied == 0);
+
+    // Taken, a load stays taken.
+    slot.post(patchOf(0.4f, 1.0f), none);
+    CHECK(slot.take(apply));
+    CHECK_FALSE(slot.drop());
+    CHECK(slot.settled());
+    CHECK(applied == 1);
+
+    // The slot still takes the next.
+    slot.post(patchOf(0.5f, 1.0f), none);
+    CHECK(slot.take(apply));
+    CHECK(applied == 2);
+}
+
+TEST_CASE("Locking: dropping waits while the audio thread applies a load, and never tears it", "[locks]")
+{
+    io::LoadSlot slot{layout().rowNames.size(), layout().cellNames.size()};
+    std::atomic<bool> done{false};
+    std::atomic<std::size_t> taken{0};
+    std::thread audio{[&]
+                      {
+                          while (!done.load())
+                          {
+                              (void)slot.take([&](const io::ResolvedLoad&) { taken.fetch_add(1); });
+                          }
+                      }};
+    const io::LockSet none{layout()};
+    std::size_t dropped = 0;
+    for (int i = 0; i < 4000; ++i)
+    {
+        slot.post(patchOf(0.25f, 1.0f), none);
+        dropped += slot.drop() ? 1 : 0;
+        // Either way, nothing waits after a drop.
+        CHECK(slot.settled());
+    }
+    done.store(true);
+    audio.join();
+    // Each load was either dropped or taken, never both, never lost.
+    CHECK(dropped + taken.load() == 4000);
+}
+
 TEST_CASE("Locking: the audio thread takes a load without allocating", "[locks]")
 {
     io::LoadSlot slot{layout().rowNames.size(), layout().cellNames.size()};

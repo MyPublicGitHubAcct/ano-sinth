@@ -416,6 +416,59 @@ TEST_CASE("preset file: no format version, another root or no XML is refused", "
     }
 }
 
+TEST_CASE("preset file: a preset as a section is its file's XML, and reads back to the bit", "[interop][preset-file]")
+{
+    // M1.10 task 2 (docs/interop/banks.md#as-built): a bank's presets and a
+    // session's patch are this section.
+    const auto toy = pr::toyLayout(1);
+    const auto layout = layoutOf(toy);
+    juce::XmlElement::TextFormat format;
+    format.lineWrapLength = 0;
+    format.newLineChars = "\n";
+    for (std::uint64_t seed = 1; seed <= 50; ++seed)
+    {
+        const auto preset = toyPreset(toy, seed);
+        auto section = io::presetSection(layout, preset);
+        CHECK(section.name == layout.root);
+        CHECK(section.text(io::preset_names::format) == std::optional<std::string_view>{"1"});
+        const auto element = io::sectionElement(section);
+        REQUIRE(element != nullptr);
+        CHECK(element->toString(format).toStdString() == io::encodePreset(layout, preset));
+
+        // Another entry of its own (a bank's slot) is skipped.
+        section.addText("slot", "7");
+        const auto loaded = io::presetFromSection(layout, section);
+        REQUIRE(loaded.preset.has_value());
+        const auto& p = loaded.preset.value_or(io::Preset{});
+        CHECK(sameBits(p.patch, preset.patch));
+        CHECK(p.meta.comment == preset.meta.comment);
+        CHECK(loaded.report.unknown == 0);
+        CHECK(loaded.report.missing == 0);
+
+        // Through XML text and back.
+        const auto parsed = juce::parseXML(element->toString(format));
+        REQUIRE(parsed != nullptr);
+        CHECK(sameBits(loadedPatch(io::presetFromSection(layout, io::sectionOf(*parsed))), preset.patch));
+    }
+
+    auto other = io::presetSection(layout, toyPreset(toy, 3));
+    auto noFormat = other;
+    noFormat.entries.clear();
+    auto zero = other;
+    zero.entries.front().text = "0";
+    other.name = "other_root";
+    for (const auto& [section, why] : std::vector<std::pair<io::SessionSection, std::string>>{
+             {other, "not a preset"},
+             {noFormat, "not a preset"},
+             {zero, "no format version"},
+         })
+    {
+        const auto loaded = io::presetFromSection(layout, section);
+        CHECK_FALSE(loaded.preset.has_value());
+        CHECK(loaded.report.error == why);
+    }
+}
+
 TEST_CASE("preset file: a newer format loads what this build knows and says so", "[interop][preset-file]")
 {
     const auto v1 = pr::toyLayout(1);
