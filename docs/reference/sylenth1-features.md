@@ -1185,7 +1185,7 @@ Gathered for M1.10 task 2 (2026-12-08). The prototype and the measurements are i
 | The bank folder and menu | v3.024: "Added alphanumeric sorting in soundbanks menu." v3.031: "Now displays loaded soundbank in Bank menu (ticked)." v3.032: "Added menu option to set custom soundbank folder." v3.063: "Preset folder remember bug fixed." | [Changelog](https://lennardigital.com/sylenth1/whatsnew.php) | High: the Bank menu lists a folder's bank files, sorted, the loaded one ticked. |
 | The default bank | v3.010: "Added default factorybank option in settings file." v3.073: "Allows empty DefaultBank string in Settings file." v3.077: "Added menu option Bank > Set as Default." | The same | High: a new instance opens the bank named in the settings file. |
 | Files dropped on the plugin | v3.028, v3.029: "File drag and drop for fxb and fxp files added." v3.029: "Added option to load presets by filename." v3.072: ".vstpreset and .fst preset files (drag & drop)". v3.073: "Studio One .preset files". | The same | High for drag-and-drop. "Load presets by filename" is ambiguous (BK4). |
-| Program change from MIDI and the host | v3.010, v3.064: "Midi Bank Select bug fixed." v3.063: "Added Midi learn for bank- and program selection." "Fixed slow preset browsing in AU version." v3.075: "Fixes preset change hangs in Reason VST3." v3.077: "Added MIDI bankselect (CC0) option." | The same | High that a bank select (CC0) picks the sub-bank in v3.077 (task 3). |
+| Program change from MIDI and the host | v3.010, v3.064: "Midi Bank Select bug fixed." v3.063: "Added Midi learn for bank- and program selection." "Fixed slow preset browsing in AU version." v3.075: "Fixes preset change hangs in Reason VST3." v3.077: "Added MIDI bankselect (CC0) option." | The same | High that a bank select (CC0) picks the sub-bank in v3.077 (task 3). *Task 3: [below](#program-change-and-bank-select-what-is-known).* |
 | Robustness | v3.009: "Crash on invalid preset names fixed." "Export bank to presets bug fixed." v3.010: "Preset loading compatibility solved (error 8 bug)." v3.020: "UTF-8 folder names bug fixed." v3.066: "Fixed preset loading issue." | The same | High that a bank can be exported as preset files; names and folder names must survive any UTF-8. |
 | What a project holds | One user: a project saves "the entire bank of 512 presets" (§17, SS4). | KVR forum, 2008 | Low. |
 
@@ -1199,6 +1199,32 @@ Gathered for M1.10 task 2 (2026-12-08). The prototype and the measurements are i
 | BK4 | What is v3.029's "load presets by filename"? | The loaded preset takes its file's name rather than the one inside it. | Rename a saved `.fxp` file and load it: the name on the LCD; look for the option in the menus. |
 | BK5 | What does a host's program list show: 512, or the current sub-bank's 128? | 512. | In REAPER and Logic, open the host's preset menu: the count and the names. |
 | BK6 | Several preset files loaded at once: consecutive slots from the current one? What past 512? | Consecutive; the rest dropped. | Select 510 and load four `.fxp` files. |
+
+### Program change and bank select: what is known
+
+Gathered for M1.10 task 3 (2026-12-11). The prototype and the measurements are in [program-change.md](../interop/program-change.md).
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| Program change | "you can only select the first 128 programs this way." | Manual p. 11 (v2.5, 2015) | High for v2.5; superseded by bank select in v3. |
+| Program change and bank select | "Sylenth1 responds to MIDI Program Change and Bank Select messages, which are used to switch the preset to a certain number." In Live, set the clip's "Pgm, Bank and Sub fields" to None. | LennarDigital troubleshooting, [macOS](https://lennardigital.com/support/osx/trouble.php) and [Windows](https://www.lennardigital.com/support/windows/trouble.php?display=4) | High |
+| The switch | Change "programchanges" in the MIDI section of `Settings.xml` to 0 to stop them. One per-user file. | The same | High that it is per user, not per project. |
+| Bank select by CC 0 | The developer (2020): "use MSB (=CC0)… (You don't need LSB as there are only 4 banks.)"; a user: "works now". The developer (2025): "ProgramChange midi messages and CC0 to change the sub-banks." | KVR [t=522470](https://www.kvraudio.com/forum/viewtopic.php?p=7352926), [t=621425](https://www.kvraudio.com/forum/viewtopic.php?t=621425) | High that CC 0's value names the sub-bank and CC 32 isn't read. |
+| What can be learned | The preset name (the program), "the sub-bank numbers and left-right arrows" (2025); "right-click the bank numbers (1 to 4) and select "Midi Learn"" (2020). | The same | High |
+| The changelog | v3.010 and v3.064: "Midi Bank Select bug fixed." v3.063: "Added Midi learn for bank- and program selection." v3.077: "Added MIDI bankselect (CC0) option." | [Changelog](https://lennardigital.com/sylenth1/whatsnew.php) | High that bank select existed by 2016 and is a switch of its own in v3.077. |
+| A MIDI file's program changes | Several instances in Live 8 "all reset to ARP presets at the beginning of the soundbank" at each play; the program changes were in the MIDI file. A reply: use them "to change to different sylenth presets and banks on each clip". | KVR [t=271876](https://www.kvraudio.com/forum/viewtopic.php?t=271876), 2009 | Medium |
+
+### Program change and bank select: questions
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| PC1 | With sub-bank 3 playing and no bank select sent, which program does program change 5 select? | **262** on the LCD (the sixth of sub-bank 3): the current sub-bank. *Ours: [program-change.md](../interop/program-change.md), recommendation 1.* | Select 301; send program change 5: the LCD's number (262, or 6). |
+| PC2 | Does a bank select's choice stand for later program changes, or only the next one? | **It stands** (MIDI 1.0). | CC 0 = 1, program change 0 (the LCD: 129); then program change 4 alone: 133, or 5? |
+| PC3 | Which MIDI channels are read for program change and bank select? | **Every channel.** | Send program change 5 on channels 1, 2 and 16. |
+| PC4 | Does a bank select alone change the program? What do CC 0 values past 3, and CC 32, do? | **No; nothing; nothing.** | Select 5; send CC 0 = 2: the LCD. Then CC 0 = 7 and program change 0; then CC 32 = 2 and program change 0. |
+| PC5 | v3.077's "MIDI bankselect (CC0) option": where it is, its default, and what CC 0 does with it off. | **A menu switch, on; off, CC 0 is an ordinary CC.** | Find the option; with it off, send CC 0 = 1 and program change 0; then learn CC 0 to a knob. |
+| PC6 | A CC learned to the sub-bank buttons: which values choose which sub-bank, and does moving it load a program? Do the learned arrows step on a press? | **The value is the sub-bank (0–3); it loads nothing alone; the arrows step at 64 and above.** | Learn CC 20 to the sub-bank buttons; send 0, 1, 3, 4, 64, 127 and watch the LCD; then program change 0. Learn CC 21 to the right arrow; send 127 then 0. |
+| PC7 | Notes held across a program change: do they continue with the new patch, release, or cut? | **They continue with the new patch.** | Hold a pad chord; send a program change to a bright lead: the chord's sound and level over the next second. |
 
 ## 12. MIDI control (pp. 10–11, 31–32)
 
@@ -1299,7 +1325,7 @@ The prototypes and measurements are in [engine-midi.md](../dsp/engine-midi.md) (
 | EN6 | CC 123 with the pedal down: are the sustained notes released, and is the pedal still down afterwards? With the arpeggiator on: do the latched keys stop? | **Everything released**, the pedal's state kept (ours, row 9: the M1.6 task 5 rule). | Pedal down, a chord, keys up, CC 123: the chord's level 0.5 s later. Then a new note and keys up: does it sustain (the pedal still down)? Repeat with the arpeggiator on, its Hold pedal latching. |
 | EN7 | CC 120 (All Sound Off): ignored, through the release, or cut? | **Through the release, as CC 123** (ours, row 10). Not in the default map. | A held note on Release 10; CC 120: the level over the next 50 ms (a cut, a release, or nothing). |
 | EN8 | CC 121 (Reset All Controllers): does the bend centre, the pedal lift, the wheel return to 0? | **RP-015's subset** (ours, row 11): bend centred, pedal up, wheel and pressure at 0. | Bend at +2, wheel at 127 to a destination, pedal down; CC 121; a new note: its pitch, its modulation, whether it sustains. |
-| EN9 | Program change and bank select: which preset loads, and does CC 0/32 pick the bank? | **A program change loads that preset of the current bank** (the 2009 report). For M1.10 to decide for ours. | Send program changes 0, 5 and 127, then CC 0 = 1 and program 0: the preset name on the LCD. |
+| EN9 | Program change and bank select: which preset loads, and does CC 0/32 pick the bank? | **A program change loads that preset of the current bank** (the 2009 report). For M1.10 to decide for ours. *M1.10 task 3 (2026-12-11): CC 0 picks the sub-bank (the developer); see §11, PC1–PC7, and [program-change.md](../interop/program-change.md).* | Send program changes 0, 5 and 127, then CC 0 = 1 and program 0: the preset name on the LCD. |
 | EN10 | Does the mod wheel (or channel pressure) on one MIDI channel move notes held on another? | **No** for ours (decided 2026-12-04, M1.8 task 3: per channel). Four web searches found nothing on Sylenth1 ([engine-modulation.md](../dsp/engine-modulation.md)). | ModWheel to Cutoff; hold a note on channel 1; move CC 1 on channel 2: does the sound change? |
 | EN11 | What does a source routed to LFO Rate do to a synced LFO? | **It scales the synced rate** (a hand-off of ours). Nothing found. | Sync on, LFO 1 at 1/4, Velocity to LFO 1 Rate; notes at velocity 1 and 127: the LFO's rate, and whether it lands on note values. |
 | EN12 | Do the free LFOs of notes already sounding stay in phase with each other while Rate is automated? | **Yes** (decided 2026-12-04). Nothing found. | Free on, LFO 1 to Mix; hold 4 notes struck apart; sweep Rate; stop the sweep: do the notes' levels move together? |

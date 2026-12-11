@@ -33,6 +33,12 @@ target_sources(brutalis_plugin_tests PRIVATE
     # decided, and the bank corpus.
     bank_test.cpp
     bank_corpus_test.cpp
+    # M1.10 task 3, stage 1: program change and bank select on Brutalis
+    # (docs/interop/program-change.md).
+    program_change_router.cpp
+    program_change_candidates_test.cpp
+    program_change_report.cpp
+    ${PROJECT_SOURCE_DIR}/tests/interop/program_change_candidates.cpp
     # M1.10 task 2, stage 1: banks, programs and the session on Brutalis
     # (docs/interop/banks.md).
     program_candidates.cpp

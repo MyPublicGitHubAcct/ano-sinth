@@ -21,6 +21,10 @@ target_sources(anoesis_interop_tests PRIVATE
     # M1.10 task 2, stage 2: the bank file, the nested session sections and
     # the slot's drop, as decided.
     preset_bank_test.cpp
+    # M1.10 task 3, stage 1: program change and bank select's candidates
+    # (docs/interop/program-change.md).
+    program_change_candidates.cpp
+    program_change_candidates_test.cpp
     # M1.10 task 2, stage 1: banks' candidates (docs/interop/banks.md).
     bank_candidates.cpp
     bank_candidates_test.cpp
