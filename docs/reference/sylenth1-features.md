@@ -1150,7 +1150,7 @@ Gathered for M1.7 task 8 (2026-11-29). The prototypes and their measurements are
 - A bank holds 512 presets in 4 sub-banks of 128. MIDI program change reaches only the first 128.
 - Programs can be changed from the host, with the prev/next arrows, from a popup list, or by MIDI program change.
 - Load and save single presets and whole banks (Sylenth1 uses `.fxp` and `.fxb`; ours will use our own format).
-- Menu actions: Copy, Paste, Insert, Delete, **Clear** (initialize), **Randomize**, **Reset** (undo all edits to the preset), and rename.
+- Menu actions: Copy, Paste, Insert, Delete, **Clear** (initialize), **Randomize**, **Reset** (undo all edits to the preset), and rename. *M1.10 task 4 (2026-12-11): [below](#the-preset-and-panel-actions-what-is-known) (PA1–PA8).*
 
 ### The preset file: what is known
 
@@ -1225,6 +1225,33 @@ Gathered for M1.10 task 3 (2026-12-11). The prototype and the measurements are i
 | PC5 | v3.077's "MIDI bankselect (CC0) option": where it is, its default, and what CC 0 does with it off. | **A menu switch, on; off, CC 0 is an ordinary CC.** | Find the option; with it off, send CC 0 = 1 and program change 0; then learn CC 0 to a knob. |
 | PC6 | A CC learned to the sub-bank buttons: which values choose which sub-bank, and does moving it load a program? Do the learned arrows step on a press? | **The value is the sub-bank (0–3); it loads nothing alone; the arrows step at 64 and above.** | Learn CC 20 to the sub-bank buttons; send 0, 1, 3, 4, 64, 127 and watch the LCD; then program change 0. Learn CC 21 to the right arrow; send 127 then 0. |
 | PC7 | Notes held across a program change: do they continue with the new patch, release, or cut? | **They continue with the new patch.** | Hold a pad chord; send a program change to a bright lead: the chord's sound and level over the next second. |
+
+### The preset and panel actions: what is known
+
+Gathered for M1.10 task 4 (2026-12-11). The prototype and the measurements are in [preset-actions.md](../interop/preset-actions.md).
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| The bank's edits | "You can copy a preset to another program number by clicking the *Copy* option from the *Preset* menu and using the *Paste* or *Insert* options at a different program number afterwards. *Delete* will delete a preset from the list." | Manual p. 13 | High that they act on a list; the list's length (128 or 512) and what fills a freed slot aren't said (PA4). |
+| Clear and Randomize | "*Clear* … will initialize all parameters of the currently selected preset. The *Randomize* option allows you to randomize all parameter settings which can be useful if you want to create new sound effects." | Manual p. 13 | High that both change the current slot; what "all parameter settings" covers isn't said (PA1, PA2). |
+| Reset | "reset the parameters of the currently selected preset to its original state. This way you can undo all parameter changes you made to the selected preset." | Manual p. 13 | High that a reference is kept per slot; what becomes the original isn't said (PA3). |
+| Rename | "clicking the small dot on the left side of the preset name"; Esc cancels, Enter applies. | Manual p. 12 | High |
+| Copy to Part and Copy To | v3.063: "Added 'Copy to part A/B' menu options." v3.066: "Added more 'Copy To' menu options." | [Changelog](https://lennardigital.com/sylenth1/whatsnew.php) | High that they exist; the further options aren't named anywhere found (PA6). |
+| A panel's copy and paste | v2.5: "Effect settings can be copied and pasted to different patches using the *C* and *P* buttons in the right upper corner of each effect panel." The demo's arpeggiator panel: a ▼ menu of Copy, Paste, Init, Lock (AR20). | Manual p. 20; the project owner's screenshots (2026-11-23) | High for the arpeggiator's menu; the effects' panels are probably the same (PA8). |
+| What the changelog never mentions | Randomize, Clear, Reset, Insert, Delete, rename, a clipboard, undo, an edited mark. | [Changelog](https://lennardigital.com/sylenth1/whatsnew.php), read 2026-12-11 | — |
+
+### The preset and panel actions: questions
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| PA1 | What does Clear do to the name, and to a locked control? | The name becomes the init name; a locked control keeps its value (LK4). *Ours: recommended "Init" ([preset-actions.md](../interop/preset-actions.md), recommendation 2).* | Lock Osc A1's Volume at 3; Clear: the LCD's name and the Volume. |
+| PA2 | What does Randomize change: Main Volume, Polyphony, Bend Range, Sync, the effects' and the arpeggiator's switches, the modulation menus, the AmpEnv link? How often is the result silent? | **Every sound control and menu; not Main Volume, Polyphony or Bend Range.** Unknown how often silent. *Ours: recommended the balanced scope (recommendation 3).* | Note every control; Randomize ten times, noting each again; count the silent results over 20 more. |
+| PA3 | What is Reset's "original state" after a preset file is loaded into the slot? Does Reset undo Clear and Randomize, and restore a renamed slot's name? | **The file loaded; yes; yes.** *Ours: recommended the preset last loaded into the slot (recommendation 4).* | Load an `.fxp` into slot 5; edit; Reset: the file's sound, or the bank's former preset? Then Clear, Reset; Randomize, Reset; rename, Reset. |
+| PA4 | Insert and Delete: across the 512 or within the sub-bank's 128? What does Delete leave in the freed slot, and what does Insert drop? | **Within the sub-bank; an init preset; the sub-bank's last.** *Ours: recommended so (recommendation 6).* | Note slots 127–130; Insert at 126; Delete at 126: slots 127–130 and 128's name. |
+| PA5 | Does Copy and Paste reach another instance, another host, a text editor? | **Another instance in the same host only.** *Ours: recommended the system clipboard as text (recommendation 7).* | Copy a preset in one instance; Paste in a second; in a second host; paste into a text editor. |
+| PA6 | v3.066's "more 'Copy To' options": which entries, on which menus? | **Oscillator to oscillator, filter to filter, envelope to envelope, LFO to LFO.** *Ours: recommended the twins (recommendation 9).* | Open every ▼ and right-click menu on the oscillators, filters, envelopes and LFOs; list each Copy To entry. |
+| PA7 | Is an edited preset marked (an asterisk on the LCD), and does a locked control kept apart from the preset mark it? | **Unknown whether there is a mark.** *Ours: recommended a mark by the unlocked controls only (recommendation 5).* | Edit a knob: the LCD. Reset. Lock Cutoff A apart from the next preset; select it: the LCD. |
+| PA8 | Do the effects' panels have the arpeggiator's ▼ menu? Does Init change the effect's checkbox? | **The same menu on every effect; Init leaves the checkbox.** | Open each effect's ▼; turn the delay on and Init it: the checkbox. |
 
 ## 12. MIDI control (pp. 10–11, 31–32)
 

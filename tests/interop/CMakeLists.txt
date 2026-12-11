@@ -24,6 +24,10 @@ target_sources(anoesis_interop_tests PRIVATE
     # M1.10 task 3, stage 2: the program change reader, the slot rule and the
     # switch, as decided.
     program_change_test.cpp
+    # M1.10 task 4, stage 1: the preset and panel actions' candidates
+    # (docs/interop/preset-actions.md).
+    action_candidates.cpp
+    action_candidates_test.cpp
     # M1.10 task 3, stage 1: program change and bank select's candidates
     # (docs/interop/program-change.md).
     program_change_candidates.cpp
