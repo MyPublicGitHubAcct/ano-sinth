@@ -5,9 +5,9 @@ M1.10 task 3: what a MIDI program change selects, how a bank select picks the su
 - **Theory:** what program change and bank select are in MIDI 1.0, and the ways hosts deliver them; why a program change can't simply be loaded where it arrives; three ways to hand it over, and what each costs in a live performance and in an offline render.
 - **The evidence:** Sylenth1's manual, its support pages, the developer's forum answers and the changelog; what JUCE 9.0.5's VST3 and AU wrappers do with a program change and a bank select.
 - **The prototype:** a reader of program changes, bank selects and the learned program and bank CCs under each candidate rule, a lock-free mailbox, and a router in front of task 2's processor with two hand-offs.
-- **What it measured**, **the recommendations** for the project owner (four of them choices), and what this pushes on.
+- **What it measured**, **the recommendations** for the project owner (four of them choices), the decision, **what was built**, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-11). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-11)); stage 2 builds it.
+**Status:** done (2026-12-11). Stage 1 gathered the evidence, the project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-11)), and stage 2 built it ([as built](#as-built)).
 
 ## Theory
 
@@ -262,6 +262,8 @@ The project owner chose every recommendation ("do recommended"; Decisions log), 
 
 ## What stage 2 needs
 
+The plan, as written before the build. The build kept to it except in two places: the switch is held rather than published, and a kept edit is flagged in its slot rather than queued ([as built](#as-built)).
+
 - **`libs/interop`**, knowing nothing about Brutalis:
   - **a reader** of program changes, bank selects and the learned program, bank and step CCs under the two switches, giving the block's last request;
   - **the slot a request selects**, against the slot playing;
@@ -269,10 +271,103 @@ The project owner chose every recommendation ("do recommended"; Decisions log), 
 - **`plugin/`**: the two switches' keys in the settings file; `program_next` and `program_previous` among the map's targets; the processor reading the block's program changes before its CCs, CC 0 and CC 32 taken before the map; a selection before the block, applied as a load is; the bank republished whenever a slot or a lock changes; the kept edits and the host told from the timer; the slot playing and the session reading the published slot.
 - **Tests**, each run first against an inert stub: the reader and the switch on a toy bank; the prototype's cases against the processor as built; a render with the message thread's ticks after every block and with none, the same to the bit; a program change with no message thread, its load applied in its block and its bookkeeping at the next tick; `tsan` with the message thread selecting while program changes arrive; no allocation on the audio thread at a program change.
 
+## As built
+
+Stage 2 (2026-12-11) built the decision. Each test ran first against an inert stub and failed:
+- **the library's:** all 12 cases (95 of 129 assertions). Two of them, a selection allocating nothing and the switch from two threads, first passed against the stub, because a stub that never selects allocates nothing and races with nothing. Each now first requires that the selections happen.
+- **the plugin's:** all 17 cases (53 of 183 assertions). The stub read no program change, took no bank select before the CC map, didn't name the two new targets, and kept neither switch. The message thread's own selections are real in the stub, so the test with both threads selecting now also requires selections from the audio thread. The other 227 plugin tests passed against the stub, task 2's bank tests included, over the processor's new bookkeeping.
+
+Then the real code went in. Seven deliberate breaks, each failing the tests that pin it, are listed with the tests below.
+
+**What the build found.**
+- **A check that no test could reach.** The first build took the posted load, then tried the switch, and put the request back if a load was waiting: a load posted in the gap between the two would otherwise land a block after the MIDI selection and overwrite it. Removing that check failed no test, because no single-threaded test can open the gap. The build closes the gap instead: the block tries the switch before it takes the load, so the check is gone.
+- **Three tests that passed against the stub, and should not have.** A selection that allocates nothing, and two threads that race on nothing, pass for a stub that never selects. Each now first requires that selections happen.
+- **A patch shorter than the switch's always counts as edited when left.** The capture has every row, so it never matches a slot holding fewer. Kept, it is the whole patch playing, which is what the slot should hold anyway. Brutalis's bank holds whole patches, so this happens only on a toy bank.
+
+**What changed from the plan.** "What stage 2 needs" planned a snapshot published without a lock, a slot number changed by compare-and-swap, and a ring of kept edits. The build is simpler, and it differs in two ways:
+- **The switch is held, not published.** One flag guards it. The message thread holds it (`hold()`), yielding while the audio thread is in a selection, which takes microseconds. The audio thread only tries (`tryHold()`, one exchange), and **never waits**: if the message thread holds the switch, the request is put back for the next block. So a program change can land a block late while the message thread is changing the bank, never later.
+- **A kept edit is written into its slot in the switch**, flagged, not queued. A slot left and selected again before the message thread's tick therefore plays its edit with no lookup. The message thread copies the flagged slots into its own bank (`collect()`) whenever it holds the switch: at its tick, and before anything reads or replaces the bank.
+
+The decision's rule is kept: the audio thread allocates nothing, locks nothing and never waits, and only the bookkeeping (the kept edit, the host told) crosses to the message thread.
+
+**In `libs/interop`** (`anoesis::interop`), knowing nothing about Brutalis, in [presets/program_change.hpp](../../libs/interop/anoesis_interop/presets/program_change.hpp):
+- **`ProgramRequest`**: a program (0–127) with the sub-bank a bank select chose (-1 for none), or a step to the next or the previous slot.
+- **`slotOf(layout, request, playing)`**: program n of the request's sub-bank, else of the sub-bank playing. A step wraps the bank (`stepSlot()`). A program past a sub-bank's slots, or a sub-bank past the bank's, selects nothing.
+- **`ProgramChangeReader`**, the audio thread's, constructed with the bank's sub-bank count:
+  - **the switches** (`ProgramSwitches`, set each block). Off, `programChanges` reads nothing; `bankSelect` off, or `programChanges` off, leaves CC 0 and CC 32 as ordinary CCs.
+  - **`takes(number)`**: CC 0 and CC 32, while both switches are on. The plugin asks it before the CC map.
+  - **`controller()`**: CC 0's value, or CC 32's while CC 0 is 0 or unsent. A new CC 0 resets CC 32. A value past the last sub-bank leaves the last choice. A bank select requests nothing.
+  - **`programChange()`**, **`learnedProgram()`**, **`learnedBank()`** and **`learnedStep(direction, value)`**, which steps when the value rises to 64 or above from below. The edge is followed while the switch is off, so turning it on with the CC held high steps nothing.
+  - **`take()`** gives the last request since the last take; `replaced()` counts the ones replaced before they were taken. **`putBack()`** keeps a request the switch couldn't take, unless a newer one has replaced it first.
+- **`ProgramSwitch`**: every slot's patch (as the bank holds it, unmasked), the locks as two masks, and the slot playing, sized at construction.
+  - The message thread, holding it: `setSlot()` (a slot's patch; its kept edit forgotten), `setLocks()`, `setPlaying()`, and `collect(keep)`, which gives each kept edit once, in slot order.
+  - The audio thread, holding it: **`select(slot, capture, form, out)`**. The slot playing, or one past the bank, is unchanged. Otherwise it captures the patch playing into storage it owns. If that differs from the slot's patch, bit for bit, it becomes the slot's, flagged as kept. Then the new slot's patch goes into `out` (a `ResolvedLoad` of the switch's sizes), `form` is applied to it (the owner's rule, before the locks), and every locked row or cell, or one the patch lacks, is masked as `resolve()` masks it. Last, the slot is published.
+  - **`playing()`**, from any thread.
+  - **`pause()`**: while a pause lives, `tryHold()` is empty. A selection already in progress ends before `pause()` returns. It is for work that changes what a selection reads but can't hold the switch throughout, such as a session restore, which calls the host back as it sets each row.
+
+**In `plugin/`**:
+- [instance_settings.hpp](../../plugin/source/instance_settings.hpp): **`midi_program_changes`** and **`midi_bank_select`** in the per-user file, both on for a new user (`respondsToProgramChanges()`, `readsBankSelect()`, `setProgramChanges()`, `setBankSelect()`). Each setter writes the file only if the value changed.
+- [midi_control.hpp](../../plugin/source/midi_control.hpp): two new targets, **`program_next`** (-5) and **`program_previous`** (-6), saved by name. All four program targets and both keys are on the tracked [program_change_names.txt](../../tests/golden/parameters/program_change_names.txt).
+- [preset_layout.hpp](../../plugin/source/preset_layout.hpp): **`partAWins(rows, cells)`**, the owner's rule in place, for the audio thread. Its pairs are built once, at the first call, which the processor's constructor makes.
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp):
+  - **The block tries the switch first** and holds it across a posted load's take and the MIDI selection. Every load is posted while the message thread holds the switch, so none can be posted between the two.
+  - **`selectFromMidi()`** reads every program change and CC in the block, on every channel, then takes the last request. If the block holds the switch, it selects with `capturePatch()` and `partAWins()` into its own `ResolvedLoad`. It applies that as a posted load is applied (`applyLoad(…, true)`: the engine set at once, each row's host told from the timer) and flags the host to be told. The learned program, bank and step CCs are read only while CCs are (`midi_respond`).
+  - **CC 0 and CC 32 are taken before the CC map** while both switches are on: `takeControlChanges()` skips them, so they can't be learned or move a knob, and `forward()` keeps them from the engine.
+  - **`messageTick()`** collects the kept edits into the bank, then tells the host once (`withProgramChanged`) for each selection since the last tick.
+  - **The slot playing is the switch's** (`currentProgram()`, any thread), so `getCurrentProgram()` and a session saved before the tick show the new program.
+  - **The message thread holds the switch** wherever it reads or changes the bank. A selection (the GUI, the host, the arrows) keeps the edit, sets the slot and posts its load under one hold, so the audio thread can't select in between. A bank loaded or opened, preset files loaded, and a restored session republish every slot. A lock changed republishes the masks. `bank()`, a save and the session collect first.
+  - **A session restore pauses** selections, then republishes the bank and the slot at its end.
+  - Task 2's `currentSlot` is gone.
+
+**The tests.**
+- [tests/interop/program_change_test.cpp](../../tests/interop/program_change_test.cpp) (`[program-change]`, 12 cases, on a toy bank of 3 × 5):
+  - the slot rule;
+  - bank select's reading;
+  - the two switches;
+  - the learned CCs and the steps' edge;
+  - the last request winning, and one put back;
+  - a slot's patch over the locks, a short patch, an empty switch;
+  - the owner's rule before the locks;
+  - the edit kept, played when its slot is selected again, collected once, and forgotten by `setSlot()`;
+  - the hold;
+  - the pause;
+  - no allocation;
+  - two threads, 20,000 tries, every kept edit collected as the audio thread last left it.
+- [tests/plugin/program_change_test.cpp](../../tests/plugin/program_change_test.cpp) (`[program-change]`, 17 cases, on the processor):
+  - **program n of the sub-bank playing, at the start of its own block**;
+  - bank select by CC 0 or CC 32, alone loading nothing;
+  - the program playing does nothing;
+  - of several in one block, the last selects and no slot between is touched;
+  - **a host that runs no message thread**: the load in its block, the bookkeeping at the next tick, and a session saved before it holding the new program and the kept edit;
+  - the host told once per selection;
+  - held notes sounding on;
+  - a slot left and selected again before the tick plays its edit;
+  - a load the message thread posted landing first;
+  - the switch off (CC 0 then learnable; a host's own selection unaffected);
+  - bank selects taken before the CC map, and ordinary again with `midi_bank_select` off;
+  - every channel;
+  - the learned program, bank, next and previous CCs, previous wrapping from the first slot to the last;
+  - the switches persisting, and the names tracked;
+  - **a render with the message thread's ticks after every block and with none, the same to the bit** (300 blocks);
+  - nothing allocating on the audio thread at a program change;
+  - under `tsan`, the message thread selecting, saving and reading the bank while program changes arrive.
+- Stage 1's prototype tests still run, against the processor with `midi_program_changes` off, so the router's candidates are measured alone as they were.
+- **Deliberate breaks**, each restored:
+
+  | Broken | Tests that failed |
+  |---|---|
+  | `slotOf()` ignores a bank select's sub-bank | 4: the slot rule (library); bank select, the learned CCs, no allocation (plugin) |
+  | A new CC 0 keeps CC 32 | 1: bank select's reading (library) |
+  | The edit a selection leaves is not kept | 5: the kept edit, two threads (library); several in one block, no message thread, a slot left and selected again (plugin) |
+  | The locks applied before the owner's rule | 1: the owner's rule (library) |
+  | `tryHold()` ignores a pause | 1: the pause (library) |
+  | CC 0 reaches the CC map | 1: bank selects before the map (plugin) |
+  | The tick never tells the host | 3: the host told, no message thread, the program playing (plugin) |
+
 ## What this pushes on
 
-- **The invariants.** M1.10's invariant says "the only thing that starts on [the audio thread] is a program change, which crosses to the message thread lock-free". Recommendation 6 keeps that, but changes what crosses: the load starts on the audio thread, and only its bookkeeping (the kept edit, the host told) crosses.
-- **Task 4 (the actions):** every action that changes a slot (paste, insert, delete, Clear, Randomize, Reset) or a lock must republish the audio thread's snapshot (recommendation 6).
+- **The invariants.** M1.10's invariant says "the only thing that starts on [the audio thread] is a program change, which crosses to the message thread lock-free". Recommendation 6 keeps that, but changes what crosses: the load starts on the audio thread, and only its bookkeeping (the kept edit, the host told) crosses. As built, the audio thread never waits: it only tries the switch, and a selection that finds it held waits for the next block.
+- **Task 4 (the actions):** every action that changes a slot (paste, insert, delete, Clear, Randomize, Reset) or a lock must hold the switch, collect the kept edits first, and update the switch: `setSlot()` for each slot it changes, `publishBank()` for the whole bank, `setLocks()` for a lock. A load goes through `load()`, which posts it while holding the switch.
 - **M1.11 (the GUI):** the two switches on the settings page; MIDI learn on the preset name (the program), on the sub-bank buttons (the bank) and on the arrows (`program_next`, `program_previous`); a warning when a learn takes a default CC from a knob.
 - **M1.12 (validation):** what REAPER, Live, Logic, Cubase and Bitwig do with a MIDI program change: MIDI in the block, or their own program selection (`setCurrentProgram()`, the first 128 only); an offline bounce with program changes in a clip.
 

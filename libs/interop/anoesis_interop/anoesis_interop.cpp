@@ -17,6 +17,7 @@
 #include "presets/patch_load.cpp"
 #include "presets/preset_bank.cpp"
 #include "presets/preset_file.cpp"
+#include "presets/program_change.cpp"
 #include "state/instance_seeds.cpp"
 #include "state/session_state.cpp"
 #include "state/state_cells.cpp"

@@ -3,7 +3,8 @@
 
 // Program change on Brutalis (M1.10 task 3, stage 1;
 // docs/interop/program-change.md): the router of program_change_router.hpp
-// on the processor as task 2 built it. A program change selecting program n
+// on the processor as task 2 built it (stage 2's own selection switched off
+// in it: docs/interop/program-change.md#as-built). A program change selecting program n
 // of the sub-bank bank select chose; the load landing after the message
 // thread's tick, or in the event's own block; several changes in one block;
 // a host that runs no message thread; the host told; notes held across a
@@ -94,6 +95,10 @@ struct Instance
             .settings = settings,
         };
         processor = std::make_unique<brutalis::PluginProcessor>(options);
+        // The processor as built selects on a program change itself (stage
+        // 2, docs/interop/program-change.md#as-built): off, so the router's
+        // candidates are measured alone, as stage 1 measured them.
+        REQUIRE(store->setProgramChanges(false));
         const auto file = root.getChildFile("Distinct.brutalisbank");
         const auto text = io::encodeBank(banks::layout(), presets::layout(), bank);
         REQUIRE(io::replaceFileAtomically(file, {text.data(), text.size()}));
@@ -192,7 +197,7 @@ struct ProgramChanges final : juce::AudioProcessorListener
 
 } // namespace
 
-TEST_CASE("Program change: as built, a program change does nothing", "[plugin][program-change]")
+TEST_CASE("Program change: with the processor's switch off, a program change does nothing", "[plugin][program-change]")
 {
     const Instance i;
     i.run(programChange(5));

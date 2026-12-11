@@ -20,9 +20,11 @@ namespace brutalis::midi
 enum class Target : std::int8_t
 {
     none = -1,
-    bend = -2,    ///< the pitch bend, centred (64 is the bend at rest)
-    program = -3, ///< the program (M1.10 loads it)
-    bank = -4,    ///< the bank (M1.10)
+    bend = -2,            ///< the pitch bend, centred (64 is the bend at rest)
+    program = -3,         ///< a program change with the CC's value (docs/interop/program-change.md#as-built)
+    bank = -4,            ///< a bank select, the CC's value the sub-bank
+    programNext = -5,     ///< the next program, when the CC rises to 64 or above
+    programPrevious = -6, ///< the previous program, likewise
 };
 
 [[nodiscard]] constexpr std::int32_t targetNumber(Target t) noexcept
@@ -50,7 +52,8 @@ struct DefaultCc
 void assignDefaults(anoesis::interop::CcMap& map);
 
 /// A target's name in the saved map: a row's ID, or "bend", "program",
-/// "bank"; empty for none or a number that is neither.
+/// "bank", "program_next", "program_previous"; empty for none or a number
+/// that is neither.
 [[nodiscard]] std::string targetName(std::int32_t target);
 /// The target a name gives, or none.
 [[nodiscard]] std::optional<std::int32_t> targetOf(std::string_view name);

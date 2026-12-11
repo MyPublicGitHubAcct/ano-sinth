@@ -334,7 +334,7 @@ One break can't be caught by any test, and isn't built: a mapped CC also passed 
 - [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp):
   - **Each block takes its CCs before the timeline builds** (`takeControlChanges()`), but only if "respond to CCs" is on. A CC first completes an armed learn, which takes its knob at once, pickup or not.
   - A CC mapped to a row and taken by pickup becomes the row's host point at its sample (ramp 0), exactly as the host's automation does. The row is set to the block's last value (`setValue()`, on the audio thread) and flagged for the host.
-  - Program and bank CCs keep their value for M1.10 (`learnedProgram()`, `learnedBank()`).
+  - Program and bank CCs keep their value (`learnedProgram()`, `learnedBank()`). Since M1.10 task 3 each is also a program change or a bank select, two more targets step the program (`program_next`, `program_previous`), and CC 0 and CC 32 are taken before the map while bank select is on ([program-change.md](program-change.md#as-built)).
   - When MIDI goes to the engine, a CC mapped to anything isn't passed on. A CC learned to the bend becomes a pitch-bend message at its sample (`forward()`).
   - **`messageTick()`** runs on the message thread from a `juce::TimedCallback` at 30 Hz, started only where a message manager exists (tests call it themselves). It calls `notifyHost()` once for each flagged row and saves the map after a learn.
 - The stage-1 prototype's processor turns "respond to CCs" off (its own store in a temporary file), because the prototype maps CCs before the processor sees them.
@@ -378,7 +378,7 @@ The first run of the report gave −8.7 µs a CC. The host's side was timed with
 - what real hosts record and show when a CC moves a knob, and whether one needs a gesture (M1.12, MC5);
 - Linux and Windows (Version CI at the next `vX.Y.0`);
 - the GUI's Learn, Forget and reset, and the two settings (M1.11);
-- program and bank acted on (M1.10).
+- program and bank acted on: done in M1.10 task 3 ([program-change.md](program-change.md#as-built)).
 
 ## What this pushes on
 

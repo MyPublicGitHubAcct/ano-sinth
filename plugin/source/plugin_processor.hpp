@@ -76,7 +76,10 @@ struct Readout
 /// (docs/interop/amp-envelope-link.md#as-built): while on, an edit of either
 /// part's amp envelope knob writes both, mirrored at the edit's source (the
 /// editor's drag, the host's value, its points, a CC), a load and a restore
-/// never.
+/// never. MIDI program change and bank select
+/// (docs/interop/program-change.md#as-built): selected on the audio thread
+/// before the block, from the bank as the message thread keeps it ready,
+/// the edit left kept in its slot and the host told from the timer.
 class PluginProcessor final : public juce::AudioProcessor, public shim::PointSink
 {
 public:
@@ -192,11 +195,13 @@ public:
     }
     /// The message thread's work, which the instance's timer does about 30
     /// times a second: the host told of each row a CC moved since (a
-    /// notification alone: no gesture, the value not set again), and the
-    /// CC map saved after a learn. Public for tests, which run no message loop.
+    /// notification alone: no gesture, the value not set again), the CC map
+    /// saved after a learn, the edits a MIDI program change left kept in the
+    /// bank, and the host told of the program it selected. Public for tests,
+    /// which run no message loop.
     void messageTick();
     /// The last value of a CC learned to the program or the bank, or -1
-    /// (M1.10 acts on them). Any thread.
+    /// (each is also a program change or a bank select). Any thread.
     [[nodiscard]] int learnedProgram() const noexcept
     {
         return programValue.load(std::memory_order_relaxed);
@@ -258,6 +263,13 @@ public:
     {
         return timerLoads;
     }
+    /// Programs a MIDI program change, a bank select's or a learned CC's,
+    /// selected on the audio thread since construction. Read it only while
+    /// no block is processed.
+    [[nodiscard]] std::size_t selectionsByMidi() const noexcept
+    {
+        return midiSelections;
+    }
 
     // Banks and the host's programs (docs/interop/banks.md#as-built). The
     // message thread, or a host's thread for its own program calls.
@@ -274,8 +286,9 @@ public:
         std::string error;                     ///< why the named file wasn't read; empty if none was named
     };
 
-    /// The slot the host's program and the LCD show, 0 to 511.
-    [[nodiscard]] std::size_t currentProgram() const;
+    /// The slot the host's program and the LCD show, 0 to 511: a MIDI
+    /// program change's at once. Any thread.
+    [[nodiscard]] std::size_t currentProgram() const noexcept;
     /// A slot's preset's name; empty past the bank.
     [[nodiscard]] std::string programName(std::size_t slot) const;
     /// Selects a slot: the patch now stays in the current slot (unless a
@@ -291,7 +304,8 @@ public:
     /// Renames a slot's preset. False past the bank.
     bool renameProgram(std::size_t slot, std::string name);
     /// The instance's bank: its file's, with every edit kept in its slot (not
-    /// the current slot's edit since it was selected: that is patch()).
+    /// the current slot's edit since it was selected: that is patch()), the
+    /// ones a MIDI program change left included.
     [[nodiscard]] anoesis::interop::Bank bank() const;
     /// The bank's file; none (a default File) for a bank no file holds.
     [[nodiscard]] juce::File bankFile() const;
@@ -430,9 +444,16 @@ private:
     /// one a row takes is a host point at its sample, and the row is set to
     /// its last at the end.
     void takeControlChanges(const juce::MidiBuffer& midi) noexcept;
-    /// A message of the block for the engine: a CC the map took isn't one;
-    /// a CC learned to the bend is a bend.
+    /// A message of the block for the engine: a CC the map took isn't one,
+    /// nor is a bank select; a CC learned to the bend is a bend.
     void forward(const juce::MidiMessage& m, int at) noexcept;
+    /// The block's program changes, bank selects and the CCs learned to the
+    /// program, the bank and the steps, read; then the last request
+    /// selected before the block if the block `held` the switch (else it
+    /// waits a block: the message thread holds the bank).
+    void selectFromMidi(const juce::MidiBuffer& midi, bool held) noexcept;
+    /// The patch playing, as patch() gives it, into storage of its sizes.
+    void capturePatch(std::span<float> rowValues, std::span<float> cellValues) const noexcept;
 
     /// The oversampling factor in use: the render setting in the host's
     /// offline mode, else the real-time one.
@@ -466,8 +487,17 @@ private:
     bool select(std::size_t slot, bool notifyHost);
     /// The patch into the current slot, unless a load no block has taken
     /// means the rows aren't the slot's: a selection drops such a load, a
-    /// save leaves it to play. programAccess held.
+    /// save leaves it to play. programAccess and the switch held.
     void keepEdit(bool drop);
+    /// The edits the audio thread kept, into their slots. programAccess and
+    /// the switch held.
+    void collectKept() const;
+    /// The whole bank and the locks into the switch. programAccess and the
+    /// switch held.
+    void publishBank();
+    /// load(), the switch held: a selection's load is posted while the
+    /// audio thread can't select.
+    void post(const anoesis::interop::Patch& target);
 
     std::optional<juce::SharedResourcePointer<SettingsStore>> userStore;
     SettingsStore* store;
@@ -522,13 +552,23 @@ private:
     // Banks and the host's programs: the message thread's, and a save's.
     juce::SharedResourcePointer<banks::SharedCache> bankCache;
     mutable std::mutex programAccess; ///< guards what follows
-    anoesis::interop::Bank programs;  ///< the instance's bank, every kept edit in its slot
+    /// The instance's bank, every kept edit in its slot (the audio thread's
+    /// collected on reading it, so a read may change it).
+    mutable anoesis::interop::Bank programs;
     /// The bank as its file holds it (or the init bank): a slot that differs
     /// is a changed slot, held by the session.
     std::shared_ptr<const anoesis::interop::Bank> programBase;
     std::string programPath; ///< the bank file's, as this system or the session's wrote it; empty for none
-    std::size_t currentSlot = 0;
     BankReport bankReport;
+    // MIDI program change (docs/interop/program-change.md#as-built).
+    /// The bank as a selection loads it, the locks, and the slot playing:
+    /// the message thread keeps it in step with `programs` while holding
+    /// it, the audio thread selects from it.
+    mutable anoesis::interop::ProgramSwitch programSwitch;
+    anoesis::interop::ProgramChangeReader programReader; ///< the audio thread's
+    anoesis::interop::ResolvedLoad programLoad;          ///< the audio thread's: a selection's load
+    std::atomic<bool> programTold{false};                ///< a selection the timer tells the host of
+    std::size_t midiSelections = 0;
     // Last, so it stops before the rest goes (the destructor stops it first).
     juce::TimedCallback tick{[this] { messageTick(); }};
 

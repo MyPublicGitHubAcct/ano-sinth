@@ -32,6 +32,7 @@
 #include "presets/patch_load.hpp"
 #include "presets/preset_bank.hpp"
 #include "presets/preset_file.hpp"
+#include "presets/program_change.hpp"
 #include "state/instance_seeds.hpp"
 #include "state/published.hpp"
 #include "state/session_state.hpp"

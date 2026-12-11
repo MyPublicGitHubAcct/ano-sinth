@@ -127,6 +127,10 @@ std::string targetName(std::int32_t target)
         return "program";
     case Target::bank:
         return "bank";
+    case Target::programNext:
+        return "program_next";
+    case Target::programPrevious:
+        return "program_previous";
     case Target::none:
         break;
     }
@@ -135,7 +139,7 @@ std::string targetName(std::int32_t target)
 
 std::optional<std::int32_t> targetOf(std::string_view name)
 {
-    for (const auto t : {Target::bend, Target::program, Target::bank})
+    for (const auto t : {Target::bend, Target::program, Target::bank, Target::programNext, Target::programPrevious})
     {
         if (name == targetName(targetNumber(t)))
         {

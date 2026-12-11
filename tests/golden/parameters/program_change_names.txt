@@ -1,0 +1,12 @@
+# Brutalis's MIDI program change names: the per-user settings' keys and the
+# CC map's targets, "<kind> <name>". Permanent once released
+# (docs/interop/program-change.md#as-built): never remove, rename or reuse
+# one; a new name is added here in the same change that adds it.
+# tests/plugin/program_change_test.cpp checks the plugin's names against this
+# list.
+setting midi_program_changes
+setting midi_bank_select
+target program
+target bank
+target program_next
+target program_previous

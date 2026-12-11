@@ -155,7 +155,9 @@ PluginProcessor::PluginProcessor(Options options)
       lockSet(lockLayout()),
       loads(parameterTable().rows.size(), patchCells),
       loadOutputs(parameterTable()),
-      link(parameterTable().rows.size())
+      link(parameterTable().rows.size()),
+      programSwitch(banks::slots, parameterTable().rows.size(), patchCells),
+      programReader(banks::layout().subBanks)
 {
     for (const auto& [a, b] : ampEnvelopePairs())
     {
@@ -163,6 +165,13 @@ PluginProcessor::PluginProcessor(Options options)
     }
     // A new instance's locks: the user's defaults.
     (void)lockSet.setText(store->defaultLocks());
+    // A MIDI program change's load, sized once: the audio thread fills it.
+    programLoad.values.rows.assign(parameterTable().rows.size(), 0.0f);
+    programLoad.values.cells.assign(patchCells, 0.0f);
+    programLoad.rowMask.assign(parameterTable().rows.size(), 0);
+    programLoad.cellMask.assign(patchCells, 0);
+    // The AmpEnv link's rule for a selection on the audio thread, built here.
+    presets::partAWins(std::span<float>{}, std::span<const float>{});
     // And its bank: the user's default bank file, its first slot playing.
     openDefaultBank();
     // The engine starts at the init patch, the table's defaults, which count
@@ -270,6 +279,10 @@ void PluginProcessor::takeControlChanges(const juce::MidiBuffer& midi) noexcept
             continue;
         }
         const int number = m.getControllerNumber();
+        if (programReader.takes(number))
+        {
+            continue; // a bank select: not learnable, not mapped
+        }
         const bool learned = map.learn(number);
         const auto t = map.target(number);
         if (t == midi::targetNumber(midi::Target::program))
@@ -336,6 +349,10 @@ void PluginProcessor::takeControlChanges(const juce::MidiBuffer& midi) noexcept
 
 void PluginProcessor::forward(const juce::MidiMessage& m, int at) noexcept
 {
+    if (m.isController() && programReader.takes(m.getControllerNumber()))
+    {
+        return; // a bank select: not the engine's
+    }
     if (respondThisBlock && m.isController())
     {
         const auto t = store->midiMap().target(m.getControllerNumber());
@@ -360,6 +377,17 @@ void PluginProcessor::messageTick()
     {
         ++timerLoads;
     }
+    // A MIDI program change's bookkeeping: the edit it left, into the bank;
+    // the host told of the program.
+    {
+        const std::scoped_lock guard{programAccess};
+        const auto h = programSwitch.hold();
+        collectKept();
+    }
+    if (programTold.exchange(false, std::memory_order_acq_rel))
+    {
+        updateHostDisplay(ChangeDetails().withProgramChanged(true));
+    }
     for (std::size_t r = 0; r < tellHost.size(); ++r)
     {
         if (tellHost[r].exchange(0, std::memory_order_acq_rel) != 0)
@@ -373,6 +401,81 @@ void PluginProcessor::messageTick()
     }
 }
 
+void PluginProcessor::selectFromMidi(const juce::MidiBuffer& midi, bool held) noexcept
+{
+    programReader.setSwitches(
+        {.programChanges = store->respondsToProgramChanges(), .bankSelect = store->readsBankSelect()});
+    // The CCs learned to the program, the bank and the steps are CCs: read
+    // only while CCs are.
+    const bool ccs = store->respondsToCcs();
+    const auto& map = std::as_const(*store).midiMap();
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (m.isProgramChange())
+        {
+            (void)programReader.programChange(m.getProgramChangeNumber());
+            continue;
+        }
+        if (!m.isController())
+        {
+            continue;
+        }
+        const int number = m.getControllerNumber();
+        const int value = m.getControllerValue();
+        if (programReader.controller(number, value) || !ccs)
+        {
+            continue;
+        }
+        const auto t = map.target(number);
+        if (t == midi::targetNumber(midi::Target::program))
+        {
+            programReader.learnedProgram(value);
+        }
+        else if (t == midi::targetNumber(midi::Target::bank))
+        {
+            programReader.learnedBank(value);
+        }
+        else if (t == midi::targetNumber(midi::Target::programNext))
+        {
+            programReader.learnedStep(1, value);
+        }
+        else if (t == midi::targetNumber(midi::Target::programPrevious))
+        {
+            programReader.learnedStep(-1, value);
+        }
+    }
+    const auto request = programReader.take();
+    if (!request.has_value())
+    {
+        return;
+    }
+    // The message thread holds the bank (or a restore paused it): the
+    // request waits a block.
+    if (!held)
+    {
+        programReader.putBack(*request);
+        return;
+    }
+    const auto slot = anoesis::interop::slotOf(banks::layout(), *request, programSwitch.playing());
+    if (!slot.has_value())
+    {
+        return;
+    }
+    const auto done = programSwitch.select(
+        *slot, [this](std::span<float> rows, std::span<float> c) { capturePatch(rows, c); },
+        [](std::span<float> rows, std::span<const float> c) { presets::partAWins(rows, c); }, programLoad);
+    if (done != anoesis::interop::ProgramSwitch::Selection::selected)
+    {
+        return;
+    }
+    // As a load the block takes: the engine set at once, the host told of
+    // each row from the timer.
+    applyLoad(programLoad, true);
+    ++midiSelections;
+    programTold.store(true, std::memory_order_release);
+}
+
 void PluginProcessor::releaseResources() {}
 
 bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -383,10 +486,19 @@ bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     const juce::ScopedNoDenormals noDenormals;
-    // A whole-patch load, before anything reads the rows.
-    if (loads.take([this](const anoesis::interop::ResolvedLoad& l) { applyLoad(l, true); }))
     {
-        ++audioLoads;
+        // The switch tried first and held across both: every load is posted
+        // while the message thread holds it, so none is posted between the
+        // take and a MIDI selection.
+        const auto held = programSwitch.tryHold();
+        // A whole-patch load, before anything reads the rows.
+        if (loads.take([this](const anoesis::interop::ResolvedLoad& l) { applyLoad(l, true); }))
+        {
+            ++audioLoads;
+        }
+        // A MIDI program change: its load too, before the block, so it lands
+        // at the block's start at any speed (docs/interop/program-change.md).
+        selectFromMidi(midi, static_cast<bool>(held));
     }
     const auto n = static_cast<std::size_t>(buffer.getNumSamples());
     if (buffer.getNumChannels() < 2)
@@ -621,10 +733,9 @@ void PluginProcessor::changeProgramName(int index, const juce::String& newName)
     }
 }
 
-std::size_t PluginProcessor::currentProgram() const
+std::size_t PluginProcessor::currentProgram() const noexcept
 {
-    const std::scoped_lock guard{programAccess};
-    return currentSlot;
+    return programSwitch.playing();
 }
 
 std::string PluginProcessor::programName(std::size_t slot) const
@@ -639,26 +750,54 @@ void PluginProcessor::keepEdit(bool drop)
     // the slot's, so there is nothing of the slot's to keep. A selection
     // drops it (its own load replaces it); a save leaves it to play.
     const bool waited = drop ? loads.drop() : !loads.settled();
-    if (!waited && currentSlot < programs.presets.size())
+    const auto slot = programSwitch.playing();
+    if (!waited && slot < programs.presets.size())
     {
-        programs.presets[currentSlot].patch = patch();
+        auto p = patch();
+        programSwitch.setSlot(slot, p);
+        programs.presets[slot].patch = std::move(p);
     }
+}
+
+void PluginProcessor::collectKept() const
+{
+    (void)programSwitch.collect(
+        [this](std::size_t slot, std::span<const float> rows, std::span<const float> c)
+        {
+            if (slot < programs.presets.size())
+            {
+                auto& p = programs.presets[slot].patch;
+                p.rows.assign(rows.begin(), rows.end());
+                p.cells.assign(c.begin(), c.end());
+            }
+        });
+}
+
+void PluginProcessor::publishBank()
+{
+    for (std::size_t s = 0; s < programs.presets.size(); ++s)
+    {
+        programSwitch.setSlot(s, programs.presets[s].patch);
+    }
+    programSwitch.setLocks(locks());
 }
 
 bool PluginProcessor::select(std::size_t slot, bool notifyHost)
 {
-    anoesis::interop::Patch target;
     {
         const std::scoped_lock guard{programAccess};
-        if (slot >= programs.presets.size() || slot == currentSlot)
+        // The audio thread selects nothing meanwhile: the edit kept, the slot
+        // and the load posted change together.
+        const auto h = programSwitch.hold();
+        if (slot >= programs.presets.size() || slot == programSwitch.playing())
         {
             return false;
         }
+        collectKept();
         keepEdit(true);
-        currentSlot = slot;
-        target = programs.presets[slot].patch;
+        programSwitch.setPlaying(slot);
+        post(presets::partAWins(programs.presets[slot].patch));
     }
-    load(presets::partAWins(std::move(target)));
     if (notifyHost)
     {
         updateHostDisplay(ChangeDetails().withProgramChanged(true));
@@ -697,7 +836,7 @@ bool PluginProcessor::renameProgram(std::size_t slot, std::string name)
             return false;
         }
         programs.presets[slot].meta.name = std::move(name);
-        current = slot == currentSlot;
+        current = slot == programSwitch.playing();
     }
     if (current)
     {
@@ -710,6 +849,8 @@ bool PluginProcessor::renameProgram(std::size_t slot, std::string name)
 anoesis::interop::Bank PluginProcessor::bank() const
 {
     const std::scoped_lock guard{programAccess};
+    const auto h = programSwitch.hold();
+    collectKept();
     return programs;
 }
 
@@ -737,18 +878,19 @@ PluginProcessor::BankReport PluginProcessor::loadBank(const juce::File& file)
     {
         return report;
     }
-    anoesis::interop::Patch target;
     {
         const std::scoped_lock guard{programAccess};
-        // The old bank's edits go with it, and a selection not yet taken.
+        const auto h = programSwitch.hold();
+        // The old bank's edits go with it (a MIDI program change's too), and
+        // a selection not yet taken.
         (void)loads.drop();
         programs = *base;
         programBase = base;
         programPath = file.getFullPathName().toStdString();
         bankReport = report;
-        target = programs.presets[currentSlot].patch;
+        publishBank();
+        post(presets::partAWins(programs.presets[programSwitch.playing()].patch));
     }
-    load(presets::partAWins(std::move(target)));
     updateHostDisplay(ChangeDetails().withProgramChanged(true));
     return report;
 }
@@ -756,6 +898,8 @@ PluginProcessor::BankReport PluginProcessor::loadBank(const juce::File& file)
 bool PluginProcessor::saveBank(const juce::File& file)
 {
     const std::scoped_lock guard{programAccess};
+    const auto h = programSwitch.hold();
+    collectKept();
     keepEdit(false);
     const auto text = anoesis::interop::encodeBank(banks::layout(), presets::layout(), programs);
     if (!anoesis::interop::replaceFileAtomically(file, {text.data(), text.size()}))
@@ -791,20 +935,19 @@ anoesis::interop::FilesLoad PluginProcessor::loadPresetFiles(std::span<const juc
     {
         bytes.emplace_back(t.data(), t.size());
     }
-    std::optional<anoesis::interop::Patch> target;
     anoesis::interop::FilesLoad done;
     {
         const std::scoped_lock guard{programAccess};
-        const auto before = programs.presets[currentSlot];
-        done = anoesis::interop::loadPresets(presets::layout(), programs, currentSlot, bytes, presets::migrations());
-        if (!anoesis::interop::samePreset(before, programs.presets[currentSlot]))
+        const auto h = programSwitch.hold();
+        collectKept();
+        const auto current = programSwitch.playing();
+        const auto before = programs.presets[current];
+        done = anoesis::interop::loadPresets(presets::layout(), programs, current, bytes, presets::migrations());
+        publishBank();
+        if (!anoesis::interop::samePreset(before, programs.presets[current]))
         {
-            target = programs.presets[currentSlot].patch;
+            post(presets::partAWins(programs.presets[current].patch));
         }
-    }
-    if (target.has_value())
-    {
-        load(presets::partAWins(std::move(target).value_or(anoesis::interop::Patch{})));
     }
     return done;
 }
@@ -834,20 +977,18 @@ void PluginProcessor::openDefaultBank()
         base = bankOf(read);
     }
     const bool found = base != nullptr;
-    io::Patch first;
-    {
-        const std::scoped_lock guard{programAccess};
-        programBase = found ? std::move(base) : banks::initBank();
-        programs = *programBase;
-        programPath = found ? path : std::string{};
-        currentSlot = 0;
-        bankReport = std::move(report);
-        first = programs.presets.front().patch;
-    }
+    const std::scoped_lock guard{programAccess};
+    const auto h = programSwitch.hold();
+    programBase = found ? std::move(base) : banks::initBank();
+    programs = *programBase;
+    programPath = found ? path : std::string{};
+    programSwitch.setPlaying(0);
+    bankReport = std::move(report);
+    publishBank();
     if (found)
     {
         // The init bank's first slot is the init patch the instance holds.
-        load(presets::partAWins(std::move(first)));
+        post(presets::partAWins(programs.presets.front().patch));
     }
 }
 
@@ -1088,9 +1229,12 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     io::SessionSection held;
     {
         const std::scoped_lock guard{programAccess};
-        slot = currentSlot;
+        const auto h = programSwitch.hold();
+        // The edits a MIDI program change left, in their slots.
+        collectKept();
+        slot = programSwitch.playing();
         path = programPath;
-        current.meta = programs.presets[currentSlot].meta;
+        current.meta = programs.presets[slot].meta;
         held = io::bankSection(banks::layout(), presets::layout(), programs, io::changedSlots(programs, *programBase));
     }
     // The patch as a preset (task 1's format), under its slot's metadata:
@@ -1159,6 +1303,9 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
 
 void PluginProcessor::restore(const anoesis::interop::SessionState& state)
 {
+    // MIDI program changes wait while the rows, the bank and the slot are
+    // restored (the host may call back as each row is set: nothing is held).
+    const auto paused = programSwitch.pause();
     // A load no block has taken (a program selected just before) would land
     // after the restore and overwrite it: dropped.
     (void)loads.drop();
@@ -1474,11 +1621,13 @@ void PluginProcessor::restorePrograms(const anoesis::interop::SessionState& stat
         }
     }
     const std::scoped_lock guard{programAccess};
+    const auto h = programSwitch.hold();
     programs = std::move(bank);
     programBase = std::move(base);
     programPath = report.found ? found : path;
-    currentSlot = slot;
+    programSwitch.setPlaying(slot);
     bankReport = std::move(report);
+    publishBank();
 }
 
 // ---------------------------------------------------------------------------
@@ -1497,8 +1646,14 @@ void PluginProcessor::setLocks(const anoesis::interop::LockSet& l)
     {
         return;
     }
-    const std::scoped_lock guard{lockAccess};
-    lockSet = l;
+    {
+        const std::scoped_lock guard{lockAccess};
+        lockSet = l;
+    }
+    // A MIDI program change keeps to them too.
+    const std::scoped_lock guard{programAccess};
+    const auto h = programSwitch.hold();
+    programSwitch.setLocks(l);
 }
 
 bool PluginProcessor::saveLocksAsDefault()
@@ -1508,6 +1663,14 @@ bool PluginProcessor::saveLocksAsDefault()
 
 void PluginProcessor::load(const anoesis::interop::Patch& target)
 {
+    // Posted while the audio thread can't select: a selection then waits for
+    // the block that takes it.
+    const auto h = programSwitch.hold();
+    post(target);
+}
+
+void PluginProcessor::post(const anoesis::interop::Patch& target)
+{
     const std::scoped_lock guard{lockAccess};
     loads.post(target, lockSet);
 }
@@ -1515,23 +1678,31 @@ void PluginProcessor::load(const anoesis::interop::Patch& target)
 anoesis::interop::Patch PluginProcessor::patch() const
 {
     anoesis::interop::Patch p;
-    const auto& rows = parameterTable().rows;
-    p.rows.reserve(rows.size());
-    for (std::size_t r = 0; r < rows.size(); ++r)
-    {
-        p.rows.push_back(binding.parameter(r).getValue());
-    }
-    p.cells.reserve(patchCells);
-    for (std::size_t slot = 0; slot < destinationMenus; ++slot)
-    {
-        p.cells.push_back(static_cast<float>(destination(slot)));
-    }
-    for (std::size_t m = 0; m < miscMenus; ++m)
-    {
-        p.cells.push_back(static_cast<float>(miscSource(m)));
-    }
-    p.cells.push_back(link.on() ? 1.0f : 0.0f);
+    p.rows.assign(parameterTable().rows.size(), 0.0f);
+    p.cells.assign(patchCells, 0.0f);
+    capturePatch(p.rows, p.cells);
     return p;
+}
+
+void PluginProcessor::capturePatch(std::span<float> rowValues, std::span<float> cellValues) const noexcept
+{
+    for (std::size_t r = 0; r < rowValues.size() && r < binding.size(); ++r)
+    {
+        rowValues[r] = binding.parameter(r).getValue();
+    }
+    std::size_t c = 0;
+    for (std::size_t slot = 0; slot < destinationMenus && c < cellValues.size(); ++slot)
+    {
+        cellValues[c++] = static_cast<float>(destination(slot));
+    }
+    for (std::size_t m = 0; m < miscMenus && c < cellValues.size(); ++m)
+    {
+        cellValues[c++] = static_cast<float>(miscSource(m));
+    }
+    if (c < cellValues.size())
+    {
+        cellValues[c] = link.on() ? 1.0f : 0.0f;
+    }
 }
 
 std::string PluginProcessor::savePreset(anoesis::interop::PresetMetadata meta) const

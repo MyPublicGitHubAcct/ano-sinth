@@ -77,6 +77,10 @@ struct Instance
             .settings = settings,
         };
         processor = std::make_unique<brutalis::PluginProcessor>(options);
+        // The processor as built selects on a program change itself (stage
+        // 2, docs/interop/program-change.md#as-built): off, so the router's
+        // candidates are measured alone, as stage 1 measured them.
+        REQUIRE(store->setProgramChanges(false));
         processor->setRateAndBufferSizeDetails(rate, block);
         processor->prepareToPlay(rate, block);
     }

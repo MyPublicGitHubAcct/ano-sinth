@@ -37,6 +37,10 @@ inline constexpr std::string_view fallbackName = "Preset";
 /// amp envelope rows take part A's. Applied to the patch a load builds,
 /// before its one load().
 [[nodiscard]] anoesis::interop::Patch partAWins(anoesis::interop::Patch patch);
+/// The same rule in place, for a selection on the audio thread: allocates
+/// nothing once the rule's pairs are built, which the first call does (the
+/// processor's constructor makes it, with empty spans).
+void partAWins(std::span<float> rows, std::span<const float> cells) noexcept;
 
 /// The preset's name as a file name with the extension.
 [[nodiscard]] std::string fileName(std::string_view presetName);

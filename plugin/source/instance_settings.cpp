@@ -147,6 +147,8 @@ void SettingsStore::readMidi()
     }
     respond.store(settings.number(respondKey).value_or(1.0) >= 0.5, std::memory_order_relaxed);
     pickup.store(settings.number(pickupKey).value_or(0.0) >= 0.5, std::memory_order_relaxed);
+    programChanges.store(settings.number(programChangesKey).value_or(1.0) >= 0.5, std::memory_order_relaxed);
+    bankSelect.store(settings.number(bankSelectKey).value_or(1.0) >= 0.5, std::memory_order_relaxed);
 }
 
 bool SettingsStore::saveMidi()
@@ -155,6 +157,8 @@ bool SettingsStore::saveMidi()
     settings.setText(midiMapKey, midi::mapText(map));
     settings.setNumber(respondKey, respondsToCcs() ? 1.0 : 0.0);
     settings.setNumber(pickupKey, picksUp() ? 1.0 : 0.0);
+    settings.setNumber(programChangesKey, respondsToProgramChanges() ? 1.0 : 0.0);
+    settings.setNumber(bankSelectKey, readsBankSelect() ? 1.0 : 0.0);
     return settings.save();
 }
 
@@ -187,6 +191,24 @@ bool SettingsStore::setRespondToCcs(bool on)
 bool SettingsStore::setPickup(bool on)
 {
     if (pickup.exchange(on, std::memory_order_relaxed) == on)
+    {
+        return true;
+    }
+    return saveMidi();
+}
+
+bool SettingsStore::setProgramChanges(bool on)
+{
+    if (programChanges.exchange(on, std::memory_order_relaxed) == on)
+    {
+        return true;
+    }
+    return saveMidi();
+}
+
+bool SettingsStore::setBankSelect(bool on)
+{
+    if (bankSelect.exchange(on, std::memory_order_relaxed) == on)
     {
         return true;
     }

@@ -10,6 +10,7 @@
 #include "session_layout.hpp"
 
 #include <cstddef>
+#include <span>
 #include <utility>
 
 namespace brutalis::presets
@@ -70,18 +71,25 @@ std::span<const io::PresetMigration> migrations()
     return {};
 }
 
-io::Patch partAWins(io::Patch patch)
+void partAWins(std::span<float> rows, std::span<const float> cells) noexcept
 {
-    if (linkCell < patch.cells.size() && patch.cells[linkCell] >= 0.5f)
+    // Built once, at the first call.
+    static const auto pairs = ampEnvelopePairs();
+    if (linkCell < cells.size() && cells[linkCell] >= 0.5f)
     {
-        for (const auto& [a, b] : ampEnvelopePairs())
+        for (const auto& [a, b] : pairs)
         {
-            if (a < patch.rows.size() && b < patch.rows.size())
+            if (a < rows.size() && b < rows.size())
             {
-                patch.rows[b] = patch.rows[a];
+                rows[b] = rows[a];
             }
         }
     }
+}
+
+io::Patch partAWins(io::Patch patch)
+{
+    partAWins(std::span<float>{patch.rows}, std::span<const float>{patch.cells});
     return patch;
 }
 

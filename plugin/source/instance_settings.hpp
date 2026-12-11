@@ -43,9 +43,10 @@ struct InstanceSettings
 /// saveDefaults(), the settings page's "save as default"; missing or broken:
 /// InstanceSettings{}) and MIDI control (docs/interop/midi-control.md#as-built):
 /// the CC map, "respond to CCs" and pickup; and the default locks
-/// (docs/interop/locking.md#as-built). One store per process (the
+/// (docs/interop/locking.md#as-built); and program change's two switches
+/// (docs/interop/program-change.md#as-built). One store per process (the
 /// processors share the user's), so its map is live in every instance.
-/// Thread-safe; the audio thread only reads the map and the two switches and
+/// Thread-safe; the audio thread only reads the map and the switches and
 /// completes a learn.
 class SettingsStore
 {
@@ -97,6 +98,27 @@ public:
     bool setRespondToCcs(bool on);
     bool setPickup(bool on);
 
+    /// Whether a MIDI program change selects a program (Sylenth1's
+    /// `programchanges`); on for a new user. Off, program changes, bank
+    /// selects and the CCs learned to the program, the bank and the two
+    /// steps are ignored, and CC 0 and CC 32 are ordinary CCs. A host's own
+    /// selection is never affected.
+    [[nodiscard]] bool respondsToProgramChanges() const noexcept
+    {
+        return programChanges.load(std::memory_order_relaxed);
+    }
+    /// Whether CC 0 and CC 32 are bank select (v3.077's option); on for a
+    /// new user. While on (and program changes too), they are taken before
+    /// the CC map: not learnable, not mapped, not the engine's.
+    [[nodiscard]] bool readsBankSelect() const noexcept
+    {
+        return bankSelect.load(std::memory_order_relaxed);
+    }
+    /// Each writes the file at once if the value changed. False if it
+    /// couldn't.
+    bool setProgramChanges(bool on);
+    bool setBankSelect(bool on);
+
     /// The locks a new instance starts from, as LockSet::text()
     /// (docs/interop/locking.md#as-built); none for a new user.
     [[nodiscard]] std::string defaultLocks() const;
@@ -127,6 +149,8 @@ public:
     static constexpr std::string_view midiMapKey = "midi_map";
     static constexpr std::string_view respondKey = "midi_respond";
     static constexpr std::string_view pickupKey = "midi_pickup";
+    static constexpr std::string_view programChangesKey = "midi_program_changes";
+    static constexpr std::string_view bankSelectKey = "midi_bank_select";
     static constexpr std::string_view locksKey = "default_locks";
     static constexpr std::string_view contentFolderKey = "content_folder";
     static constexpr std::string_view defaultBankKey = "default_bank";
@@ -139,6 +163,8 @@ private:
     anoesis::interop::CcMap map;
     std::atomic<bool> respond{true};
     std::atomic<bool> pickup{false};
+    std::atomic<bool> programChanges{true};
+    std::atomic<bool> bankSelect{true};
 };
 
 } // namespace brutalis

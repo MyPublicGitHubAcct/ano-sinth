@@ -110,6 +110,8 @@ The common process's step 4 holds. What interop adds:
 | **A preset can't carry a value between steps** | Task 1's format snaps a stepped row and stores a menu row as its key, so a session holding the patch only as a preset brought 87 rows back changed after random host values, and pluginval wants the state read back byte for byte (M1.10 task 2, stage 2). | A test that sets every row at random, selects programs, restores and compares the bytes. | The session also writes the exact host value of each row the preset doesn't read back to the bit; usually none. |
 | **A host's own selection told back** | JUCE's VST3 controller reports a program change it is told of as an edit of its program parameter, a gesture the host never made (M1.10 task 2). | Reading the wrapper while building recommendation 3. | `setCurrentProgram()` tells nothing; the processor's own selections do. A listener test counts them. |
 | **A tree copied by recursion** | A section holding its children copied itself through `std::vector`, once per level; clang-tidy's `misc-no-recursion` flagged it, partly in the SDK's headers, where no NOLINT reaches (M1.10 task 2). | The gate's clang-tidy. | The children's copy, and the XML conversions, walk the tree with a list of their own. |
+| **A check no test could reach** | A MIDI selection put its request back if a load was waiting, guarding a load posted between the block's take and the selection; removing the check failed nothing, because no single-threaded test can open that gap (M1.10 task 3). | A deliberate break that every test survived. | Close the gap instead of guarding it: the block holds the switch across the take and the selection, and every load is posted under the same hold, so the check went. |
+| **A stub that passes a property test** | "Allocates nothing" and "two threads race on nothing" hold for a stub that never selects (M1.10 task 3). | Two library tests and one plugin test passed against the inert stub. | Each property test first requires that the work happened (a selection made, selections counted). |
 | **An entity test that expected the wrong failure** | A billion-laughs preset loaded, as the name `j`: JUCE doesn't expand DTD entities in attributes (M1.10 task 1). | The hostile test failed. | Recorded as the expectation: harmless, no expansion, no file read. |
 
 ## Checklist (stage 1)
@@ -126,7 +128,8 @@ The common process's step 4 holds. What interop adds:
 ## Checklist (stage 2)
 
 - [ ] The prototype's `Settings{}` is the decision.
-- [ ] Library tests on their own table; each run against an inert stub first, the breaks counted.
+- [ ] Library tests on their own table; each run against an inert stub first, the breaks counted. A test that passes against the stub is a property that holds for doing nothing: make it require the work first.
+- [ ] A break that no test catches: either a test is missing, or the code guards a case that can't be reached deterministically. Prefer closing the case off over guarding it.
 - [ ] Bit for bit the prototype: audio, host messages, rows, bytes written.
 - [ ] The tracked lists updated in the same commit, and their tests.
 - [ ] `tools/check.sh` and `tools/check.sh --tsan`; pluginval and auval.
