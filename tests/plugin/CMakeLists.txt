@@ -37,6 +37,11 @@ target_sources(brutalis_plugin_tests PRIVATE
     program_change_test.cpp
     # M1.10 task 4, stage 2: the preset and panel actions as decided.
     preset_actions_test.cpp
+    # M1.10 task 5, stage 1: the init patch and the factory content on Brutalis
+    # (docs/interop/init-patch.md).
+    init_patch_candidates.cpp
+    init_patch_candidates_test.cpp
+    init_patch_report.cpp
     # M1.10 task 4, stage 1: the preset and panel actions on Brutalis
     # (docs/interop/preset-actions.md).
     preset_action_candidates.cpp
@@ -103,7 +108,10 @@ target_include_directories(brutalis_plugin_tests PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/interop
     ${PROJECT_SOURCE_DIR}/tests/dsp/support)
 
-target_link_libraries(brutalis_plugin_tests PRIVATE brutalis_plugin_common anoesis::test_support Catch2::Catch2WithMain)
+# The render tool's patches (tests/render): the six representative patches
+# the factory examples are made from (M1.10 task 5). It brings
+# anoesis::test_support with it.
+target_link_libraries(brutalis_plugin_tests PRIVATE brutalis_plugin_common anoesis_render_core Catch2::Catch2WithMain)
 anoesis_configure_juce_target(brutalis_plugin_tests)
 anoesis_register_tests(brutalis_plugin_tests)
 

@@ -238,7 +238,7 @@ A C major chord at velocity 100 held for 0.5 s, 48 kHz.
 | every other group, each alone | 16.22 | 7.72 | identical |
 | every group | 5.05 | −3.77 | −2.6 dB |
 
-Rows whose default alone changes the chord: `osc.a2.voices`, `osc.b1.voices` and `osc.b2.voices` (0: off), −12.4 dB each. The fresh `Synth` sounds all four oscillators, the init patch (V9) only A1. Every other default is the engine's own fresh value. Warm Drive's default is on (the engine's fresh state, a placeholder for V9): set off, it alone makes the chord 22.3 dB quieter.
+Rows whose default alone changes the chord: `osc.a2.voices`, `osc.b1.voices` and `osc.b2.voices` (0: off), −12.4 dB each. The fresh `Synth` sounds all four oscillators, the init patch (V9) only A1. Every other default is the engine's own fresh value as a chord hears it. *M1.10 task 5 ([init-patch.md](init-patch.md#what-the-build-found)) found four more inputs where the fresh `Synth` differs, none heard by the init patch: the arpeggiator's and the delay's Sync (on in the engine, the table's one Sync off), the phaser's LFO entry (12, the table's 16) and the delay's times (8, the table's 9).* Warm Drive's default is on (the engine's fresh state, a placeholder for V9): set off, it alone makes the chord 22.3 dB quieter.
 
 ### Table 7: what the table costs
 
