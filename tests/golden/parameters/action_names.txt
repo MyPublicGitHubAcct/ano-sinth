@@ -1,0 +1,20 @@
+# Brutalis's preset and panel action names: a panel's clipboard text (its
+# root, its section and entry, the panel names) and the session's section of
+# references, "<kind> <name>". Permanent once released
+# (docs/interop/preset-actions.md#as-built): text copied by one build pastes
+# in every later one, and a host's project holds the session. Never remove,
+# rename or reuse one; a new name is added here in the same change that adds
+# it. tests/plugin/preset_actions_test.cpp checks the plugin's names against
+# this list.
+root brutalis_panel
+section panel
+entry name
+panel arp
+panel fx.distortion
+panel fx.phaser
+panel fx.chorus
+panel fx.eq
+panel fx.reverb
+panel fx.delay
+panel fx.comp
+session references

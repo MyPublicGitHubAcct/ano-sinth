@@ -74,6 +74,10 @@ inline constexpr std::string_view settingsSection = "settings";
 /// 1. The patch is a preset section (presets::root) since version 2, and the
 /// slots this instance changed a bank section (banks::root).
 inline constexpr std::string_view programSection = "program";
+/// The slots' references that aren't the bank file's presets, as a bank
+/// section within it (docs/interop/preset-actions.md#as-built); absent if
+/// none. Its name is in tests/golden/parameters/action_names.txt.
+inline constexpr std::string_view referencesSection = "references";
 
 inline constexpr std::string_view seedName = "seed";
 inline constexpr std::string_view soloName = "ui.solo";

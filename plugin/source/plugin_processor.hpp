@@ -9,6 +9,7 @@
 #include "instance_settings.hpp"
 #include "locking.hpp"
 #include "parameter_table.hpp"
+#include "preset_actions.hpp"
 #include "reset_fade.hpp"
 #include "session_layout.hpp"
 #include "shims/host_points.hpp"
@@ -107,6 +108,9 @@ public:
         SettingsStore* store = nullptr;
         /// The instance's settings; none: the store's defaults.
         std::optional<InstanceSettings> settings;
+        /// Where Copy puts text and Paste reads it; none: the system's. It
+        /// must outlive the processor.
+        anoesis::interop::Clipboard* clipboard = nullptr;
     };
 
     /// What the last session load found.
@@ -301,8 +305,10 @@ public:
     bool previousProgram();
     /// The first slot whose preset has `name`, case ignored.
     [[nodiscard]] std::optional<std::size_t> findProgram(std::string_view name) const;
-    /// Renames a slot's preset. False past the bank.
-    bool renameProgram(std::size_t slot, std::string name);
+    /// Renames a slot's preset, the name as anoesis::interop::presetName()
+    /// keeps it (trimmed, control characters as spaces, at most 64
+    /// characters). False past the bank, or for a name with nothing left.
+    bool renameProgram(std::size_t slot, std::string_view name);
     /// The instance's bank: its file's, with every edit kept in its slot (not
     /// the current slot's edit since it was selected: that is patch()), the
     /// ones a MIDI program change left included.
@@ -322,6 +328,56 @@ public:
     /// The bank files in the user's banks folder, in natural order.
     [[nodiscard]] std::vector<juce::File> bankFiles() const;
     [[nodiscard]] BankReport lastBankLoad() const;
+
+    // The preset and panel actions (docs/interop/preset-actions.md#as-built).
+    // The message thread. Each is one load() of a patch built from the patch
+    // playing, over the locks, and an edit of the current slot; the host is
+    // told of a name or a slot that changed.
+
+    /// Clear: the init patch; the slot's preset named "Init".
+    void clear();
+    /// Randomize, the balanced scope (actions::randomize()), from the
+    /// instance's generator, seeded from its seed: a new draw each time. The
+    /// name kept.
+    void randomize();
+    /// Reset: the current slot's reference, part A's amp envelope winning,
+    /// its name included. (Not reset(), the host's call to clear the audio
+    /// state.)
+    void resetPreset();
+    /// Whether a row or menu no lock holds differs, bit for bit, from the
+    /// current slot's reference as Reset loads it.
+    [[nodiscard]] bool edited() const;
+    /// A slot's reference, what Reset loads: the preset last loaded into it
+    /// (the bank's, a preset file's, a Paste's or an Insert's; a bank saved
+    /// makes every slot's what was saved). The init preset past the bank.
+    [[nodiscard]] anoesis::interop::Preset reference(std::size_t slot) const;
+    /// Copy to Part: `to`'s rows take the other part's (brutalis::copyToPart()).
+    void copyToPart(Part to);
+    /// Copy To: `from`'s rows onto its twin `to`'s (actions::twins). False,
+    /// and nothing loaded, unless they are twins.
+    bool copyTo(std::string_view from, std::string_view to);
+    /// The bank's Copy: the current slot's preset, with its edit, as a preset
+    /// file's text on the clipboard.
+    void copyPreset();
+    /// Paste: the clipboard's preset into the current slot, which plays it
+    /// and takes it as its reference. False, and nothing changed, for text
+    /// that isn't a preset.
+    bool pastePreset();
+    /// Insert: as Paste, once the current slot's preset, with its edit, and
+    /// the rest of its sub-bank have moved one later (the sub-bank's last
+    /// dropped). False, and nothing changed, for text that isn't a preset.
+    bool insertPreset();
+    /// Delete: the current slot's preset removed, the rest of its sub-bank
+    /// moved one earlier and the init preset at its end; the slot plays what
+    /// it then holds.
+    void deletePreset();
+    /// A panel menu's Copy: the panel's rows as text on the clipboard.
+    void copyPanel(actions::Panel panel);
+    /// Paste: the clipboard's text for this panel over the patch playing.
+    /// False, and nothing loaded, for text that isn't this panel's.
+    bool pastePanel(actions::Panel panel);
+    /// Init: the panel's rows at the init patch's values, its switch left.
+    void initPanel(actions::Panel panel);
 
     // The AmpEnv A/B link (docs/interop/amp-envelope-link.md#as-built).
 
@@ -498,6 +554,22 @@ private:
     /// load(), the switch held: a selection's load is posted while the
     /// audio thread can't select.
     void post(const anoesis::interop::Patch& target);
+    /// A slot's reference. programAccess held.
+    [[nodiscard]] const anoesis::interop::Preset& referenceOf(std::size_t slot) const;
+    /// A slot's reference set: none kept if it is the bank file's.
+    /// programAccess held.
+    void setReference(std::size_t slot, const anoesis::interop::Preset& preset);
+    /// Every slot's reference the bank file's. programAccess held.
+    void clearReferences();
+    /// The references an Insert (or a Delete) at `slot` shifts with their
+    /// presets, `value` taking the slot (the sub-bank's last). programAccess
+    /// held.
+    void shiftReferences(std::size_t slot, bool insert, const anoesis::interop::Preset& value);
+    /// The session's section of the references that aren't the bank file's;
+    /// none if there are none. programAccess held.
+    [[nodiscard]] std::optional<anoesis::interop::SessionSection> referencesSection() const;
+    /// The clipboard's text as a preset; none if it isn't one.
+    [[nodiscard]] std::optional<anoesis::interop::Preset> clipboardPreset() const;
 
     std::optional<juce::SharedResourcePointer<SettingsStore>> userStore;
     SettingsStore* store;
@@ -569,6 +641,13 @@ private:
     anoesis::interop::ResolvedLoad programLoad;          ///< the audio thread's: a selection's load
     std::atomic<bool> programTold{false};                ///< a selection the timer tells the host of
     std::size_t midiSelections = 0;
+    // The preset and panel actions (docs/interop/preset-actions.md#as-built).
+    anoesis::interop::Clipboard* clipboard;
+    /// Per slot: its reference where it isn't the bank file's preset.
+    /// Guarded by programAccess.
+    std::vector<std::optional<anoesis::interop::Preset>> ownReferences;
+    /// Randomize's draws. Guarded by programAccess.
+    anoesis::interop::RandomDraws randomDraws;
     // Last, so it stops before the rest goes (the destructor stops it first).
     juce::TimedCallback tick{[this] { messageTick(); }};
 

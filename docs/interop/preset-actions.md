@@ -5,9 +5,9 @@ M1.10 task 4: the actions that change a patch or the bank, short of loading a fi
 - **Theory:** why every action is a patch built and loaded, not rows set one by one; what a random patch draws, and why a uniform draw over every control is often silent or loud; what "edited" can mean once locks exist; what Reset can go back to; shifting a list in a bank that the session saves as differences; and where a clipboard can live.
 - **The evidence:** Sylenth1's manual (pp. 12–13 and 20), the changelog, the demo's panel menu (AR20), the decisions earlier tasks handed on (M29, AL6, AL7), and JUCE 9.0.5's system clipboard.
 - **The prototype:** a generic randomizer, the bank's edits, an edited test, a panel codec and two clipboards on a toy table, and Brutalis's scopes, panels, twins and two Reset references in front of task 3's processor.
-- **What it measured**, **the recommendations** for the project owner (five of them choices), and what this pushes on.
+- **What it measured**, **the recommendations** for the project owner (five of them choices), the decision, **what was built**, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-11). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-11)); stage 2 builds it.
+**Status:** done (2026-12-11). Stage 1 gathered the evidence, the project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-11)), and stage 2 built it ([as built](#as-built)).
 
 ## Theory
 
@@ -314,9 +314,90 @@ The project owner chose every recommendation ("do recommended"; Decisions log), 
 - **`plugin/`**: Randomize's kept rows, guards, caps and balance; the eight panels and their rows; the twins; the references per slot and the session's section for them; the processor's calls (`clear()`, `randomize()`, `reset()`, `edited()`, `copyToPart()`, `copyTo()`, `copyPreset()`, `pastePreset()`, `insertPreset()`, `deletePreset()`, `copyPanel()`, `pastePanel()`, `initPanel()`, the rename rule in `renameProgram()`); a system clipboard over `juce::SystemClipboard`; `action_names.txt`, tracked.
 - **Tests**, each run first against an inert stub: the generic parts on the toy table; the prototype's cases against the processor as built; a session with references and edits saved and restored to the bit; `tsan` with the bank's edits on the message thread while program changes arrive; the names on the tracked list.
 
+## As built
+
+Stage 2 (2026-12-11) built the decision. Each test ran first against an inert stub and failed:
+- **the library's:** 7 of the 8 cases (51 assertions). The eighth, the clipboard in memory, tests a two-line holder defined in the header, with nothing to stub.
+- **the plugin's:** 10 of the 11 cases (47 assertions). The eleventh, the bank's edits racing program changes, passed against the stub, as task 3's how-to warns a property test will: a stub that pastes nothing races with nothing. It now first requires that every Insert and Paste took the clipboard's preset.
+
+Then the real code went in. Twelve deliberate breaks, each failing the tests that pin it, are listed with the tests below.
+
+**What the build found.**
+- **Reset can't be called `reset()`.** `AudioProcessor::reset()` is the host's call to clear the audio state, and the processor already overrides it. The action is `resetPreset()`.
+- **Two breaks no test caught.**
+  - **A panel's name refused nothing.** Every one of Brutalis's panels has its own rows, so another panel's text is already refused for lacking this panel's rows. The name is the only check when two panels share rows, which the library allows. A library test now gives one panel's rows a second name.
+  - **The first trim of a name counted only toward the cap.** The second trim removes leading spaces anyway, so dropping the first changed nothing until a name with leading spaces runs past 64 characters. A test now has one.
+- **A Clear test that expected the wrong thing.** The test bank's slots differ from the init patch only in the row the test locks. Clear keeps that row, so the slot's preset plays unchanged, and by rule 5 nothing is edited. The test now says so, then clears with the row unlocked and expects an edit.
+
+**What changed from the plan.**
+- **The names.** `differences()` is `patchDifferences()`, Reset is `resetPreset()`, and Init is `copyPanelValues()` from the init patch.
+- **A preset file loaded into the playing slot** (`loadPreset()`) now also names the slot and makes the preset its reference, and tells the host. Before, it loaded the patch only, so Reset gave back the preset the file replaced.
+
+**In `libs/interop`** (`anoesis::interop`), knowing nothing about Brutalis, in [presets/preset_actions.hpp](../../libs/interop/anoesis_interop/presets/preset_actions.hpp):
+- **`RandomDraws`**: SplitMix64 from a seed (`next()`, `unit()`, `below(n)` by Lemire's multiply), the same numbers on every compiler.
+- **`randomizePatch(from, rows, cells, mirrors, draws)`**: each row and cell consumes one draw whether drawn or kept, so a kept row never shifts the others' draws. A drawn row takes one of its legal values, or a value between its guard's ends. A drawn cell takes one of its real entries. Last, each mirror copies one row onto another.
+- **The bank's edits**: `pasteSlot()`, `insertSlot()` and `deleteSlot()`, each returning the slots it changed (`SlotRange`). Insert and Delete shift within the slot's sub-bank (`subBankEnd()`), and `insertShift()` and `deleteShift()` shift any per-slot list the same way.
+- **`patchDifferences(now, reference, excluding)`**: the rows and cells that differ bit for bit, leaving out those a `LockSet` holds.
+- **The panel codec**: a `PanelLayout` (a name, rows and cells). `encodePanel()` writes them as a D7 document under a root the caller names, with a `panel` section naming the panel. `decodePanel()` reads it back through the preset codec's checks onto a patch, refusing it whole if the root, the panel's name, any of its rows or cells, or any value is wrong. `copyPanelValues()` copies a panel's rows and cells from one patch onto another, and `copyRows()` copies pairs of rows.
+- **`Clipboard`**, an interface (`put()`, `get()`), and `MemoryClipboard`.
+- **`presetName()`**: control characters and bytes that aren't UTF-8 become spaces, then the name is trimmed, cut to 64 characters at a character's start, and trimmed again. Nothing left gives none.
+
+**In `plugin/`**:
+- [preset_actions.hpp](../../plugin/source/preset_actions.hpp):
+  - **Randomize's balanced scope** (`rowDraws()`, `cellDraws()`, `ampMirrors()`, `randomize()`): the setup rows kept, the link's cell never drawn, the guards, and the sounding oscillators' volumes scaled to total one at full volume; with the link on, part B's amp envelope mirrors part A's. `randomSeed()` derives the instance's generator from its engine seed.
+  - **The eight panels** (`Panel`, `panelLayout()`, `panelName()`, under the root `brutalis_panel`), each its rows less the on/off switch.
+  - **The twins** (`twins`, `twinPairs()`, `copyTo()`).
+- [system_clipboard.hpp](../../plugin/source/system_clipboard.hpp): `SystemClipboard` over `juce::SystemClipboard`, the processor's clipboard unless `Options::clipboard` names another.
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp):
+  - **The actions:** `clear()`, `randomize()`, `resetPreset()`, `edited()`, `reference()`, `copyToPart()`, `copyTo()`, `copyPreset()`, `pastePreset()`, `insertPreset()`, `deletePreset()`, `copyPanel()`, `pastePanel()`, `initPanel()`, and the rename rule in `renameProgram()`. Each that loads a patch holds the program lock and the switch, then posts one load. Paste, Insert and Delete first collect the kept edits (Insert keeps the playing edit, so it moves with its preset), then update the slots they changed, and tell the host.
+  - **Each slot's reference**, none where it is the bank file's preset, so a reference equal to the bank file's is never stored. A shift first gives each slot in the range its own reference, moves them, then drops those equal to the bank file's again. A bank loaded, opened or saved makes every reference the bank file's.
+  - **The session's `references`** ([session_layout.hpp](../../plugin/source/session_layout.hpp)): a `brutalis_bank` section holding each slot whose reference isn't the bank file's, written only when there is one. A restore takes each slot the section holds whole and that differs from the bank file's; a slot it refused keeps the bank file's. The session's version stays 2.
+- [action_names.txt](../../tests/golden/parameters/action_names.txt), tracked: `brutalis_panel`, `panel`, `name`, the eight panel names, and the session's `references`.
+
+**The tests.**
+- [tests/interop/preset_actions_test.cpp](../../tests/interop/preset_actions_test.cpp) (`[actions]`, 8 cases, on stage 1's toy table):
+  - the draws from seeds 0 and 1, against SplitMix64's published numbers;
+  - Randomize: only legal values, one draw per row whether drawn or kept, a mirror;
+  - Paste, Insert and Delete, shifting within the sub-bank, and the per-slot shifts;
+  - edited by the rows and menus no lock holds;
+  - a panel's text exact, and refused whole (another panel's, by its rows or by its name alone; cut; another root; a preset; empty; oversized; a row missing; a bad value);
+  - Copy To by pairs;
+  - the clipboard in memory;
+  - the name rule.
+- [tests/plugin/preset_actions_test.cpp](../../tests/plugin/preset_actions_test.cpp) (`[actions]`, 11 cases and a hidden one, on the processor):
+  - Clear over a lock, named "Init", and Reset giving the slot back;
+  - Randomize from the instance's seed: the same seed the same patch, another seed another, the setup rows and the link kept, the guards, the balance, the link's equal pair, a locked panel kept;
+  - Reset to the bank's preset after edits and a selection away and back, to a preset file or a preset's bytes loaded into the slot, and to every slot's preset after a bank is saved or loaded;
+  - edited by the unlocked rows;
+  - Copy, Paste, Insert and Delete within the sub-bank, with their references; an edit moving with the slot an Insert moves; a MIDI program change selecting what a slot holds after the edit; text that isn't a preset pasting nothing;
+  - the panel menus: each panel's row count, its switch left out, Copy and Paste, another panel's text refused, a locked panel, Init;
+  - Copy to Part and Copy To between twins;
+  - the rename rule;
+  - **the references in the session, saved and restored to the bit**, and both instances' sessions the same byte for byte after a Reset; a session with none restoring the bank file's presets;
+  - the names on the tracked list;
+  - under `tsan`, Paste, Insert, Delete and Randomize on the message thread while program changes arrive;
+  - hidden (`[.system-clipboard]`, run by hand): a preset's text through the real system clipboard, the user's text put back after.
+- Stage 1's prototype tests still run, unchanged.
+- **Deliberate breaks**, each restored:
+
+  | Broken | Tests that failed |
+  |---|---|
+  | A kept row consumes no draw | 1: Randomize (library) |
+  | Insert and Delete shift across the bank | 2: the bank's edits (library); Copy, Paste, Insert and Delete (plugin) |
+  | `patchDifferences()` counts the locked rows | 2: edited (library and plugin) |
+  | `edited()` passes no locks | 1: edited (plugin) |
+  | A panel's name isn't checked | 1: the panel's text (library), once a test gave two panels the same rows |
+  | A name's leading spaces count toward the cap | 1: the name rule (library), once a test had one |
+  | Randomize draws only Main Volume | 1: Randomize (plugin) |
+  | Part B mirrors part A with the link off, not on | 1: Randomize (plugin) |
+  | Clear keeps the name | 1: Clear (plugin) |
+  | Paste doesn't make the preset the slot's reference | 1: Copy, Paste, Insert and Delete (plugin) |
+  | Insert doesn't shift the references | 2: Copy, Paste, Insert and Delete; the references in the session (plugin) |
+  | The session holds no references | 1: the references in the session (plugin) |
+
 ## What this pushes on
 
-- **The session (task 2's version 2):** the references that differ from the bank file, as a section beside the changed slots. The session's version stays 2 if the section is optional on load.
+- **The session (task 2's version 2):** the references that differ from the bank file, as a section beside the changed slots. *Built: `references`, optional on load, so the version stays 2.*
 - **Task 5 (the init patch):** Clear and Randomize start from `initPatch()`. When task 5 changes the init patch, the guards' ranges are re-measured (table 1's init row).
 - **M1.11 (the GUI):** the preset menu (Copy, Paste, Insert, Delete, Clear, Randomize, Reset), the rename box, the edited mark, the panel ▼ menus and the Copy To menus. Each is a processor call already tested headless.
 - **M1.12 (validation):** whether REAPER, Live, Logic, Cubase and Bitwig re-read the program names after Insert and Delete (VST3 reads them only when the index changes); the system clipboard in a sandboxed AU host.

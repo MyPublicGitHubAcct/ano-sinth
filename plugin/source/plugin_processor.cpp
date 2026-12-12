@@ -9,6 +9,7 @@
 #include "menu_keys.hpp"
 #include "midi_control.hpp"
 #include "preset_layout.hpp"
+#include "system_clipboard.hpp"
 
 #include <anoesis/dsp/core/process_spec.hpp>
 #include <anoesis_gui/anoesis_gui.hpp>
@@ -124,6 +125,13 @@ SettingsStore* chosenStore(SettingsStore* given, std::optional<juce::SharedResou
     return &(*shared).get();
 }
 
+/// The system's clipboard, the process's one adapter.
+anoesis::interop::Clipboard& systemClipboard()
+{
+    static SystemClipboard clipboard;
+    return clipboard;
+}
+
 } // namespace
 
 const anoesis::dsp::MinBlepTable& sharedMinBlepTable()
@@ -157,7 +165,10 @@ PluginProcessor::PluginProcessor(Options options)
       loadOutputs(parameterTable()),
       link(parameterTable().rows.size()),
       programSwitch(banks::slots, parameterTable().rows.size(), patchCells),
-      programReader(banks::layout().subBanks)
+      programReader(banks::layout().subBanks),
+      clipboard(options.clipboard != nullptr ? options.clipboard : &systemClipboard()),
+      ownReferences(banks::slots),
+      randomDraws(actions::randomSeed(engineSeed.load()))
 {
     for (const auto& [a, b] : ampEnvelopePairs())
     {
@@ -826,8 +837,13 @@ std::optional<std::size_t> PluginProcessor::findProgram(std::string_view name) c
     return anoesis::interop::findPreset(programs, name);
 }
 
-bool PluginProcessor::renameProgram(std::size_t slot, std::string name)
+bool PluginProcessor::renameProgram(std::size_t slot, std::string_view name)
 {
+    const auto kept = anoesis::interop::presetName(name);
+    if (!kept.has_value())
+    {
+        return false;
+    }
     bool current = false;
     {
         const std::scoped_lock guard{programAccess};
@@ -835,7 +851,7 @@ bool PluginProcessor::renameProgram(std::size_t slot, std::string name)
         {
             return false;
         }
-        programs.presets[slot].meta.name = std::move(name);
+        programs.presets[slot].meta.name = *kept;
         current = slot == programSwitch.playing();
     }
     if (current)
@@ -886,6 +902,7 @@ PluginProcessor::BankReport PluginProcessor::loadBank(const juce::File& file)
         (void)loads.drop();
         programs = *base;
         programBase = base;
+        clearReferences();
         programPath = file.getFullPathName().toStdString();
         bankReport = report;
         publishBank();
@@ -909,6 +926,7 @@ bool PluginProcessor::saveBank(const juce::File& file)
     bankCache->forget(file);
     programPath = file.getFullPathName().toStdString();
     programBase = std::make_shared<const anoesis::interop::Bank>(programs);
+    clearReferences();
     bankReport = BankReport{.found = true, .refusedSlots = {}, .error = {}};
     return true;
 }
@@ -941,10 +959,19 @@ anoesis::interop::FilesLoad PluginProcessor::loadPresetFiles(std::span<const juc
         const auto h = programSwitch.hold();
         collectKept();
         const auto current = programSwitch.playing();
-        const auto before = programs.presets[current];
+        const auto last = std::min(programs.presets.size(), current + files.size());
+        const std::vector before(programs.presets.begin() + static_cast<std::ptrdiff_t>(current),
+                                 programs.presets.begin() + static_cast<std::ptrdiff_t>(last));
         done = anoesis::interop::loadPresets(presets::layout(), programs, current, bytes, presets::migrations());
+        for (auto s = current; s < last; ++s)
+        {
+            if (!anoesis::interop::samePreset(before[s - current], programs.presets[s]))
+            {
+                setReference(s, programs.presets[s]);
+            }
+        }
         publishBank();
-        if (!anoesis::interop::samePreset(before, programs.presets[current]))
+        if (!before.empty() && !anoesis::interop::samePreset(before.front(), programs.presets[current]))
         {
             post(presets::partAWins(programs.presets[current].patch));
         }
@@ -981,6 +1008,7 @@ void PluginProcessor::openDefaultBank()
     const auto h = programSwitch.hold();
     programBase = found ? std::move(base) : banks::initBank();
     programs = *programBase;
+    clearReferences();
     programPath = found ? path : std::string{};
     programSwitch.setPlaying(0);
     bankReport = std::move(report);
@@ -1227,6 +1255,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     std::string path;
     std::size_t slot = 0;
     io::SessionSection held;
+    std::optional<io::SessionSection> references;
     {
         const std::scoped_lock guard{programAccess};
         const auto h = programSwitch.hold();
@@ -1236,6 +1265,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         path = programPath;
         current.meta = programs.presets[slot].meta;
         held = io::bankSection(banks::layout(), presets::layout(), programs, io::changedSlots(programs, *programBase));
+        references = referencesSection();
     }
     // The patch as a preset (task 1's format), under its slot's metadata:
     // every row's host value, every menu by key, the link.
@@ -1286,6 +1316,10 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     program.addText(std::string{session::bankFileName}, path);
     program.addNumber(std::string{session::programNumberName}, static_cast<double>(slot + 1));
     state.sections.push_back(std::move(held));
+    if (references.has_value())
+    {
+        state.sections.push_back(std::move(*references));
+    }
 
     destData = io::encodeSession(state, session::root);
 }
@@ -1620,10 +1654,31 @@ void PluginProcessor::restorePrograms(const anoesis::interop::SessionState& stat
             }
         }
     }
+    // The references the session held that aren't the bank file's presets.
+    std::vector<std::optional<io::Preset>> references(banks::slots);
+    if (const auto* section = state.find(session::referencesSection))
+    {
+        const auto it = std::ranges::find(section->children, std::string{banks::root}, &io::SessionSection::name);
+        if (it != section->children.end())
+        {
+            const auto loaded = io::bankFromSection(banks::layout(), presets::layout(), *it, presets::migrations());
+            loadReport.unknown += loaded.unknown;
+            const auto& read = loaded.bank;
+            for (std::size_t s = 0; read.has_value() && s < references.size() && s < loaded.held.size(); ++s)
+            {
+                const bool refused = std::ranges::find(loaded.refusedSlots, s) != loaded.refusedSlots.end();
+                if (loaded.held[s] != 0 && !refused && !io::samePreset(read->presets[s], base->presets[s]))
+                {
+                    references[s] = read->presets[s];
+                }
+            }
+        }
+    }
     const std::scoped_lock guard{programAccess};
     const auto h = programSwitch.hold();
     programs = std::move(bank);
     programBase = std::move(base);
+    ownReferences = std::move(references);
     programPath = report.found ? found : path;
     programSwitch.setPlaying(slot);
     bankReport = std::move(report);
@@ -1717,11 +1772,22 @@ std::string PluginProcessor::savePreset(anoesis::interop::PresetMetadata meta) c
 anoesis::interop::PresetLoad PluginProcessor::loadPreset(std::span<const char> bytes)
 {
     auto loaded = anoesis::interop::decodePreset(presets::layout(), bytes, presets::migrations());
-    if (loaded.preset.has_value())
+    if (!loaded.preset.has_value())
     {
-        // AL6: part A's amp envelope wins in the patch built; then one load.
-        load(presets::partAWins(loaded.preset.value_or(anoesis::interop::Preset{}).patch));
+        return loaded;
     }
+    {
+        const std::scoped_lock guard{programAccess};
+        const auto h = programSwitch.hold();
+        // Loaded into the current slot: its name, and what Reset gives back.
+        const auto& preset = loaded.preset.value_or(anoesis::interop::Preset{});
+        const auto slot = programSwitch.playing();
+        programs.presets[slot].meta = preset.meta;
+        setReference(slot, preset);
+        // AL6: part A's amp envelope wins in the patch built; then one load.
+        post(presets::partAWins(preset.patch));
+    }
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
     return loaded;
 }
 
@@ -1832,6 +1898,276 @@ void PluginProcessor::applyLoad(const anoesis::interop::ResolvedLoad& l, bool au
                                { synth->setImmediately(e.param, e.value, e.index); });
     }
 }
+// ---------------------------------------------------------------------------
+// The preset and panel actions (docs/interop/preset-actions.md#as-built).
+
+void PluginProcessor::clear()
+{
+    {
+        const std::scoped_lock guard{programAccess};
+        const auto h = programSwitch.hold();
+        programs.presets[programSwitch.playing()].meta = anoesis::interop::initPreset(presets::layout()).meta;
+        post(initPatch());
+    }
+    // The name changed.
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
+}
+
+void PluginProcessor::randomize()
+{
+    const std::scoped_lock guard{programAccess};
+    const auto h = programSwitch.hold();
+    post(actions::randomize(patch(), randomDraws));
+}
+
+void PluginProcessor::resetPreset()
+{
+    {
+        const std::scoped_lock guard{programAccess};
+        const auto h = programSwitch.hold();
+        const auto slot = programSwitch.playing();
+        const auto& reference = referenceOf(slot);
+        programs.presets[slot].meta = reference.meta;
+        post(presets::partAWins(reference.patch));
+    }
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
+}
+
+bool PluginProcessor::edited() const
+{
+    anoesis::interop::Patch reference;
+    {
+        const std::scoped_lock guard{programAccess};
+        reference = presets::partAWins(referenceOf(programSwitch.playing()).patch);
+    }
+    const auto held = locks();
+    return anoesis::interop::patchDifferences(patch(), reference, &held) != 0;
+}
+
+anoesis::interop::Preset PluginProcessor::reference(std::size_t slot) const
+{
+    const std::scoped_lock guard{programAccess};
+    return slot < ownReferences.size() ? referenceOf(slot) : anoesis::interop::initPreset(presets::layout());
+}
+
+void PluginProcessor::copyToPart(Part to)
+{
+    load(brutalis::copyToPart(patch(), to));
+}
+
+bool PluginProcessor::copyTo(std::string_view from, std::string_view to)
+{
+    auto copied = actions::copyTo(patch(), from, to);
+    if (!copied.has_value())
+    {
+        return false;
+    }
+    load(*copied);
+    return true;
+}
+
+void PluginProcessor::copyPreset()
+{
+    anoesis::interop::PresetMetadata meta;
+    {
+        const std::scoped_lock guard{programAccess};
+        meta = programs.presets[programSwitch.playing()].meta;
+    }
+    clipboard->put(savePreset(std::move(meta)));
+}
+
+std::optional<anoesis::interop::Preset> PluginProcessor::clipboardPreset() const
+{
+    const auto text = clipboard->get();
+    auto read = anoesis::interop::decodePreset(presets::layout(), std::span<const char>{text.data(), text.size()},
+                                               presets::migrations());
+    return std::move(read.preset);
+}
+
+bool PluginProcessor::pastePreset()
+{
+    const auto preset = clipboardPreset();
+    if (!preset.has_value())
+    {
+        return false;
+    }
+    {
+        const std::scoped_lock guard{programAccess};
+        const auto h = programSwitch.hold();
+        collectKept();
+        const auto slot = programSwitch.playing();
+        (void)anoesis::interop::pasteSlot(programs, slot, *preset);
+        setReference(slot, *preset);
+        programSwitch.setSlot(slot, preset->patch);
+        post(presets::partAWins(preset->patch));
+    }
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
+    return true;
+}
+
+bool PluginProcessor::insertPreset()
+{
+    const auto preset = clipboardPreset();
+    if (!preset.has_value())
+    {
+        return false;
+    }
+    {
+        const std::scoped_lock guard{programAccess};
+        const auto h = programSwitch.hold();
+        collectKept();
+        // The slot's edit moves with its preset.
+        keepEdit(true);
+        const auto slot = programSwitch.playing();
+        const auto changed = anoesis::interop::insertSlot(programs, banks::layout(), slot, *preset);
+        if (!changed.has_value())
+        {
+            return false;
+        }
+        shiftReferences(slot, true, *preset);
+        for (auto s = changed->first; s <= changed->last; ++s)
+        {
+            programSwitch.setSlot(s, programs.presets[s].patch);
+        }
+        post(presets::partAWins(preset->patch));
+    }
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
+    return true;
+}
+
+void PluginProcessor::deletePreset()
+{
+    {
+        const std::scoped_lock guard{programAccess};
+        const auto h = programSwitch.hold();
+        collectKept();
+        const auto slot = programSwitch.playing();
+        const auto blank = anoesis::interop::initPreset(presets::layout());
+        const auto changed = anoesis::interop::deleteSlot(programs, banks::layout(), slot, blank);
+        if (!changed.has_value())
+        {
+            return;
+        }
+        shiftReferences(slot, false, blank);
+        for (auto s = changed->first; s <= changed->last; ++s)
+        {
+            programSwitch.setSlot(s, programs.presets[s].patch);
+        }
+        post(presets::partAWins(programs.presets[slot].patch));
+    }
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
+}
+
+void PluginProcessor::copyPanel(actions::Panel panel)
+{
+    clipboard->put(
+        anoesis::interop::encodePanel(presets::layout(), actions::panelRoot, actions::panelLayout(panel), patch()));
+}
+
+bool PluginProcessor::pastePanel(actions::Panel panel)
+{
+    const auto text = clipboard->get();
+    const auto pasted =
+        anoesis::interop::decodePanel(presets::layout(), actions::panelRoot, actions::panelLayout(panel), patch(),
+                                      std::span<const char>{text.data(), text.size()}, presets::migrations());
+    if (!pasted.has_value())
+    {
+        return false;
+    }
+    load(*pasted);
+    return true;
+}
+
+void PluginProcessor::initPanel(actions::Panel panel)
+{
+    load(anoesis::interop::copyPanelValues(actions::panelLayout(panel), initPatch(), patch()));
+}
+
+const anoesis::interop::Preset& PluginProcessor::referenceOf(std::size_t slot) const
+{
+    const auto& own = ownReferences.at(slot);
+    return own.has_value() ? *own : programBase->presets.at(slot);
+}
+
+void PluginProcessor::setReference(std::size_t slot, const anoesis::interop::Preset& preset)
+{
+    if (slot >= ownReferences.size())
+    {
+        return;
+    }
+    if (anoesis::interop::samePreset(preset, programBase->presets.at(slot)))
+    {
+        ownReferences[slot].reset();
+        return;
+    }
+    ownReferences[slot] = preset;
+}
+
+void PluginProcessor::clearReferences()
+{
+    ownReferences.assign(banks::slots, std::nullopt);
+}
+
+void PluginProcessor::shiftReferences(std::size_t slot, bool insert, const anoesis::interop::Preset& value)
+{
+    const auto& layout = banks::layout();
+    if (slot >= ownReferences.size())
+    {
+        return;
+    }
+    const auto end = anoesis::interop::subBankEnd(layout, slot);
+    // Each one its own preset while they move: none means the bank file's
+    // preset at its slot, which a shift changes.
+    for (auto s = slot; s <= end; ++s)
+    {
+        if (!ownReferences[s].has_value())
+        {
+            ownReferences[s] = programBase->presets.at(s);
+        }
+    }
+    if (insert)
+    {
+        (void)anoesis::interop::insertShift(ownReferences, layout, slot, std::optional{value});
+    }
+    else
+    {
+        (void)anoesis::interop::deleteShift(ownReferences, layout, slot, std::optional{value});
+    }
+    for (auto s = slot; s <= end; ++s)
+    {
+        auto& reference = ownReferences[s];
+        if (reference.has_value() && anoesis::interop::samePreset(*reference, programBase->presets.at(s)))
+        {
+            reference.reset();
+        }
+    }
+}
+
+std::optional<anoesis::interop::SessionSection> PluginProcessor::referencesSection() const
+{
+    namespace io = anoesis::interop;
+    io::Bank held;
+    held.presets.resize(banks::slots);
+    std::vector<std::uint8_t> only(banks::slots, 0);
+    bool any = false;
+    for (std::size_t s = 0; s < ownReferences.size() && s < banks::slots; ++s)
+    {
+        if (const auto& reference = ownReferences[s]; reference.has_value())
+        {
+            held.presets[s] = *reference;
+            only[s] = 1;
+            any = true;
+        }
+    }
+    if (!any)
+    {
+        return std::nullopt;
+    }
+    io::SessionSection section{.name = std::string{session::referencesSection}, .entries = {}, .children = {}};
+    section.children.push_back(io::bankSection(banks::layout(), presets::layout(), held, only));
+    return section;
+}
+
 } // namespace brutalis
 
 // JUCE's plugin wrappers call this to create the processor.

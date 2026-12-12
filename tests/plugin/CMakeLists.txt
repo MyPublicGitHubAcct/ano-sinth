@@ -35,6 +35,8 @@ target_sources(brutalis_plugin_tests PRIVATE
     bank_corpus_test.cpp
     # M1.10 task 3, stage 2: program change and bank select as decided.
     program_change_test.cpp
+    # M1.10 task 4, stage 2: the preset and panel actions as decided.
+    preset_actions_test.cpp
     # M1.10 task 4, stage 1: the preset and panel actions on Brutalis
     # (docs/interop/preset-actions.md).
     preset_action_candidates.cpp

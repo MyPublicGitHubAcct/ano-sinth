@@ -116,6 +116,9 @@ The common process's step 4 holds. What interop adds:
 | **A check no test could reach** | A MIDI selection put its request back if a load was waiting, guarding a load posted between the block's take and the selection; removing the check failed nothing, because no single-threaded test can open that gap (M1.10 task 3). | A deliberate break that every test survived. | Close the gap instead of guarding it: the block holds the switch across the take and the selection, and every load is posted under the same hold, so the check went. |
 | **A stub that passes a property test** | "Allocates nothing" and "two threads race on nothing" hold for a stub that never selects (M1.10 task 3). | Two library tests and one plugin test passed against the inert stub. | Each property test first requires that the work happened (a selection made, selections counted). |
 | **An entity test that expected the wrong failure** | A billion-laughs preset loaded, as the name `j`: JUCE doesn't expand DTD entities in attributes (M1.10 task 1). | The hostile test failed. | Recorded as the expectation: harmless, no expansion, no file read. |
+| **An action named after a host call** | The decision named Reset's call `reset()`, which is `AudioProcessor::reset()`, the host's call to clear the audio state; the processor already overrides it, and a test's `p.reset()` would compile with no action at all and reset the engine instead (M1.10 task 4). | The real definition clashed with the processor's override. | `resetPreset()`. Check a new processor call's name against `AudioProcessor`'s before the tests are written. |
+| **A check another check shadows** | A panel's paste checks the panel's name, but Brutalis's panels each have their own rows, so another panel's text was always refused first for lacking them; removing the name check failed nothing (M1.10 task 4). | A deliberate break that every test survived. | A library test gives two panels the same rows, where only the name can refuse. A generic check is tested where it alone decides. |
+| **A tidy fix that builds only on libc++** | clang-tidy's `readability-qualified-auto` asks for `const auto*` on what `std::ranges::find()` returns over a `std::array`: a pointer in libc++, a class in MSVC's library (M1.10 task 4). | Reading the suggestion before applying it. | A range-for over the array, which needs no iterator type. |
 
 ## Checklist (stage 1)
 
@@ -132,7 +135,7 @@ The common process's step 4 holds. What interop adds:
 
 - [ ] The prototype's `Settings{}` is the decision.
 - [ ] Library tests on their own table; each run against an inert stub first, the breaks counted. A test that passes against the stub is a property that holds for doing nothing: make it require the work first.
-- [ ] A break that no test catches: either a test is missing, or the code guards a case that can't be reached deterministically. Prefer closing the case off over guarding it.
+- [ ] A break that no test catches: either a test is missing, or the code guards a case that can't be reached deterministically. Prefer closing the case off over guarding it. In generic code, the case may be reachable only on another table: test it there.
 - [ ] Bit for bit the prototype: audio, host messages, rows, bytes written.
 - [ ] The tracked lists updated in the same commit, and their tests.
 - [ ] `tools/check.sh` and `tools/check.sh --tsan`; pluginval and auval.

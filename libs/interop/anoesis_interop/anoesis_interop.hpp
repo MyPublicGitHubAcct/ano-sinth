@@ -30,6 +30,7 @@
 #include "parameters/parameter_spec.hpp"
 #include "parameters/row_link.hpp"
 #include "presets/patch_load.hpp"
+#include "presets/preset_actions.hpp"
 #include "presets/preset_bank.hpp"
 #include "presets/preset_file.hpp"
 #include "presets/program_change.hpp"
