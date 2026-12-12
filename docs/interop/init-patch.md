@@ -7,7 +7,7 @@ M1.10 task 5: what a new instance and Clear play, and the presets Brutalis ships
 - **The prototype:** the init patch's candidates, the six representative patches of `tests/render/` turned into presets through the table's own laws, and the factory bank, on task 4's processor.
 - **What it measured**, **the recommendations** for the project owner, the decision, **what was built**, and what this pushes on.
 
-**Status:** stage 1 (2026-12-12): the evidence gathered and the candidates measured; the decision is the project owner's.
+**Status:** stage 1 (2026-12-12): the evidence gathered and the candidates measured. Decided (2026-12-12): every recommendation.
 
 ## Theory
 
@@ -232,6 +232,26 @@ The six presets as files: 46,668 bytes. The Init slot differs from the init pres
 - 1, the defaults: Polyphony 3 and Dual, Polyphony 3 only, or as built;
 - 6, the factory bank: in the binary, installed as files, or built in code;
 - 7, the session: a versioned `factory_bank` entry, the examples held as changed slots, or an entry with no version.
+
+## The project owner's decision (2026-12-12)
+
+The project owner chose every recommendation (Decisions log), the three choices included:
+- **The defaults (1): Polyphony 3 and the chorus in Dual**, in the table and in M1.9's prototype table. The reverb's Size stays 5. Every other default stays as table 1 gives it.
+- **A new instance and Clear (2)** give the same patch; **every effect off (3)**; **the engine's fresh state unchanged (4)**.
+- **The factory content (5): a bank "Factory"** by Anoesis Audio, sub-bank 1 "Examples" holding Init, Pad, Arp Bass, Effects, Modulation and Everything in slots 1–6, every other slot the init preset.
+- **Where it lives (6): in the binary**, a tracked D7 bank file of its examples only, embedded with `juce_add_binary_data`.
+- **The session (7): `program factory_bank`, the factory bank's version (1)**, with `bank_file` empty; every released version kept in the binary.
+- The bank a new instance opens (8), the test patches as code (9), the `init-patch` benchmark patch (10), the names (11), the split (12), the tests (13) and the demo (14) as recommended.
+
+## What stage 2 needs
+
+- **`libs/interop`**, knowing nothing about Brutalis: **a bank encode for chosen slots** (the slots not chosen read back as the init preset), tested on the toy table.
+- **`plugin/`**:
+  - **the two defaults**, Polyphony 3 and Dual, and the same two in the M1.9 prototype table;
+  - **the factory bank**: `plugin/factory/factory.brutalisbank`, embedded as binary data; `banks::factoryBank(version)`, decoded once, `nullptr` for a version the binary doesn't hold;
+  - **a new instance** opening `default_bank`, else the factory bank, slot 1 playing;
+  - **the session**: `program factory_bank` written when the bank is the factory's; on restore, the factory bank of that version as the base, else (an unknown version) the init bank, reported; `factory_bank` on [session_names.txt](../../tests/golden/parameters/session_names.txt).
+- **Tests**, each run first against an inert stub: the generator (this prototype's examples) against the tracked file, preset for preset, and its sound against each patch's; the processor's new instance on the factory bank playing the init patch; a session on the factory bank with a changed slot, saved and restored to the bit; an unknown version; the corpora unchanged; the `init-patch` benchmark patch's engine inputs equal to `applyDefaults()`'s, and its baseline rows.
 
 ## References
 
