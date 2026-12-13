@@ -7,7 +7,7 @@ M1.11 task 1: how a control in `libs/gui` is bound to the value it shows and edi
 - **The prototype:** three bindings, a knob and a refresh on a toy model; a 220-knob editor on the real processor; three ways in for the keyboard and one for the wheels; a WebView probe.
 - **What it measured**, **the recommendations** for the project owner, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-12), for the project owner's decision.
+**Status:** stage 1 done (2026-12-12): the evidence gathered and the candidates measured. Decided (2026-12-12): every recommendation.
 
 ## Theory
 
@@ -295,6 +295,15 @@ What it shows:
 - 2, the refresh: a 30 Hz timer, 60 Hz, or the display's vblank;
 - 3, the repaint: limited as JUCE ships, multiple paint calls, or cached drawings;
 - 8, native components or a WebView.
+
+## The project owner's decision (2026-12-12)
+
+The project owner chose every recommendation (Decisions log), the three choices included:
+- **The binding (1):** one indexed control model in `libs/gui`, and one adapter over the processor in `plugin/`.
+- **The refresh (2): a `juce::TimedCallback` at 30 Hz** on the editor, polling every control, repainting only on a change, the readouts in the same tick.
+- **The repaint (3): limited.** Up to 16 changed controls repaint themselves; past that, the editor repaints their union once. JUCE's renderer as it ships: no multiple paint calls, no cached drawings.
+- **Native components (8)**, not a WebView. CLAUDE.md's `libs/gui` stands.
+- The readouts (4), the editor's lifetime (5), the keyboard's queue (6), the wheels' states (7), the harness (9), the split (10), the tests (11) and the demo (12) as recommended.
 
 ## What stage 2 needs
 
