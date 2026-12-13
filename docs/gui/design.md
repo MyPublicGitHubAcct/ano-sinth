@@ -7,7 +7,7 @@ M1.11 task 2: what Brutalis looks like (D9), the components the editor is built 
 - **The prototype:** three original directions as themes, the components drawn from a theme, the interaction as settings, the accessibility handlers, on a toy model; the text of Brutalis's 220 rows measured in each direction's type.
 - **What it measured**, **the recommendations** for the project owner, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-13): the evidence gathered, the candidates measured, the three directions rendered for the owner ([the canvas](https://claude.ai/artifact/3P3o7vH5KCx5dC45BuutPD), private; the images are not in the repo). Awaiting the project owner's decision.
+**Status:** stage 1 done (2026-12-13): the evidence gathered, the candidates measured, the three directions rendered for the owner ([the canvas](https://claude.ai/artifact/3P3o7vH5KCx5dC45BuutPD), private; the images are not in the repo). Decided (2026-12-13): **C. Drafting**, and every other recommendation ([the decision](#the-project-owners-decision-2026-12-13)).
 
 ## Theory
 
@@ -235,6 +235,15 @@ Every value text every row shows fits a 64-pixel control in all three. **The row
 - 3, the interaction's values where they differ from JUCE's or the manual's: the gesture on the first change, Cmd-click as the reset on macOS, 16 px a step, a notch of 2 %;
 - 4, an embedded font or the system's;
 - 7, the keyboard's hidden state per session or per user.
+
+## The project owner's decision (2026-12-13)
+
+The project owner chose (Decisions log):
+- **The direction (1): C. Drafting**, over the recommended B: the light, paper-white panel (#f5f3ed), the blue accent (#1f5bc4), the vermilion focus ring, fine 1.25 px rules and a line-drawn knob, IBM Plex Sans Condensed for captions and headings and IBM Plex Mono for values and the LCD, as rendered. Its tightest pairs (the value arc on its track 3.76:1, a held black key 3.46:1, table 1) pass AA, and stage 2's contrast test keeps them there.
+- **The interaction (3) as recommended:** a 250 px drag, Shift 1/10 re-anchored, Alt by angle, **the gesture opened on the first change**, reset on double-click and **Cmd-click on macOS** (Ctrl-click elsewhere), the menu on a right-click, **16 px a step**, **a wheel's notch 2 %** or one step, keys on focus. Working values until the demo answers UI5–UI13.
+- **The font (4): embedded,** IBM Plex Sans Condensed and IBM Plex Mono (OFL 1.1, used unmodified, "Plex" a Reserved Font Name), their `OFL.txt` beside them.
+- **The keyboard and the wheels (7): hideable, the hidden state saved with the session,** shown by default.
+- The components (2), accessibility (5), the theme (6), drawing (8), the tests (9) and the demo (10) as recommended.
 
 ## What stage 2 needs
 
