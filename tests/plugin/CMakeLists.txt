@@ -40,6 +40,9 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.10 task 5, stage 2: the init patch and the factory content as
     # decided.
     init_patch_test.cpp
+    # M1.11 task 1, stage 2: the editor, the bindings and the thread
+    # boundary as decided.
+    editor_test.cpp
     # M1.11 task 1, stage 1: the editor, the bindings and the thread
     # boundary on Brutalis (docs/gui/editor.md).
     editor_candidates.cpp

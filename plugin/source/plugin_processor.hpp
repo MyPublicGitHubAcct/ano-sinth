@@ -198,7 +198,8 @@ public:
         return *store;
     }
     /// The message thread's work, which the instance's timer does about 30
-    /// times a second: the host told of each row a CC moved since (a
+    /// times a second: the editor's keyboard's releases that waited for
+    /// room in its queue sent; the host told of each row a CC moved since (a
     /// notification alone: no gesture, the value not set again), the CC map
     /// saved after a learn, the edits a MIDI program change left kept in the
     /// bank, and the host told of the program it selected. Public for tests,
@@ -409,6 +410,20 @@ public:
     [[nodiscard]] Readout readout() const noexcept
     {
         return readouts.read();
+    }
+
+    /// The editor's keyboard and wheels (M1.11, docs/gui/editor.md#as-built):
+    /// the message thread plays them, and each block takes what they hold at
+    /// its start, before the host's MIDI, as if the host had sent it at
+    /// sample 0. The keyboard's releases kept while its queue was full are
+    /// sent by messageTick().
+    [[nodiscard]] anoesis::interop::KeyQueue& keyQueue() noexcept
+    {
+        return editorMidi.keys();
+    }
+    [[nodiscard]] anoesis::interop::WheelState& wheelState() noexcept
+    {
+        return editorMidi.wheels();
     }
 
     /// The engine; only while no block is processed (tests, the editor's
@@ -655,6 +670,8 @@ private:
     std::vector<std::optional<anoesis::interop::Preset>> ownReferences;
     /// Randomize's draws. Guarded by programAccess.
     anoesis::interop::RandomDraws randomDraws;
+    // The editor's keyboard and wheels (docs/gui/editor.md#as-built).
+    anoesis::interop::EditorMidi editorMidi;
     // Last, so it stops before the rest goes (the destructor stops it first).
     juce::TimedCallback tick{[this] { messageTick(); }};
 

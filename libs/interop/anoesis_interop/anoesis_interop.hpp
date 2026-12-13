@@ -24,6 +24,7 @@
 #include "midi/cc_laws.hpp"
 #include "midi/cc_map.hpp"
 #include "midi/cc_pickup.hpp"
+#include "midi/key_queue.hpp"
 #include "parameters/dirty_bits.hpp"
 #include "parameters/parameter.hpp"
 #include "parameters/parameter_binding.hpp"

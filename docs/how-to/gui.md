@@ -7,7 +7,7 @@ GUI work (M1.11) is the editor Brutalis is played and edited through: a componen
 
 This guide is the GUI-specific part of the process. Read [the common process](component-process.md) and [the interop guide](interop.md) first (the library/plugin split, front ends on the previous task's plugin, threads named for every operation); this guide doesn't repeat them.
 
-Begun 2026-12-12 from M1.11 task 1's stage 1 ([editor.md](../gui/editor.md)). Each later task adds to it.
+Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)). Each later task adds to it.
 
 ## What is different about GUI work
 
@@ -57,6 +57,14 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
    The first cached run showed no paints at all with every row moving. That was a bug in the prototype, not a saving: a gathered tick never called the knob's own `repaint()`, which is what drops its cached drawing. A test that draws a cached grid after a gathered tick now pins it.
 4. **Decide.** Limited (up to 16 changes repaint themselves, more are gathered) as JUCE ships: about 14 % for the dense grid whatever moves, a choice for the owner beside the other two.
 
+## Step 4 for the GUI: building it
+
+- **What `libs/gui` gives** (task 1, [editor.md](../gui/editor.md#as-built)): `ControlTable`, the indexed model a control is bound through; `LiveComponent`, a component whose `update()` reads what it shows and says whether it changed; `Refresher`, the editor's tick, which repaints up to 16 changed components each and past that their union once; `Knob`, a placeholder; and `headless::`, the harness.
+- **A new component that shows something live** derives from `LiveComponent`, reads its value only in `update()`, never repaints itself there, and is added to the editor's `Refresher`. It listens to nothing.
+- **Its tests draw it headless** with `headless::render()` (the software renderer, the same on every platform) and check what the image contains: `colourAt()` where something must be drawn, `differingPixels()` between two states. They drive it with `headless::dragBy()` and `doubleClick()`, on a toy model of their own.
+- **The editor's tests on the processor**: the sound to the bit with the editor open and ticked; every row reachable; a host's change shown at the next tick; the gestures in order; anything the editor sends to the block compared, to the bit, with a host sending the same; editors opened and closed while playing, under `tsan`.
+- **Tests against an inert stub first, then breaks**, as in [the interop guide](interop.md). A test the stub passes is a guard (the sound, no allocation, no race): a break must fail it.
+
 ## Common decisions
 
 - **The binding:** per control, indexed or closures. They cost the same, so the decision is about shape: an indexed model is one adapter over the processor, and the index is the row it already knows (task 1).
@@ -81,6 +89,11 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 | **The bounding box** | CoreGraphics merges every marked area into one before drawing; four knobs far apart redrew about 190 (task 1). | Paints counted per second in the window. | Recorded for the layout (task 4): what changes together sits together. JUCE's multiple paint calls fix it at a cost. |
 | **A cached drawing never dropped** | A gathered tick repainted the parent, which copies each child's cached image; only a child's own `repaint()` drops it, so the knobs showed their old values (task 1). | The probe's cached modes counted no paints with every row moving. | `update()` drops the cache when the value changes; a test draws a cached grid after a gathered tick against a fresh one. |
 | **Keys that never arrive** | `MidiKeyboardState::processNextMidiBuffer()` adds the keyboard's own keys only with `injectIndirectEvents` true; with false it only reads the block's MIDI (task 1). | The key-reaches-the-block test, for that way in alone. | Read the call's parameters in the source, not its name. |
+| **A row's units for its host value** | `Parameter::value()` is the row's own units (Volume 10); a control model is 0–1, `getValue()`. Both read the one atomic, so nothing looked wrong: the stage-1 prototype drew and labelled the units (task 1). | Stage 2's adapter test, every row's value against `getValue()`. | Read the host value; test the adapter row by row against the parameter's own calls. |
+| **A rule no test reaches** | The key queue refuses a press, and queues a release, while a release waits for room. Its test filled the queue first, so both rules were moot and two breaks went uncaught (task 1). | The breaks. | Drive the state the rule is for: room in the queue *and* a release waiting. |
+| **An allocation the counter can't see** | `AllocationCounter` replaces `operator new`, but `juce::Array` (under `MidiBuffer`) allocates with `malloc`, so a block that grew a `MidiBuffer` counted nothing (task 1). | A break that removed the reserve went uncaught. | Keep the buffer and its reserve in a library class, and test that its storage doesn't move when it is filled to its limit. |
+| **An editor deleted behind the processor's back** | JUCE asserts in the editor's and the processor's destructors unless `editorBeingDeleted()` is called first, as a wrapper does (task 1). | The assertions printed by an otherwise passing test. | A test that makes an editor with `createEditorAndMakeActive()` closes it with `editorBeingDeleted()`. |
+| **`processor` is taken** | `AudioProcessorEditor` has a member `processor`, a reference to the `AudioProcessor`; an editor's own pointer of that name fails `-Wshadow-field` (task 1). | The build. | Call it `plugin`. |
 | **No modal loop in the test runner** | `MessageManager::runDispatchLoopUntil()` exists only with `JUCE_MODAL_LOOPS_PERMITTED`, off in our targets (task 1). | The report didn't compile. | On macOS, run the main run loop (`CFRunLoopRunInMode`), which JUCE's queue, timers and drawing use; the probe turns the option on for itself. |
 
 ## Checklist (stage 1)
@@ -100,4 +113,5 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 - [ ] Library tests on their own model; each run against an inert stub first, the breaks counted.
 - [ ] The prototype's exact answers kept: the values a scripted drag sends, the gestures in order, the text shown.
 - [ ] `tools/check.sh` and `tools/check.sh --tsan`; pluginval (which opens the editor) and auval.
+- [ ] The editor's MIDI, if any, sent where a host's would be and compared to the bit with the host sending it; no allocation in a block that takes it (`AllocationCounter`).
 - [ ] The write-up's As built and What this pushes on; PLAN.md; this guide.

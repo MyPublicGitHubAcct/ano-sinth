@@ -9,6 +9,7 @@
 #include "midi/cc_laws.cpp"
 #include "midi/cc_map.cpp"
 #include "midi/cc_pickup.cpp"
+#include "midi/key_queue.cpp"
 #include "parameters/dirty_bits.cpp"
 #include "parameters/parameter.cpp"
 #include "parameters/parameter_binding.cpp"

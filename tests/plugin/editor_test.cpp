@@ -1,0 +1,637 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Anoesis Audio
+
+// The editor, the bindings and the thread boundary as decided (M1.11 task 1,
+// stage 2; docs/gui/editor.md#as-built): the editor on the processor, its
+// tick, the linked drag, the readouts, editors opened and closed while
+// playing, and the keyboard's and the wheels' way into the block.
+
+#include "plugin_editor.hpp"
+#include "plugin_processor.hpp"
+
+#include "allocation_counter.hpp"
+#include "parameter_table.hpp"
+#include "render_script.hpp"
+
+#include <anoesis_gui/anoesis_gui.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include <algorithm>
+#include <atomic>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+namespace
+{
+
+namespace sc = anoesis::test::script;
+namespace headless = anoesis::gui::headless;
+using Catch::Matchers::WithinULP;
+
+constexpr int block = 64;
+
+std::size_t row(std::string_view id)
+{
+    const auto& rows = brutalis::parameterTable().rows;
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        if (rows[i].id == id)
+        {
+            return i;
+        }
+    }
+    FAIL("no row " << id);
+    return 0;
+}
+
+/// A processor of its own: a settings file in a temporary folder, seed 3.
+struct Instance
+{
+    juce::File root = juce::File::createTempFile("brutalis-editor");
+    std::unique_ptr<brutalis::SettingsStore> store;
+    std::unique_ptr<brutalis::PluginProcessor> processor;
+
+    Instance()
+    {
+        REQUIRE(root.createDirectory());
+        store = std::make_unique<brutalis::SettingsStore>(root.getChildFile("Brutalis.settings"));
+        const brutalis::InstanceSettings settings;
+        const brutalis::PluginProcessor::Options options{
+            .seed = 3,
+            .store = store.get(),
+            .settings = settings,
+        };
+        processor = std::make_unique<brutalis::PluginProcessor>(options);
+        processor->setRateAndBufferSizeDetails(sc::rate, block);
+        processor->prepareToPlay(sc::rate, block);
+    }
+    ~Instance()
+    {
+        processor = nullptr;
+        store = nullptr;
+        (void)root.deleteRecursively();
+    }
+    Instance(const Instance&) = delete;
+    Instance& operator=(const Instance&) = delete;
+    Instance(Instance&&) = delete;
+    Instance& operator=(Instance&&) = delete;
+
+    [[nodiscard]] brutalis::PluginProcessor& plugin() const
+    {
+        return *processor;
+    }
+};
+
+bool sameBits(const std::vector<float>& a, const std::vector<float>& b)
+{
+    return std::ranges::equal(a, b, [](float x, float y)
+                              { return std::bit_cast<std::uint32_t>(x) == std::bit_cast<std::uint32_t>(y); });
+}
+
+/// The script through a processor at blocks of 64; with an editor, its tick
+/// after every block (more often than a 30 Hz timer, to find any effect).
+std::vector<float> renderWith(brutalis::PluginProcessor& p, const sc::Script& s, brutalis::PluginEditor* editor)
+{
+    std::vector<float> out;
+    out.reserve(static_cast<std::size_t>(sc::length) * 2);
+    juce::AudioBuffer<float> buffer(2, block);
+    juce::MidiBuffer midi;
+    for (int start = 0; start < sc::length; start += block)
+    {
+        for (const auto& c : s.changes)
+        {
+            if (c.sample >= start && c.sample < start + block)
+            {
+                p.parameter(c.row).setValueNotifyingHost(c.normalised);
+            }
+        }
+        midi.clear();
+        midi.addEvents(s.midi, start, block, -start);
+        p.processBlock(buffer, midi);
+        for (int i = 0; i < block; ++i)
+        {
+            out.push_back(buffer.getSample(0, i));
+            out.push_back(buffer.getSample(1, i));
+        }
+        if (editor != nullptr)
+        {
+            (void)editor->tick();
+        }
+    }
+    return out;
+}
+
+/// `blocks` blocks, `first` the first one's MIDI; the output, interleaved.
+std::vector<float> play(brutalis::PluginProcessor& p, int blocks, const juce::MidiBuffer& first = {})
+{
+    std::vector<float> out;
+    juce::AudioBuffer<float> buffer(2, block);
+    juce::MidiBuffer midi;
+    for (int b = 0; b < blocks; ++b)
+    {
+        midi.clear();
+        if (b == 0)
+        {
+            midi.addEvents(first, 0, block, 0);
+        }
+        p.processBlock(buffer, midi);
+        for (int i = 0; i < block; ++i)
+        {
+            out.push_back(buffer.getSample(0, i));
+            out.push_back(buffer.getSample(1, i));
+        }
+    }
+    return out;
+}
+
+/// One block per entry, each its entry's MIDI; before each, `before(b)`
+/// (what the editor does between blocks). The output, interleaved.
+std::vector<float> playBlocks(brutalis::PluginProcessor& p, const std::vector<juce::MidiBuffer>& perBlock,
+                              const std::function<void(std::size_t)>& before = {})
+{
+    std::vector<float> out;
+    juce::AudioBuffer<float> buffer(2, block);
+    juce::MidiBuffer midi;
+    for (std::size_t b = 0; b < perBlock.size(); ++b)
+    {
+        if (before)
+        {
+            before(b);
+        }
+        midi.clear();
+        midi.addEvents(perBlock[b], 0, block, 0);
+        p.processBlock(buffer, midi);
+        for (int i = 0; i < block; ++i)
+        {
+            out.push_back(buffer.getSample(0, i));
+            out.push_back(buffer.getSample(1, i));
+        }
+    }
+    return out;
+}
+
+juce::MidiBuffer noteOn(int note, int velocity, int at = 0)
+{
+    juce::MidiBuffer m;
+    m.addEvent(juce::MidiMessage::noteOn(1, note, static_cast<std::uint8_t>(velocity)), at);
+    return m;
+}
+
+juce::MidiBuffer noteOff(int note, int at = 0)
+{
+    juce::MidiBuffer m;
+    m.addEvent(juce::MidiMessage::noteOff(1, note), at);
+    return m;
+}
+
+/// The messages of `a`, then those of `b`, each at its own sample.
+juce::MidiBuffer joined(const juce::MidiBuffer& a, const juce::MidiBuffer& b)
+{
+    juce::MidiBuffer m;
+    m.addEvents(a, 0, -1, 0);
+    m.addEvents(b, 0, -1, 0);
+    return m;
+}
+
+/// The gestures the host is told of, in order: +row a begin, -row-1 an end.
+class GestureLog final : public juce::AudioProcessorListener
+{
+public:
+    void audioProcessorParameterChanged(juce::AudioProcessor* /*p*/, int /*index*/, float /*value*/) override {}
+    void audioProcessorChanged(juce::AudioProcessor* /*p*/, const ChangeDetails& /*d*/) override {}
+    void audioProcessorParameterChangeGestureBegin(juce::AudioProcessor* /*p*/, int index) override
+    {
+        const std::scoped_lock l(lock);
+        log.push_back(index);
+    }
+    void audioProcessorParameterChangeGestureEnd(juce::AudioProcessor* /*p*/, int index) override
+    {
+        const std::scoped_lock l(lock);
+        log.push_back(-index - 1);
+    }
+    [[nodiscard]] std::vector<int> events() const
+    {
+        const std::scoped_lock l(lock);
+        return log;
+    }
+
+private:
+    mutable std::mutex lock;
+    std::vector<int> log;
+};
+
+} // namespace
+
+TEST_CASE("Editor: the processor makes Brutalis's editor, a knob for every row", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    CHECK(inst.plugin().hasEditor());
+    const std::unique_ptr<juce::AudioProcessorEditor> made(inst.plugin().createEditorAndMakeActive());
+    auto* editor = dynamic_cast<brutalis::PluginEditor*>(made.get());
+    REQUIRE(editor != nullptr);
+    CHECK(inst.plugin().getActiveEditor() == editor);
+    CHECK(editor->getWidth() > 0);
+    CHECK(editor->getHeight() > 0);
+
+    // Every row reachable: its knob, bound to it, inside the editor.
+    const auto rows = brutalis::parameterTable().rows.size();
+    REQUIRE(editor->knobCount() == rows);
+    for (std::size_t r = 0; r < rows; ++r)
+    {
+        CAPTURE(r);
+        CHECK(editor->knob(r).index() == r);
+        CHECK(editor->knob(r).isVisible());
+        CHECK(editor->getLocalBounds().contains(
+            editor->getLocalArea(&editor->knob(r), editor->knob(r).getLocalBounds())));
+    }
+    // As a wrapper closes it.
+    inst.plugin().editorBeingDeleted(editor);
+}
+
+TEST_CASE("Editor: the adapter gives each row's value, default, steps and text as the table has them",
+          "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    const brutalis::EditorControls controls(inst.plugin());
+    const auto& rows = brutalis::parameterTable().rows;
+    REQUIRE(controls.size() == rows.size());
+    for (std::size_t r = 0; r < rows.size(); ++r)
+    {
+        CAPTURE(rows[r].id);
+        const auto& p = inst.plugin().parameter(r);
+        CHECK_THAT(controls.value(r), WithinULP(p.getValue(), 0));
+        CHECK_THAT(controls.defaultValue(r), WithinULP(p.getDefaultValue(), 0));
+        int expected = rows[r].steps;
+        if (rows[r].kind == brutalis::Kind::toggle)
+        {
+            expected = 2;
+        }
+        else if (rows[r].kind == brutalis::Kind::continuous)
+        {
+            expected = 0;
+        }
+        CHECK(controls.steps(r) == expected);
+        for (const float v : {0.0f, 0.37f, 1.0f})
+        {
+            CHECK(controls.text(r, v) == p.getText(v, 64));
+        }
+    }
+}
+
+TEST_CASE("Editor: the output with the editor open is the output without one, to the bit", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const auto script = sc::busyScript(brutalis::parameterTable().rows.size());
+    const Instance without;
+    const Instance with;
+    const auto editor = std::make_unique<brutalis::PluginEditor>(with.plugin());
+    const auto a = renderWith(without.plugin(), script, nullptr);
+    const auto b = renderWith(with.plugin(), script, editor.get());
+    REQUIRE(a.size() == b.size());
+    CHECK(sameBits(a, b));
+}
+
+TEST_CASE("Editor: a host's change shows at the next tick, one knob repainting itself", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    brutalis::PluginEditor editor(inst.plugin());
+    CHECK(editor.tick().changed == 0);
+
+    const std::size_t cutoff = row("filter.a.cutoff");
+    inst.plugin().parameter(cutoff).setValueNotifyingHost(0.3f);
+    CHECK_THAT(editor.knob(cutoff).shown(), !WithinULP(0.3f, 0));
+    const auto r = editor.tick();
+    CHECK(r.changed == 1);
+    CHECK(r.repainted == 1);
+    CHECK_THAT(editor.knob(cutoff).shown(), WithinULP(inst.plugin().parameter(cutoff).getValue(), 0));
+    CHECK(editor.tick().changed == 0);
+
+    // Every row moved: one repaint of their union.
+    for (std::size_t i = 0; i < editor.knobCount(); ++i)
+    {
+        auto& p = inst.plugin().parameter(i);
+        p.setValueNotifyingHost(p.getValue() > 0.5f ? 0.0f : 1.0f);
+    }
+    const auto all = editor.tick();
+    CHECK(all.changed == editor.knobCount());
+    CHECK(all.repainted == 0);
+    CHECK_FALSE(all.area.isEmpty());
+
+    // Drawn headless, the knob shows its new value.
+    inst.plugin().parameter(cutoff).setValueNotifyingHost(0.0f);
+    (void)editor.tick();
+    const auto low = headless::render(editor.knob(cutoff));
+    inst.plugin().parameter(cutoff).setValueNotifyingHost(1.0f);
+    (void)editor.tick();
+    CHECK(headless::differingPixels(low, headless::render(editor.knob(cutoff))) > 50);
+}
+
+TEST_CASE("Editor: a drag on a linked amp envelope knob opens its partner's gesture", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    brutalis::PluginEditor editor(inst.plugin());
+    GestureLog log;
+    inst.plugin().addListener(&log);
+    inst.plugin().setAmpLink(true);
+    const std::size_t a = row("amp_env.a.attack");
+    const std::size_t b = row("amp_env.b.attack");
+
+    headless::dragBy(editor.knob(a), {24.0f, 24.0f}, -40.0f, 8);
+    const auto events = log.events();
+    const auto count = [&](int e)
+    {
+        return std::ranges::count(events, e);
+    };
+    CHECK(count(static_cast<int>(a)) == 1);
+    CHECK(count(static_cast<int>(b)) == 1);
+    CHECK(count(-static_cast<int>(a) - 1) == 1);
+    CHECK(count(-static_cast<int>(b) - 1) == 1);
+
+    // The partner moves with the knob; its knob shows it at the next tick.
+    (void)play(inst.plugin(), 1);
+    CHECK_THAT(inst.plugin().parameter(b).value(), WithinULP(inst.plugin().parameter(a).value(), 0));
+    (void)editor.tick();
+    CHECK_THAT(editor.knob(b).shown(), WithinULP(inst.plugin().parameter(a).getValue(), 0));
+    inst.plugin().removeListener(&log);
+}
+
+TEST_CASE("Editor: the readouts show the last block's, read whole", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    brutalis::PluginEditor editor(inst.plugin());
+    juce::MidiBuffer note;
+    note.addEvent(juce::MidiMessage::noteOn(1, 60, 1.0f), 0);
+    (void)play(inst.plugin(), 40, note);
+    CHECK(editor.tick().changed >= 1);
+    const auto r = inst.plugin().readout();
+    CHECK(std::bit_cast<std::uint32_t>(editor.readouts().shown().left) == std::bit_cast<std::uint32_t>(r.left));
+    CHECK(std::bit_cast<std::uint32_t>(editor.readouts().shown().right) == std::bit_cast<std::uint32_t>(r.right));
+    CHECK(editor.readouts().shown().left > 0.0f);
+    CHECK(editor.readouts().shown().activeVoices == r.activeVoices);
+    CHECK(editor.readouts().shown().activeVoices > 0);
+    CHECK(editor.readouts().shown().maximumVoices == r.maximumVoices);
+
+    // A block that changes nothing it shows: no repaint.
+    CHECK(editor.tick().changed == 0);
+}
+
+TEST_CASE("Editor: a key on the editor's keyboard plays as the host's note at the block's start, before its MIDI",
+          "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    // The host's first block: the key's note-off at sample 0, which comes
+    // after the editor's note-on, so that key is silenced at once; another
+    // note at 10. Then a key held from block 20 to block 30, where the host
+    // also sets oscillator A1's phase to 180° at sample 0, a point and a note
+    // at one sample (the point first, as for the host's own MIDI; the engine
+    // sounds the same in either order). A press at 0.8 is velocity 102 (0.8
+    // of 127, rounded).
+    const auto host0 = joined(noteOff(60), noteOn(64, 90, 10));
+    const auto phase = static_cast<int>(row("osc.a1.phase"));
+    const auto point = [&](brutalis::PluginProcessor& p, std::size_t b)
+    {
+        if (b == 20)
+        {
+            p.hostPoint(phase, 0, 0.5f, 0);
+        }
+    };
+    std::vector<juce::MidiBuffer> reference(40);
+    reference[0] = joined(noteOn(60, 102), host0);
+    reference[20] = noteOn(67, 102);
+    reference[30] = noteOff(67);
+    const Instance ref;
+    const auto expected = playBlocks(ref.plugin(), reference, [&](std::size_t b) { point(ref.plugin(), b); });
+
+    const Instance inst;
+    brutalis::PluginEditor editor(inst.plugin());
+    std::vector<juce::MidiBuffer> hostOnly(40);
+    hostOnly[0] = host0;
+    const auto got = playBlocks(inst.plugin(), hostOnly,
+                                [&](std::size_t b)
+                                {
+                                    point(inst.plugin(), b);
+                                    if (b == 0)
+                                    {
+                                        editor.keys().noteOn(1, 60, 0.8f);
+                                    }
+                                    if (b == 20)
+                                    {
+                                        editor.keys().noteOn(1, 67, 0.8f);
+                                    }
+                                    if (b == 30)
+                                    {
+                                        editor.keys().noteOff(1, 67, 0.0f);
+                                    }
+                                });
+    CHECK(sameBits(expected, got));
+    // And the keys are heard: without them, the output differs.
+    const Instance none;
+    CHECK_FALSE(
+        sameBits(expected, playBlocks(none.plugin(), hostOnly, [&](std::size_t b) { point(none.plugin(), b); })));
+}
+
+TEST_CASE("Editor: the wheels, moved many times between blocks, are the host's bend and CC 1 at the block's start",
+          "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const auto chord = joined(noteOn(60, 100), noteOn(67, 100));
+    juce::MidiBuffer wheels;
+    wheels.addEvent(juce::MidiMessage::pitchWheel(1, 8192 + (10 * 380)), 0);
+    wheels.addEvent(juce::MidiMessage::controllerEvent(1, 1, 90), 0);
+    juce::MidiBuffer centre;
+    centre.addEvent(juce::MidiMessage::pitchWheel(1, 8192), 0);
+
+    // The wheels' last values with the chord, and the pitch wheel let go at
+    // block 20, back at its centre.
+    std::vector<juce::MidiBuffer> reference(40);
+    reference[0] = joined(wheels, chord);
+    reference[20] = centre;
+    const Instance ref;
+    const auto expected = playBlocks(ref.plugin(), reference);
+
+    const Instance inst;
+    brutalis::PluginEditor editor(inst.plugin());
+    std::vector<juce::MidiBuffer> hostOnly(40);
+    hostOnly[0] = chord;
+    const auto got = playBlocks(inst.plugin(), hostOnly,
+                                [&](std::size_t b)
+                                {
+                                    if (b == 0)
+                                    {
+                                        for (int v = 0; v <= 10; ++v)
+                                        {
+                                            editor.bendWheel().setValue(8192 + (v * 380), juce::sendNotificationSync);
+                                            editor.modWheel().setValue(v * 9, juce::sendNotificationSync);
+                                        }
+                                    }
+                                    if (b == 20)
+                                    {
+                                        REQUIRE(editor.bendWheel().onDragEnd != nullptr);
+                                        editor.bendWheel().onDragEnd();
+                                    }
+                                });
+    CHECK(sameBits(expected, got));
+    CHECK(juce::roundToInt(editor.bendWheel().getValue()) == 8192);
+    CHECK(juce::roundToInt(editor.modWheel().getValue()) == 90);
+}
+
+TEST_CASE("Editor: a full queue refuses a key, which isn't shown down; a release waits for room", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const auto capacity = anoesis::interop::KeyQueue::defaultCapacity;
+
+    // What the block hears: the key and 255 presses of note 30 at block 0;
+    // the key's release, which waited, at block 1.
+    std::vector<juce::MidiBuffer> reference(20);
+    reference[0] = noteOn(60, 102);
+    for (int i = 1; i < capacity; ++i)
+    {
+        reference[0].addEvent(juce::MidiMessage::noteOn(1, 30, static_cast<std::uint8_t>(64)), 0);
+    }
+    reference[1] = noteOff(60);
+    const Instance ref;
+    const auto expected = playBlocks(ref.plugin(), reference);
+
+    const Instance inst;
+    brutalis::PluginEditor editor(inst.plugin());
+    auto& queue = inst.plugin().keyQueue();
+    editor.keys().noteOn(1, 60, 0.8f);
+    int filled = 1;
+    while (queue.press(30, 0.5f))
+    {
+        ++filled;
+    }
+    CHECK(filled == capacity);
+    editor.keys().noteOn(1, 72, 0.8f);
+    CHECK_FALSE(editor.keys().isNoteOn(1, 72)); // refused: not shown down
+    editor.keys().noteOff(1, 60, 0.0f);
+    CHECK(queue.heldBack() == 1); // kept
+
+    const auto got = playBlocks(inst.plugin(), std::vector<juce::MidiBuffer>(20),
+                                [&](std::size_t b)
+                                {
+                                    if (b == 1)
+                                    {
+                                        inst.plugin().messageTick(); // the processor's tick sends it
+                                    }
+                                });
+    CHECK(queue.heldBack() == 0);
+    CHECK(sameBits(expected, got));
+}
+
+TEST_CASE("Editor: closing the editor releases its keys", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    std::vector<juce::MidiBuffer> reference(30);
+    reference[0] = joined(noteOn(60, 102), noteOn(64, 102));
+    reference[10] = joined(noteOff(60), noteOff(64));
+    const Instance ref;
+    const auto expected = playBlocks(ref.plugin(), reference);
+
+    const Instance inst;
+    auto editor = std::make_unique<brutalis::PluginEditor>(inst.plugin());
+    const auto got = playBlocks(inst.plugin(), std::vector<juce::MidiBuffer>(30),
+                                [&](std::size_t b)
+                                {
+                                    if (b == 0)
+                                    {
+                                        editor->keys().noteOn(1, 60, 0.8f);
+                                        editor->keys().noteOn(1, 64, 0.8f);
+                                    }
+                                    if (b == 10)
+                                    {
+                                        editor = nullptr;
+                                    }
+                                });
+    CHECK(sameBits(expected, got));
+}
+
+TEST_CASE("Editor: a block taking the keyboard and the wheels allocates nothing", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    auto& queue = inst.plugin().keyQueue();
+    auto& wheels = inst.plugin().wheelState();
+    juce::AudioBuffer<float> buffer(2, block);
+    juce::MidiBuffer midi;
+    midi.ensureSize(4096);
+    (void)play(inst.plugin(), 4);
+    while (queue.press(40, 0.5f))
+    {
+    }
+    wheels.setBend(100);
+    wheels.setMod(100);
+    std::size_t count = 0;
+    {
+        const anoesis::test::AllocationCounter counter;
+        inst.plugin().processBlock(buffer, midi);
+        count = counter.count();
+    }
+    CHECK(count == 0);
+}
+
+TEST_CASE("Editor: editors open, edit, play and close while the audio thread plays", "[plugin][editor]")
+{
+    // Under tsan this is the check that the editor shares nothing
+    // unsynchronised with the audio thread.
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    std::atomic<bool> stop{false};
+    std::atomic<int> blocks{0};
+    std::thread audio(
+        [&]
+        {
+            juce::AudioBuffer<float> buffer(2, block);
+            juce::MidiBuffer midi;
+            int b = 0;
+            while (!stop.load())
+            {
+                midi.clear();
+                if (b % 50 == 0)
+                {
+                    midi.addEvent(juce::MidiMessage::noteOn(1, 48 + (b % 24), 0.8f), 0);
+                }
+                inst.plugin().processBlock(buffer, midi);
+                blocks.fetch_add(1);
+                ++b;
+            }
+        });
+    const std::size_t cutoff = row("filter.a.cutoff");
+    for (int round = 0; round < 20; ++round)
+    {
+        auto editor = std::make_unique<brutalis::PluginEditor>(inst.plugin());
+        auto second = std::make_unique<brutalis::PluginEditor>(inst.plugin()); // two on one processor
+        for (int t = 0; t < 5; ++t)
+        {
+            (void)editor->tick();
+            (void)second->tick();
+            headless::dragBy(editor->knob(cutoff), {24.0f, 24.0f}, -10.0f, 3);
+            editor->keys().noteOn(1, 60 + t, 0.7f);
+            editor->bendWheel().setValue(8192 + (t * 1000), juce::sendNotificationSync);
+            editor->modWheel().setValue(t * 20, juce::sendNotificationSync);
+            editor->keys().noteOff(1, 60 + t, 0.0f);
+            inst.plugin().messageTick();
+        }
+        second = nullptr;
+        editor = nullptr;
+    }
+    stop.store(true);
+    audio.join();
+    CHECK(blocks.load() > 0);
+}

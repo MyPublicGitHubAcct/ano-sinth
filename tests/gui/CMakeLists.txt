@@ -3,6 +3,9 @@
 juce_add_console_app(anoesis_gui_tests)
 target_sources(anoesis_gui_tests PRIVATE
     library_test.cpp
+    # M1.11 task 1, stage 2: the control model, the knob, the limited
+    # refresh and the headless harness as decided.
+    refresh_test.cpp
     # M1.11 task 1, stage 1: the bindings, a knob and the refresh on a toy
     # model (docs/gui/editor.md). The WebView probe in webview/ is a
     # standalone project built by its script, not part of this build.

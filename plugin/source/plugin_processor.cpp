@@ -3,6 +3,8 @@
 
 #include "plugin_processor.hpp"
 
+#include "plugin_editor.hpp"
+
 #include "amp_link.hpp"
 #include "brutalis_info.hpp"
 #include "engine_midi.hpp"
@@ -387,6 +389,7 @@ void PluginProcessor::forward(const juce::MidiMessage& m, int at) noexcept
 
 void PluginProcessor::messageTick()
 {
+    editorMidi.keys().retry();
     // A load no block has taken: the host isn't running the audio.
     if (loads.tick([this](const anoesis::interop::ResolvedLoad& l) { applyLoad(l, false); }))
     {
@@ -522,6 +525,12 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         timeline.skip(n);
         return;
     }
+    // The editor's keyboard and wheels, at the block's start. Notes, the
+    // bend and CC 1 are nothing to the program change reader or the CC map
+    // (CC 1 is the engine's, never learned or mapped), so they go to the
+    // engine alone, after the points at sample 0 and before the host's
+    // MIDI, as if the host had sent them first.
+    const auto& fromEditor = editorMidi.take();
     // The host's reset, deferred to here: everything stops.
     if (resetPending.exchange(false, std::memory_order_acquire))
     {
@@ -602,9 +611,25 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     const auto& rows = parameterTable().rows;
     const auto values = timeline.build(n);
     auto meta = midi.begin();
+    bool editorSent = false;
+    const auto sendEditor = [&]
+    {
+        if (!editorSent)
+        {
+            for (const auto e : fromEditor)
+            {
+                forward(e.getMessage(), 0);
+            }
+            editorSent = true;
+        }
+    };
     for (std::size_t i = 0; i < values.size();)
     {
         const auto at = values[i].offset;
+        if (at > 0)
+        {
+            sendEditor();
+        }
         for (; meta != midi.end() && (*meta).samplePosition < at; ++meta)
         {
             forward((*meta).getMessage(), (*meta).samplePosition);
@@ -616,6 +641,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         parameterEventCount += outputs.send([&](const anoesis::dsp::engine::EngineEvent& e)
                                             { feed.add(static_cast<std::size_t>(at), e); });
     }
+    sendEditor();
     for (; meta != midi.end(); ++meta)
     {
         forward((*meta).getMessage(), (*meta).samplePosition);
@@ -653,7 +679,7 @@ void PluginProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juc
 juce::AudioProcessorEditor* PluginProcessor::createEditor()
 {
     // JUCE's API transfers ownership of a raw pointer to the caller.
-    return new juce::GenericAudioProcessorEditor(*this); // NOLINT(cppcoreguidelines-owning-memory)
+    return new PluginEditor(*this); // NOLINT(cppcoreguidelines-owning-memory)
 }
 
 bool PluginProcessor::hasEditor() const

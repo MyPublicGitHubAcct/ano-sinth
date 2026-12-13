@@ -21,6 +21,7 @@ target_sources(brutalis_plugin_common INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/source/parameter_laws.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/parameter_table.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/parameter_text.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/plugin_editor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/plugin_processor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/preset_actions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/preset_layout.cpp

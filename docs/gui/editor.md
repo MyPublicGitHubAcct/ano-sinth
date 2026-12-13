@@ -5,9 +5,9 @@ M1.11 task 1: how a control in `libs/gui` is bound to the value it shows and edi
 - **Theory:** what a plugin's editor is and how long it lives; two threads and one value; polling against listening; how a repaint becomes a frame; a readout read whole; a keyboard's notes as a history and a wheel as a state; native components against a WebView; testing a GUI without a screen.
 - **The evidence:** what Sylenth1's sources say about its editor (inventory §13, UI1–UI4); what JUCE 9.0.5 gives an editor, read in `external/JUCE`; the plugin as built.
 - **The prototype:** three bindings, a knob and a refresh on a toy model; a 220-knob editor on the real processor; three ways in for the keyboard and one for the wheels; a WebView probe.
-- **What it measured**, **the recommendations** for the project owner, and what this pushes on.
+- **What it measured**, **the recommendations** for the project owner, the decision, **what was built**, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-12): the evidence gathered and the candidates measured. Decided (2026-12-12): every recommendation.
+**Status:** stage 1 done (2026-12-12): the evidence gathered and the candidates measured. Decided (2026-12-12): every recommendation. Stage 2 done (2026-12-13): [built as decided](#as-built); task 1 done.
 
 ## Theory
 
@@ -312,9 +312,106 @@ The project owner chose every recommendation (Decisions log), the three choices 
 - **`plugin/`**: the adapter over the processor; a first editor (a plain grid of knobs, the readouts and the keyboard, before task 2's design and task 4's layout) in `createEditor()`, replacing the generic one; the queue's and the wheels' drain at the start of `processBlock()`.
 - **Tests**, each run first against an inert stub: the cases above, and pluginval and auval with the editor.
 
+## As built
+
+Stage 2 (2026-12-13) built the decision. Each test ran first against an inert stub and failed:
+- **the library's:** all 6 refresh cases (26 of 39 assertions) and the 4 queue cases then written (6 of 8). The stubs: a knob that never reads, draws or drags, a tick that does nothing, a harness whose images are one pixel and whose events go nowhere, a queue that refuses every press and drains nothing.
+- **the plugin's:** 9 of 12 cases, 1,060 of 1,378 assertions. The stubs: an adapter that answers 0 and empty text, an editor with unbound knobs that never ticks and ignores its keyboard and wheels, a processor that drains nothing and still makes JUCE's generic editor. The three that passed are guards a stub keeps too: the sound to the bit with the editor open, no allocation in a block, and editors opened and closed while playing. The breaks below catch each.
+
+Then the real code went in, and 21 deliberate breaks were each built alone. 20 failed at least one test:
+- **in `libs/gui`:**
+  - past the limit, each repainting itself: 2 refresh cases, 1 editor case;
+  - a changed component's cached image not dropped: 1 refresh case;
+  - the area in the component's parent's coordinates, not the editor's: 1 refresh case;
+  - a stepped drag not on its steps: 1 refresh case;
+  - a double-click outside a gesture: 1 refresh case.
+- **in `libs/interop`:**
+  - a press taken while a release waits: 1 queue case;
+  - a release sent past the ones waiting: 1 queue case;
+  - the queue one short: 1 queue case, 1 editor case;
+  - a wheel sent every block: 1 queue case, 1 editor case;
+  - no room reserved for the editor's MIDI: 1 queue case.
+- **in `plugin/`:**
+  - the adapter in the row's units: 3 editor cases;
+  - the adapter's drag outside a gesture: 1 editor case;
+  - the readouts never read: 1 editor case;
+  - a refused key shown down: 1 editor case;
+  - the editor's keys left down when it closes: 1 editor case;
+  - the pitch wheel left where it was let go: 1 editor case;
+  - the editor's tick setting a row: 2 editor cases, the sound to the bit among them;
+  - the generic editor: 1 editor case;
+  - the editor's MIDI after the host's: 1 editor case;
+  - no retry of the kept releases: 1 editor case.
+
+**One break went uncaught: the editor's MIDI sent before the host's points at sample 0, not after.** No test hears it. A Polyphony point and then an oscillator's phase point (Retrig on), each at the sample of the key's note, sound the same in either order. The code keeps the host's own order, the point first.
+
+**Three breaks first went uncaught and closed test gaps:**
+- **A press taken while a release waits, and a release sent past the ones waiting.** The queue test filled the queue before releasing, so neither rule could act. It now drains the queue between the releases, which leaves room while releases still wait.
+- **No room reserved for the editor's MIDI.** `AllocationCounter` counts `operator new`, but a `MidiBuffer` grows with `malloc`, so the processor's allocation test couldn't see it. The buffer and its reserve moved into `libs/interop` (`EditorMidi`), whose test checks that a full queue and both wheels leave the buffer's storage where it was.
+
+A first form of the stepped-drag break didn't compile (it left `snapped()` unused). The form above passes no steps.
+
+**What the build found.**
+- **The adapter must read the row's host value, `getValue()`, not `value()`.** Both read the row's one atomic, but `value()` gives the row's own units (Volume 10, Octave 0), and the control model is 0–1. The adapter test caught it at once (116 assertions). The stage-1 prototype's `ProcessorTable` reads `value()`, so its knobs drew and labelled the row's units. Its costs stand (the drawing is the same work), but its knobs showed wrong values; it stays as measured.
+- **`AllocationCounter` can't see JUCE's buffers.** It replaces `operator new`; `juce::Array`, under `MidiBuffer`, allocates with `malloc`. A block that grew a `MidiBuffer` counted no allocation. A test checks a buffer's storage directly instead (above).
+- **A test must close an editor as a wrapper does:** `editorBeingDeleted()` before deleting it, or JUCE asserts in both destructors.
+- **`AudioProcessorEditor` already has a member named `processor`** (a reference to the `AudioProcessor`). The editor's own pointer to `PluginProcessor` is `plugin`, or `-Wshadow-field` fails the build.
+- **CC 1 is reserved** for the engine's mod wheel: it is never learned or mapped (M1.9 task 5). So nothing the editor sends (notes, the bend, CC 1) is anything to the program change reader or the CC map, and the editor's MIDI goes to the engine alone. Recommendation 7's "a learned CC 1" can't happen.
+
+**What changed from the plan.**
+- **The editor's MIDI isn't merged into the host's buffer.** Copying both into one buffer could allocate when a host sends more MIDI than its room. The keyboard and the wheels drain into a buffer of their own (`EditorMidi`), sized at construction for a full queue and both wheels; the block sends it to the engine after the host's points at sample 0 and before the host's MIDI, which is where a merged buffer would put it. A test compares the result with the host sending the same messages first, to the bit.
+- **A press is refused while a release waits for room**, as well as when the queue is full. Otherwise the press would reach the block before the waiting release of the same key, which would silence it while it is shown down.
+- **The kept releases are retried by the processor's own 30 Hz tick** (`messageTick()`), not the editor's: a release kept when the editor closes still goes.
+- **The editor releases its keys when it closes**, so a note held with the mouse doesn't stick.
+- **The placeholder knob is in `libs/gui`** (`anoesis::gui::Knob`), so the first editor and its tests use the library's component; task 2 replaces its look and settles its double-click.
+- **The keyboard and wheels aren't hideable yet.** Hiding is a layout and settings matter (tasks 4 and 5).
+
+**In `libs/gui`**, knowing nothing about Brutalis ([anoesis_gui.hpp](../../libs/gui/anoesis_gui/anoesis_gui.hpp)):
+- [control_table.hpp](../../libs/gui/anoesis_gui/controls/control_table.hpp): `ControlTable`, the indexed model: `size()`, `value(i)`, `defaultValue(i)`, `steps(i)` (0 continuous, 2 a switch), `text(i, v)`, and `begin(i)`, `set(i, v)`, `end(i)`.
+- [refresher.hpp](../../libs/gui/anoesis_gui/refresh/refresher.hpp): `LiveComponent` (a component with `update()`, which reads what it shows and says whether it changed) and `Refresher`, the editor's tick over them. Up to 16 changed components repaint themselves; past that, the parent repaints the union of their areas once, in its own coordinates, however deep they are. A changed component's cached image is dropped. `tick()` returns what changed, what repainted itself and the area.
+- [knob.hpp](../../libs/gui/anoesis_gui/controls/knob.hpp): `Knob`, the placeholder: the prototype's drawing, drag and double-click on a `ControlTable` and an index.
+- [headless.hpp](../../libs/gui/anoesis_gui/testing/headless.hpp): `render()` (the software renderer, at a scale), `colourAt()`, `differingPixels()`, `dragBy()` and `doubleClick()`, for every later task's tests.
+
+**In `libs/interop`** ([key_queue.hpp](../../libs/interop/anoesis_interop/midi/key_queue.hpp)):
+- `KeyQueue`: 256 three-byte messages in a `juce::AbstractFifo`, one writer and one reader. `press()` (velocity 0–1 sent as 1–127) refuses when full or while a release waits; `release()` sends or keeps; `retry()` sends the kept ones in order; `drain()` adds everything waiting to a buffer at sample 0.
+- `WheelState`: the bend (0–16383) and the mod wheel (0–127), each an atomic and a bit of one moved flag; `drain()` sends each moved wheel's last value once, as a pitch-wheel message and CC 1 on channel 1.
+- `EditorMidi`: a `KeyQueue`, a `WheelState` and the audio thread's buffer, with room for a full queue and both wheels reserved at construction; `take()` drains the keys and then the wheels into it.
+
+**In `plugin/`**:
+- [plugin_editor.hpp](../../plugin/source/plugin_editor.hpp):
+  - `EditorControls`, the adapter: `getValue()`, `getDefaultValue()`, the table's steps (a toggle 2, a continuous row 0), `getText(v, 64)`, and `beginDrag()`, `drag()` and `endDrag()`;
+  - `ReadoutDisplay`, the meter and Voices through `readout()`, changed when anything it draws differs (not the block count);
+  - `PluginEditor`: a knob per row in 20 columns, the readouts, and a strip with the pitch and mod wheels (`juce::Slider`s, the bend springing back to 8192) and JUCE's `MidiKeyboardComponent` on a `MidiKeyboardState` the message thread alone touches. Its listener presses and releases through the processor's queue; a refused press is taken off the keyboard. A `juce::TimedCallback` at 30 Hz calls `tick()`. The destructor stops the timer and releases every key.
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp): an `EditorMidi`, and `keyQueue()` and `wheelState()` from it; `createEditor()` makes `PluginEditor`; `processBlock()` takes it after the channel check and forwards it as above; `messageTick()` calls `retry()`.
+
+**The tests.**
+- [tests/gui/refresh_test.cpp](../../tests/gui/refresh_test.cpp) (`[gui][refresh]`, 6 cases), on a toy table of its own:
+  - a knob shows what its last `update()` read, and says when it changed;
+  - a drag is one gesture, 0.025 a move for 40 pixels in 8, clamped at both ends; a stepped control sends only its steps;
+  - a double-click sets the default in a gesture of its own;
+  - **the limit:** 2 and 16 changed repaint each; 17 repaint their union once, `(0, 0, 192, 320)`; knobs nested in a panel give their area in the parent's coordinates;
+  - every control is read, shown or not;
+  - **the harness:** a knob drawn at 1 and 2 is its size times the scale; 0 and 1 differ in more than 50 pixels; the value arc's colour is where it ends at 1 and not at 0, at both scales; cached knobs past the limit draw as a fresh grid does.
+- [tests/interop/key_queue_test.cpp](../../tests/interop/key_queue_test.cpp) (`[interop][key-queue]`, 5 cases): order, channels and velocities at sample 0; 256 held and the 257th refused; with room in the queue and releases waiting, a release queued behind them and a press refused; the releases sent in order; 10,000 notes through a queue of 16 between two threads, none lost or reordered; a wheel moved 60 times is one message at its last value, nothing new is nothing, out-of-range values clamp; `EditorMidi` takes a full queue and both wheels, keys first, without its buffer's storage moving.
+- [tests/plugin/editor_test.cpp](../../tests/plugin/editor_test.cpp) (`[plugin][editor]`, 12 cases):
+  - `createEditorAndMakeActive()` makes `PluginEditor`, with a knob bound to every row inside it;
+  - the adapter's value, default, steps and text for every row, against the parameter's;
+  - **the sound to the bit with the editor open**, ticked after every block of M1.9's busy script;
+  - a host's change shown at the next tick, one knob repainting itself; every row moved, one union; the knob drawn headless shows it;
+  - the linked drag's gestures, A's and B's, and B's knob following;
+  - the readouts read whole, and no change when nothing shown changed;
+  - **a key on the editor's keyboard to the bit as the host's note at sample 0, before the host's MIDI:** the host's note-off of the same key at sample 0 silences it; a phase point at the sample of a later key's note;
+  - **the wheels, moved 11 times between blocks, to the bit as one bend and one CC 1** at sample 0; let go, the bend back at 8192;
+  - a full queue: the 257th key not shown down, a release kept and sent by the processor's tick, to the bit;
+  - closing the editor releases its keys, to the bit;
+  - a block taking a full queue and both wheels allocates nothing (`AllocationCounter`);
+  - **editors open, edit, play and close while the audio thread plays:** two editors at once, 20 times, ticking, dragging, playing keys and moving both wheels. It passes under `tsan`.
+
 ## What this pushes on
 
 - **Task 2 (the components):** a double-click sends two empty gestures (begin, end) from its two presses before the reset's, because JUCE delivers both presses and releases before `mouseDoubleClick()`. Opening the gesture on the first move, not the press, would remove them. The knob's paint cost sets the editor's (table 4): the design's drawing is measured as this knob's was. Whether a component caches its drawing is decided with the design.
+- **Task 2, as built:** `anoesis::gui::Knob` is a placeholder. Its drawing, its drag (200 pixels, no fine mode), its double-click's empty gestures and its accessibility are the design's. The keyboard and the wheels are JUCE's own `MidiKeyboardComponent` and two `Slider`s until the design draws its own; the keyboard shows only its own keys, not a host's.
+- **Tasks 4 and 5 (the layout, the settings):** the keyboard and the wheels hideable (the owner's scope), and whether that is saved per user or per session.
 - **Task 3 (resizing):** a whole draw at 2× natively takes 80 ms into an image (table 4), and resizing draws the whole editor at every step. Under multiple paint calls it would cost four to five times that.
 - **Task 4 (the layout):** CoreGraphics repaints the bounding box of what changed. Controls that change together and often (the meter, the Voices display, the LCD) are best placed close together, so a playing editor's box stays small.
 - **M1.12 (validation):** the editor's CPU in real hosts at rest, playing and automated; pluginval and auval with the editor as built; the keyboard against a host's MIDI in the Standalone.
