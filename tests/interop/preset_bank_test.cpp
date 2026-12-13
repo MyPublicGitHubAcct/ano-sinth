@@ -438,6 +438,42 @@ TEST_CASE("bank file: an embedded bank holds only the slots it marks", "[interop
     CHECK(io::bankFromSection(bankLayout(), layout, *again).held == only);
 }
 
+TEST_CASE("bank file: written with only the slots it marks, the rest read back as the init preset",
+          "[interop][bank-file]")
+{
+    // M1.10 task 5 (docs/interop/init-patch.md#as-built): a factory bank
+    // whose few presets would otherwise be 500 copies of the init preset.
+    const auto layout = toyLayout();
+    auto bank = randomBank(13);
+    std::vector<std::uint8_t> only(bk::slots, 0);
+    only[0] = 1;
+    only[200] = 1;
+    only[511] = 1;
+    const auto text = io::encodeBank(bankLayout(), layout, bank, only);
+    CHECK(text == io::encodeBank(bankLayout(), layout, bank, only));
+    CHECK(text.size() < io::encodeBank(bankLayout(), layout, bank).size() / 50);
+    const auto loaded = io::decodeBank(bankLayout(), layout, bytesOf(text));
+    REQUIRE(loaded.bank.has_value());
+    CHECK(loaded.error.empty());
+    CHECK(loaded.refusedSlots.empty());
+    CHECK(loaded.held == only);
+    CHECK(loaded.missing == bk::slots - 3);
+    const auto& b = loaded.bank.value_or(io::Bank{});
+    CHECK(b.name == bank.name);
+    CHECK(b.author == bank.author);
+    CHECK(b.comment == bank.comment);
+    CHECK(b.subBankNames == bank.subBankNames);
+    REQUIRE(b.presets.size() == bk::slots);
+    for (std::size_t s = 0; s < bk::slots; ++s)
+    {
+        CAPTURE(s);
+        CHECK(io::samePreset(b.presets[s], only[s] != 0 ? bank.presets[s] : io::initPreset(layout)));
+    }
+    // No mask, or a mask of every slot: the whole bank, as before.
+    const std::vector<std::uint8_t> every(bk::slots, 1);
+    CHECK(io::encodeBank(bankLayout(), layout, bank, every) == io::encodeBank(bankLayout(), layout, bank));
+}
+
 TEST_CASE("bank file: changed slots are the presets that differ, bit for bit or in their metadata",
           "[interop][bank-file]")
 {

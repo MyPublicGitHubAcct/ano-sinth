@@ -37,6 +37,7 @@ struct Expected
     std::string name;
     std::size_t notes = 0;  ///< sounding after the warm-up, all keys held
     std::size_t voices = 0; ///< oscillator voices sounding (the Voices readout)
+    float peakBelow = 1.0f; ///< the output's peak, under this
 };
 
 float peakOf(const Buffer& b)
@@ -63,7 +64,8 @@ TEST_CASE("The benchmark patches, in their order", "[render][bench-patches]")
     {
         names.push_back(p.base.name);
     }
-    CHECK(names == std::vector<std::string>{"init", "pad", "arp-bass", "effects", "modulation", "everything"});
+    CHECK(names ==
+          std::vector<std::string>{"init", "pad", "arp-bass", "effects", "modulation", "everything", "init-patch"});
     CHECK(findPatch(patches, "pad") == &patches[1]);
     CHECK(findPatch(patches, "nothing") == nullptr);
 }
@@ -80,6 +82,10 @@ TEST_CASE("Each benchmark patch plays what it says, without clipping", "[render]
         {"effects", 4, 4},
         {"modulation", 16, 64},
         {"everything", 16, 512},
+        // The init patch as decided: three of the 16 keys' notes at its own
+        // Main Volume, over full scale (+4.3 dBFS; a chord's peak is
+        // docs/interop/init-patch.md's table 2), under +6 dBFS.
+        {"init-patch", 3, 3, 2.0f},
     }));
     const auto factor = GENERATE(std::size_t{1}, std::size_t{2});
     CAPTURE(expected.name, factor);
@@ -101,8 +107,8 @@ TEST_CASE("Each benchmark patch plays what it says, without clipping", "[render]
     CHECK(notes == expected.notes);
     CHECK(voices == expected.voices);
     CHECK(run.activeNotes() == expected.notes);
-    CHECK(peak > 0.05f); // sounding: above -26 dBFS
-    CHECK(peak < 1.0f);  // and below full scale
+    CHECK(peak > 0.05f);              // sounding: above -26 dBFS
+    CHECK(peak < expected.peakBelow); // and below full scale, or the allowance
     CHECK(run.synth().guardCount() == 0);
     CHECK(run.synth().dropped() == 0);
 }

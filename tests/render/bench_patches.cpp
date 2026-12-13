@@ -296,6 +296,49 @@ std::vector<BenchPatch> benchmarkPatches()
         Patch{p.base}.set(Param::mainVolume, 0.1f);
         patches.push_back(std::move(p));
     }
+    {
+        // M1.10 task 5 (docs/interop/init-patch.md#as-built): the init patch
+        // as decided, at its own Main Volume, with init's 16 keys: what a
+        // user's chord costs, three voices under Polyphony 3. The settings are where the table's init patch
+        // differs from the engine as constructed: the voicing and the Sync,
+        // then the effects' own settings, heard only with an effect on. A
+        // value written in hex is what the table's law gives its default (the
+        // chorus's Rate, the delay's times, the compressor's threshold,
+        // ratio and attack), to the bit.
+        auto p = make("init-patch", "the init patch as decided: one saw on A1, Polyphony 3, every effect off");
+        initVoices(p.base);
+        Patch{p.base}
+            .set(Param::polyphony, 3.0f)
+            .set(Param::arpSync, 0.0f)
+            .set(Param::delaySync, 0.0f)
+            .set(Param::delaySyncTime, 9.0f, 0)
+            .set(Param::delaySyncTime, 9.0f, 1)
+            .set(Param::distortionAmount, 5.0f)
+            .set(Param::distortionMix, 1.0f)
+            .set(Param::phaserSpread, 5.0f)
+            .set(Param::phaserFeedback, 0.5f)
+            .set(Param::phaserLfoGain, 5.0f)
+            .set(Param::phaserLfoTime, 16.0f)
+            .set(Param::phaserMix, 0.5f)
+            .set(Param::chorusDelay, 16.0f)
+            .set(Param::chorusDepth, 0.5f)
+            .set(Param::chorusRate, 0x1.c2dd24p-3f)
+            .set(Param::chorusFeedback, 0.12f)
+            .set(Param::chorusDual, 1.0f)
+            .set(Param::chorusWidth, 0.5f)
+            .set(Param::chorusMix, 0.6f)
+            .set(Param::reverbDamp, 0.5f)
+            .set(Param::reverbMix, 0.25f)
+            .set(Param::delayTime, 0x1.0270bp-4f, 0)
+            .set(Param::delayTime, 0x1.0270bp-4f, 1)
+            .set(Param::delayFeedback, 0.3f)
+            .set(Param::delayMix, 0.25f)
+            .set(Param::compressorThreshold, -0x1.7ffffep+3f)
+            .set(Param::compressorRatio, 0x1.00064cp+2f)
+            .set(Param::compressorAttack, 0x1.47b5dap-7f);
+        p.keys = sixteenKeys();
+        patches.push_back(std::move(p));
+    }
     return patches;
 }
 

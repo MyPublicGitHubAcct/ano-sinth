@@ -104,7 +104,11 @@ struct Inversion
 /// oscillators' Voices (which every benchmark patch sets): the LFOs' Sync
 /// off, the delay's and the arpeggiator's on, the phaser's LFO at list entry
 /// 12, the delay's times at entry 8 (effects_stage.hpp, synth.hpp,
-/// arp_clock.hpp). A benchmark patch leans on them where it doesn't set them.
+/// arp_clock.hpp); and, since the decision, 16 voices and the chorus in
+/// Single. A benchmark patch leans on them where it doesn't set them. The
+/// effects' own settings differ too (five mixes, the compressor's threshold,
+/// ratio and attack: the init-patch benchmark patch), but each is heard only
+/// with its effect on, and every benchmark patch that turns one on sets them.
 [[nodiscard]] std::vector<render::Setting> freshContext();
 
 /// A benchmark patch as a preset's patch: the fresh context, then its
@@ -171,7 +175,7 @@ struct Example
     std::string_view comment;
 };
 
-/// The init patch, then the six, in the benchmark's order.
+/// The init patch, then five of the benchmark patches, in its order.
 [[nodiscard]] std::span<const Example> examples();
 
 /// The examples as presets: the init patch's, then each benchmark patch as

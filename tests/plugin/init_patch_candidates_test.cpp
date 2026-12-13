@@ -167,7 +167,7 @@ TEST_CASE("Init patch candidates: the evidence's candidate plays three notes of 
     const auto& rows = bt::parameterTable().rows;
     CHECK(sameFloat(bt::rowValueOf(rows[row("voice.polyphony")], evidence.rows[row("voice.polyphony")]), 3.0f));
     CHECK(sameFloat(bt::rowValueOf(rows[row("fx.chorus.mode")], evidence.rows[row("fx.chorus.mode")]), 1.0f));
-    CHECK(sameBits(ip::candidatePatch(candidates[0]), bt::initPatch()));
+    CHECK(sameBits(evidence, bt::initPatch())); // as decided
 
     for (const auto& [patch, notes] : {std::pair{ip::candidatePatch(candidates[0]), 4U}, std::pair{evidence, 3U}})
     {

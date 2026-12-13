@@ -89,6 +89,8 @@ inline constexpr std::string_view realtimeName = "settings.oversampling.realtime
 inline constexpr std::string_view renderName = "settings.oversampling.render";
 inline constexpr std::string_view bankFileName = "bank_file";
 inline constexpr std::string_view programNumberName = "number";
+/// The factory bank's version, for an instance on it (no bank file).
+inline constexpr std::string_view factoryBankName = "factory_bank";
 /// The AmpEnv A/B link's switch, a patch cell saved among the menus as
 /// linkOn or linkOff (docs/interop/amp-envelope-link.md#as-built).
 inline constexpr std::string_view linkName = "amp_env.link";

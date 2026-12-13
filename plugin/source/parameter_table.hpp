@@ -482,9 +482,10 @@ struct Names
                      10.0f)));
     }
 
-    // Voicing: 16 voices, poly, no glide, Normal, a bend of 2 (K13's
+    // Voicing: 3 voices (IP1: the init patch plays three notes of a chord;
+    // docs/interop/init-patch.md), poly, no glide, Normal, a bend of 2 (K13's
     // default is unknown).
-    out(polyphony, 0, law::same, add(stepped("voice.polyphony", "Polyphony", G::voicing, 0.0f, 16.0f, 16.0f)));
+    out(polyphony, 0, law::same, add(stepped("voice.polyphony", "Polyphony", G::voicing, 0.0f, 16.0f, 3.0f)));
     out(monoLegato, 0, law::same, add(toggle("voice.mono_legato", "Mono Legato", G::voicing, false)));
     out(portamento, 0, law::stageSeconds,
         add(knob("voice.portamento", "Portamento", G::voicing, 0.0f, 0.0f, 10.0f, "K9")));
@@ -576,7 +577,7 @@ struct Names
         add(unit("fx.chorus.rate", "Chorus Rate", G::effects, 0.3904f, Text::hzLaw, law::chorusHz, "CH4")));
     out(chorusFeedback, 0, law::hundredth, add(percent("fx.chorus.feedback", "Chorus Feedback", G::effects, 12.0f)));
     out(chorusDual, 0, law::same,
-        add(menu("fx.chorus.mode", "Chorus Mode", G::effects, chorusModeLabels, 0.0f, false)));
+        add(menu("fx.chorus.mode", "Chorus Mode", G::effects, chorusModeLabels, 1.0f, false)));
     out(chorusWidth, 0, law::hundredth, add(percent("fx.chorus.width", "Chorus Width", G::effects, 50.0f)));
     out(chorusMix, 0, law::hundredth, add(percent("fx.chorus.mix", "Chorus Dry/Wet", G::effects, 60.0f)));
 

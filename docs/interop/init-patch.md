@@ -7,7 +7,7 @@ M1.10 task 5: what a new instance and Clear play, and the presets Brutalis ships
 - **The prototype:** the init patch's candidates, the six representative patches of `tests/render/` turned into presets through the table's own laws, and the factory bank, on task 4's processor.
 - **What it measured**, **the recommendations** for the project owner, the decision, **what was built**, and what this pushes on.
 
-**Status:** stage 1 (2026-12-12): the evidence gathered and the candidates measured. Decided (2026-12-12): every recommendation.
+**Status:** done. Stage 1 (2026-12-12): the evidence gathered and the candidates measured. Decided (2026-12-12): every recommendation. Stage 2 (2026-12-12): [built](#as-built).
 
 ## Theory
 
@@ -204,7 +204,7 @@ The six presets as files: 46,668 bytes. The Init slot differs from the init pres
 
 ## What the build found
 
-- **The fresh engine isn't the init patch, in more than the Voices.** M1.9 task 2 found that a fresh `Synth` sounds four oscillators. This task found four more inputs where it differs from the table: the arpeggiator's and the delay's Sync, the phaser's LFO entry and the delay's times. The init patch can't hear them because the arpeggiator and the effects are off. The benchmark patches leave them unset, so they play what the fresh engine has. The first measurement of `arp-bass` came out 2.6 dB from the engine because of that, and `effects` 1.3 dB. [parameter-table.md](parameter-table.md)'s table 6 note ("every other default is the engine's own fresh value") is right about what a chord hears and wrong about those inputs. It is corrected there.
+- **The fresh engine isn't the init patch, in more than the Voices.** M1.9 task 2 found that a fresh `Synth` sounds four oscillators. This task found four more inputs where it differs from the table: the arpeggiator's and the delay's Sync, the phaser's LFO entry and the delay's times. The init patch can't hear them because the arpeggiator and the effects are off. The benchmark patches leave them unset, so they play what the fresh engine has. The first measurement of `arp-bass` came out 2.6 dB from the engine because of that, and `effects` 1.3 dB. [parameter-table.md](parameter-table.md)'s table 6 note ("every other default is the engine's own fresh value") is right about what a chord hears and wrong about those inputs. It is corrected there. *Stage 2 found 21 more, the effects' own settings, each heard only with its effect on ([as built](#as-built)).*
 - **One Sync row, three engine Syncs.** The fresh engine has the LFOs free and the delay and arpeggiator synced. No preset gives that, so `everything` plays differently as a preset.
 - **A round engine value is often not a host value.** `valueAt()` is `min + (max − min) × n`, and for many round values (0.3 s, 4.0, 6000 Hz) no float `n` lands on the value exactly. The nearest is one or two floats off. That is inaudible here (`pad`, `arp-bass`), but it is why no golden case setting such values can become a preset to the bit (table 4).
 - **Changing the defaults breaks the M1.9 prototype comparisons.** With Polyphony 3 and the chorus in Dual set in the table (tried, then reverted), 8 of 419 plugin tests fail. Two are this task's own, which pin the as-built defaults. The other six compare the plugin with M1.9's prototype table ([table_candidates.hpp](../../tests/plugin/table_candidates.hpp)), which has its own copy of the defaults: "the table is the prototype's at the decided settings, row for row and law for law", the two "renders as the prototype … to the bit, at any host block", "every row over its range reaches the engine as the prototype's did", and the two block-splitting cases. A changed default has to change in the prototype too. No corpus file breaks: every preset, bank and session in the corpora holds both rows.
@@ -243,7 +243,7 @@ The project owner chose every recommendation (Decisions log), the three choices 
 - **The session (7): `program factory_bank`, the factory bank's version (1)**, with `bank_file` empty; every released version kept in the binary.
 - The bank a new instance opens (8), the test patches as code (9), the `init-patch` benchmark patch (10), the names (11), the split (12), the tests (13) and the demo (14) as recommended.
 
-## What stage 2 needs
+## What stage 2 needed
 
 - **`libs/interop`**, knowing nothing about Brutalis: **a bank encode for chosen slots** (the slots not chosen read back as the init preset), tested on the toy table.
 - **`plugin/`**:
@@ -252,6 +252,86 @@ The project owner chose every recommendation (Decisions log), the three choices 
   - **a new instance** opening `default_bank`, else the factory bank, slot 1 playing;
   - **the session**: `program factory_bank` written when the bank is the factory's; on restore, the factory bank of that version as the base, else (an unknown version) the init bank, reported; `factory_bank` on [session_names.txt](../../tests/golden/parameters/session_names.txt).
 - **Tests**, each run first against an inert stub: the generator (this prototype's examples) against the tracked file, preset for preset, and its sound against each patch's; the processor's new instance on the factory bank playing the init patch; a session on the factory bank with a changed slot, saved and restored to the bit; an unknown version; the corpora unchanged; the `init-patch` benchmark patch's engine inputs equal to `applyDefaults()`'s, and its baseline rows.
+
+## As built
+
+Stage 2 (2026-12-12) built the decision. Each test ran first against an inert stub and failed:
+- **the library's:** the one new case, 512 of its 525 assertions (the stub wrote every slot whatever the mask).
+- **the plugin's:** all 9 new cases, 18 assertions, most stopping at a `REQUIRE`. The stubs: `banks::factoryBank()` null, `factoryBankVersion()` 0, the defaults as before, no `init-patch` patch.
+
+Then the real code went in, and ten deliberate breaks each failed at least one test, each built alone:
+- **`factoryBank()` decoding the file at every call:** 1 init-patch case.
+- **`factoryBank()` serving any version:** 2 init-patch cases.
+- **a new instance on the init bank:** 4 init-patch cases, 2 bank, 1 state.
+- **the session's names without `factory_bank`:** 3 init-patch cases, 1 bank, 1 state.
+- **a restore ignoring `factory_bank`:** 2 init-patch cases, 1 bank.
+- **`loadBank()` keeping the factory version:** 2 init-patch cases.
+- **`saveBank()` keeping the factory version:** 1 init-patch case.
+- **an unknown version not reported:** 1 init-patch case.
+- **`init-patch` without its chorus mix:** 1 init-patch case.
+- **a session without `factory_bank` restored onto the factory bank:** 1 state case (the session corpus).
+
+No break went uncaught, so no test was added for one. A first run of the breaks restored each file with a time older than its build, so Ninja kept the break compiled in and later breaks ran over earlier ones; each restore now marks its file as changed ([how-to](../how-to/interop.md)).
+
+**What the build found.**
+- **The engine as constructed differs from the table's init patch in 21 more inputs, the effects' own settings.** Stage 1 compared them over a chord with every effect off, where none of these is heard, and found four. The `init-patch` test also renders with every effect on, and failed at 0.7 dB. Finding the differences one output at a time found eight: five mixes and the compressor's threshold, ratio and attack. Matching those made thirteen more audible (the distortion's amount, the phaser's spread, feedback and LFO gain, the chorus's delay, depth, rate, feedback and width, the reverb's damp, the delay's two times and feedback). A third pass found none. No benchmark patch hears them: each patch that turns an effect on sets all of that effect's settings (`everyEffect`). So the examples are unchanged, and stage 1's `freshContext()` stays complete for the benchmark patches; its comment says so. [parameter-table.md](parameter-table.md)'s table 6 note and V9 in the inventory now say so too.
+- **The init patch is louder than full scale with a chord.** At its own Main Volume, three notes peak at +4.3 dBFS with `init`'s 16 keys and +5.4 with C3 E3 G3 C4 (table 2's 5.5 through the processor). The benchmark patches' "without clipping" test now takes a per-patch allowance: `init-patch` under +6 dBFS, the others under full scale as before. Sylenth1's Main Volume default is unknown (inventory §11, "what nothing says").
+- **A restore keeps its own seed while another instance holds the session's** ([session-state.md](session-state.md)). A save, restore and save in one test differed in the engine's seed alone. The saving instance now goes out of scope first, as a reopened project's would.
+- **JUCE's generated header for the embedded file failed clang-tidy**, which checks every header under `plugin/`, the build folder's included. `.clang-tidy` now leaves out `JuceLibraryCode/`, where JUCE writes its generated headers.
+
+**What changed from the plan.**
+- **The file is `plugin/factory/factory_1.brutalisbank`**, its version in its name, not `factory.brutalisbank`: each released version keeps its own file in the binary.
+- **`init-patch` sets 28 inputs over `init`'s voices**, not recommendation 10's six: the voicing, the Syncs and the delay's note entries, and 21 effect settings. The values no host value gives exactly (the chorus's rate, the delay's times, the compressor's threshold, ratio and attack) are written as the floats the table's laws give, in hex.
+- **The `as built` candidate of stage 1** now sets Polyphony 16 and Single explicitly, so it stays the stage-1 table; the evidence's candidate is the init patch.
+
+**In `libs/interop`**, knowing nothing about Brutalis: `encodeBank(bank, preset, b, only = {})` ([preset_bank.hpp](../../libs/interop/anoesis_interop/presets/preset_bank.hpp)), writing only the slots `only` marks, as `bankSection()` already could. A slot not written reads back as the init preset; an empty mask, or one marking every slot, writes the whole bank as before.
+
+**In `plugin/`**:
+- [parameter_table.hpp](../../plugin/source/parameter_table.hpp): `voice.polyphony` defaults to 3 and `fx.chorus.mode` to Dual (1). M1.9's prototype table ([table_candidates.hpp](../../tests/plugin/table_candidates.hpp)) has the same two.
+- [plugin/factory/factory_1.brutalisbank](../../plugin/factory/factory_1.brutalisbank), tracked: the factory bank with only its six examples written (52,987 bytes). `.gitattributes` keeps its bytes. `juce_add_binary_data` embeds it as `brutalis_factory_data`, which `brutalis_plugin_common` links ([plugin/CMakeLists.txt](../../plugin/CMakeLists.txt)).
+- [bank_layout.hpp](../../plugin/source/bank_layout.hpp): `banks::factoryVersion` (1) and `banks::factoryBank(version)`: the bank decoded once on first use and shared, `nullptr` for a version this build doesn't hold.
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp):
+  - **a new instance** opens `default_bank` if it is set and read, else the factory bank. Its first slot is the init patch the instance already holds, so nothing is posted. A missing or refused default is reported, as before.
+  - **`factoryBankVersion()`**: the factory bank's version while the bank is the factory bank's, else 0. `loadBank()` and `saveBank()` set it to 0: the bank is then a file's.
+  - **the session**: `program factory_bank`, the version, written only when it isn't 0 (with `bank_file` empty). A restore with no file and a version takes that factory bank as the base under the session's slots. A version this build doesn't hold gives the init bank, reported as "unknown factory bank", and the version is kept, so the session saves it again. A session with neither (the corpus's `programs`) is on the init bank, as before; the version stays 2.
+- [session_layout.hpp](../../plugin/source/session_layout.hpp): `session::factoryBankName`, on the tracked [session_names.txt](../../tests/golden/parameters/session_names.txt).
+
+**In `tests/`**:
+- [bench_patches.cpp](../../tests/render/bench_patches.cpp): the seventh patch, `init-patch`, with `init`'s 16 keys, after `everything`, so the other patches keep their indices.
+- [init_patch_candidates.cpp](../../tests/plugin/init_patch_candidates.cpp): the fresh context gains Polyphony 16 and Single (the engine's, now the table's no longer), and `bankText()` uses the library's encode.
+
+**The tests.**
+- [tests/interop/preset_bank_test.cpp](../../tests/interop/preset_bank_test.cpp), "written with only the slots it marks, the rest read back as the init preset": three slots of a random bank, under a fiftieth of the whole bank's size, every other slot the init preset, the bank's metadata kept; a mask of every slot equal to no mask.
+- [tests/plugin/init_patch_test.cpp](../../tests/plugin/init_patch_test.cpp) (`[init-patch]`, 9 cases):
+  - the defaults (Polyphony 3, Dual, the reverb's Size 5, every effect off), and a new instance playing three notes of four;
+  - the factory bank's contents: its name, author, sub-bank names, the six examples' metadata, Init the init patch, every other slot the init preset, decoded once, no version 0 or 2;
+  - **the tracked file against the generator**: the file decodes with no refusal and no unknown name, holds only the six, equals the embedded bank, and each example's rows are within 10⁻⁶ of the generator's (exact on macOS; a compiler's contraction may move a law's last bits). `ANOESIS_UPDATE_GOLDEN=1` writes the file; once released, a change is a new version;
+  - each example plays its patch's sound: Init the `init-patch` patch to the bit, Pad, Arp Bass and Effects within −100 dB, Modulation −55 dB, Everything apart (table 3);
+  - **`init-patch` against every input the table sends** (227), rendered as is, with every effect on and with the arpeggiator on: not a sample differs;
+  - a new instance on the factory bank, its session naming version 1 and holding no slot; a missing default bank giving the factory bank, reported;
+  - a session on the factory bank with an edited slot, restored into an instance on another bank's file, saved again to the bit;
+  - a session naming version 99: its slots over the init bank, "unknown factory bank", the version kept;
+  - a bank file loaded, and the factory bank saved as a file: the version 0, the session naming none.
+- [tests/render/bench_patches_test.cpp](../../tests/render/bench_patches_test.cpp): `init-patch` in the order; three notes and three voices sounding of 16 keys, under its allowance.
+- Changed: two checks in [bank_test.cpp](../../tests/plugin/bank_test.cpp) (a new instance's bank is "Factory"); the stage-1 test of the evidence's candidate (it is the init patch now).
+
+### The baselines' new rows
+
+`tools/bench.sh "[engine-patches]"`, three runs, each row's median ([baselines.md](../performance/baselines.md) has each run):
+
+| Patch | 1×, 16 keys held | 2×, 16 keys held | 2×, none held | 2×, per sounding note |
+|---|---:|---:|---:|---:|
+| `init-patch` | 215 µs (2.0%) | **420 µs (3.9%)** | 17 µs | 134 µs |
+| `init`, for comparison | 1,066 µs (10.0%) | 2,024 µs (19.0%) | 17 µs | 125 µs |
+
+The init patch costs a fifth of `init`'s 16 notes: Polyphony 3 plays the last three keys. A sounding note costs about what one of `init`'s does, the voice being the same saw. [engine-baselines.md](../performance/engine-baselines.md#the-baselines-as-built) has the row; `init` is unchanged.
+
+## What this pushes on
+
+- **M1.11 (the GUI):** a new instance's bank menu shows "Factory" with no file; Save Bank writes it as a file, which then is the bank's. The bank list (`bankFiles()`) doesn't list the factory bank: the UI offers it on its own.
+- **Before release (Distribution):** the project owner's sound-designed factory bank is a new version's file (`factory_2.brutalisbank`) and a new `factoryVersion`; version 1's file stays in the binary for the sessions that name it, and `factoryBank()` serves each version.
+- **M1.13 (the demo):** IP1–IP9 and the defaults nothing gives (inventory §11): Volume, Mix, Main Volume, Warm Drive, the envelope times, the LFOs, Bend Range, portamento, the arpeggiator. A changed default changes the init patch, Clear and the factory file's Init slot (a new version once released).
+- **Phase 3:** `init-patch` at 2× is a row Phase 3 keeps no slower.
 
 ## References
 

@@ -31,3 +31,7 @@ tests/golden/presets/** -text
 # written (a session is JUCE's binary wrapper around XML).
 tests/golden/sessions/** -text
 tests/golden/banks/** -text
+
+# The factory banks are embedded in the binary as their bytes: every
+# platform's build holds the same file.
+plugin/factory/** -text

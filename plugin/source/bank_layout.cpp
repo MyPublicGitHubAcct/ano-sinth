@@ -5,7 +5,12 @@
 
 #include "preset_layout.hpp"
 
+#include <brutalis_factory_data.h>
+
+#include <cstddef>
+#include <span>
 #include <string>
+#include <utility>
 
 namespace brutalis::banks
 {
@@ -36,6 +41,23 @@ std::shared_ptr<const anoesis::interop::Bank> initBank()
     static const auto bank = std::make_shared<const anoesis::interop::Bank>(
         anoesis::interop::initBank(layout(), presets::layout(), std::string{initName}));
     return bank;
+}
+
+std::shared_ptr<const anoesis::interop::Bank> factoryBank(int version)
+{
+    // Every released version's file, decoded on first use; each stays in
+    // the binary for the sessions that name it.
+    static const auto decoded = []
+    {
+        const std::span<const char> file{brutalis_factory::factory_1_brutalisbank,
+                                         static_cast<std::size_t>(brutalis_factory::factory_1_brutalisbankSize)};
+        auto loaded = anoesis::interop::decodeBank(layout(), presets::layout(), file, presets::migrations());
+        return loaded.bank.has_value() && loaded.refusedSlots.empty()
+                   ? std::make_shared<const anoesis::interop::Bank>(
+                         std::move(loaded.bank).value_or(anoesis::interop::Bank{}))
+                   : nullptr;
+    }();
+    return version == factoryVersion ? decoded : nullptr;
 }
 
 juce::File contentFolder(const SettingsStore& store)

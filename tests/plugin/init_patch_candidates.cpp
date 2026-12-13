@@ -237,8 +237,12 @@ std::vector<InitCandidate> initCandidates()
     return {
         InitCandidate{
             .name = "as built",
-            .about = "the table's defaults (V9's hypothesis)",
-            .changes = {},
+            .about = "the table's defaults before the decision (V9's hypothesis): Polyphony 16, the chorus in Single",
+            .changes =
+                {
+                    RowValue{.id = "voice.polyphony", .value = 16.0f},
+                    RowValue{.id = "fx.chorus.mode", .value = 0.0f},
+                },
         },
         InitCandidate{
             .name = "the evidence",
@@ -620,6 +624,7 @@ std::vector<render::Setting> freshContext()
         {.param = P::lfoSync, .index = 0, .value = 0.0f},       {.param = P::delaySync, .index = 0, .value = 1.0f},
         {.param = P::arpSync, .index = 0, .value = 1.0f},       {.param = P::phaserLfoTime, .index = 0, .value = 12.0f},
         {.param = P::delaySyncTime, .index = 0, .value = 8.0f}, {.param = P::delaySyncTime, .index = 1, .value = 8.0f},
+        {.param = P::polyphony, .index = 0, .value = 16.0f},    {.param = P::chorusDual, .index = 0, .value = 0.0f},
     };
 }
 
@@ -924,7 +929,7 @@ io::Bank factoryBank(std::span<const io::Preset> presets)
 {
     auto b = io::initBank(bt::banks::layout(), bt::presets::layout(), "Factory");
     b.author = "Anoesis Audio";
-    b.comment = "Brutalis's examples: the init patch and the six representative patches.";
+    b.comment = "Brutalis's examples: the init patch and five representative patches.";
     b.subBankNames.at(0) = "Examples";
     for (std::size_t s = 0; s < presets.size() && s < b.presets.size(); ++s)
     {
@@ -947,10 +952,7 @@ std::string bankText(const io::Bank& bank, bool onlyNotInit)
     {
         only[s] = io::samePreset(bank.presets[s], init) ? 0 : 1;
     }
-    juce::XmlElement::TextFormat format;
-    format.lineWrapLength = 0;
-    format.newLineChars = "\n";
-    return io::sectionElement(io::bankSection(bl, pl, bank, only))->toString(format).toStdString();
+    return io::encodeBank(bl, pl, bank, only);
 }
 
 } // namespace anoesis::test::init_patch

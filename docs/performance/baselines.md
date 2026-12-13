@@ -6,6 +6,53 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-12: M1.10 task 5, the init patch as decided (the `init-patch` rows)
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; RelWithDebInfo, commit 5b72f93 (modified: task 5's stage 2). `tools/bench.sh "[engine-patches]"`, 100 samples per benchmark, three runs; the table gives each run and each row's median. % of one core is of a stereo block of 512 at 48 kHz (10,667 µs).
+- **What is measured** ([init-patch.md](../interop/init-patch.md#as-built)): the tracked baselines with the seventh patch, `init-patch`: the init patch as decided (one saw on A1, Polyphony 3), every input as the table sends it, with `init`'s 16 keys held, so three notes sound. **Its four rows are new; the other 28 are the tracked ones, measured again**, `libs/dsp` unchanged.
+
+| Benchmark | runs (us) | median us / block | % of a core |
+|---|---|---:|---:|
+| init, 0 keys, 1x x512 | 5, 5, 6 | 4.6 | 0.0 |
+| init, 1 keys, 1x x512 | 66, 66, 66 | 66.1 | 0.6 |
+| init, 16 keys, 1x x512 | 1,090, 1,066, 1,058 | 1,066.2 | 10.0 |
+| pad, 0 keys, 1x x512 | 5, 4, 5 | 4.5 | 0.0 |
+| pad, 1 keys, 1x x512 | 308, 308, 314 | 308.5 | 2.9 |
+| pad, 16 keys, 1x x512 | 5,571, 5,648, 5,571 | 5,571.4 | 52.2 |
+| arp-bass, 0 keys, 1x x512 | 5, 5, 5 | 4.6 | 0.0 |
+| arp-bass, 3 keys, 1x x512 | 80, 80, 81 | 80.0 | 0.7 |
+| effects, 0 keys, 1x x512 | 230, 229, 243 | 230.2 | 2.2 |
+| effects, 4 keys, 1x x512 | 514, 513, 530 | 514.2 | 4.8 |
+| modulation, 0 keys, 1x x512 | 6, 6, 6 | 6.1 | 0.1 |
+| modulation, 16 keys, 1x x512 | 5,025, 4,754, 4,831 | 4,831.1 | 45.3 |
+| everything, 0 keys, 1x x512 | 248, 233, 235 | 235.4 | 2.2 |
+| everything, 16 keys, 1x x512 | 9,180, 9,198, 9,329 | 9,198.5 | 86.2 |
+| init-patch, 0 keys, 1x x512 | 4, 5, 5 | 4.6 | 0.0 |
+| init-patch, 16 keys, 1x x512 | 215, 210, 215 | 214.8 | 2.0 |
+| init, 0 keys, 2x x512 | 16, 17, 17 | 16.8 | 0.2 |
+| init, 1 keys, 2x x512 | 128, 128, 129 | 128.5 | 1.2 |
+| init, 16 keys, 2x x512 | 2,018, 2,023, 2,052 | 2,023.5 | 19.0 |
+| pad, 0 keys, 2x x512 | 17, 18, 17 | 17.4 | 0.2 |
+| pad, 1 keys, 2x x512 | 600, 595, 597 | 596.9 | 5.6 |
+| pad, 16 keys, 2x x512 | 10,388, 10,709, 10,486 | 10,485.6 | 98.3 |
+| arp-bass, 0 keys, 2x x512 | 17, 16, 16 | 16.5 | 0.2 |
+| arp-bass, 3 keys, 2x x512 | 161, 156, 162 | 161.1 | 1.5 |
+| effects, 0 keys, 2x x512 | 472, 464, 480 | 472.3 | 4.4 |
+| effects, 4 keys, 2x x512 | 991, 1,018, 1,018 | 1,017.8 | 9.5 |
+| modulation, 0 keys, 2x x512 | 18, 17, 18 | 18.0 | 0.2 |
+| modulation, 16 keys, 2x x512 | 8,743, 8,376, 8,552 | 8,551.8 | 80.2 |
+| everything, 0 keys, 2x x512 | 486, 475, 484 | 484.3 | 4.5 |
+| everything, 16 keys, 2x x512 | 14,943, 15,445, 15,490 | 15,445.3 | 144.8 |
+| init-patch, 0 keys, 2x x512 | 17, 16, 17 | 16.5 | 0.2 |
+| init-patch, 16 keys, 2x x512 | 417, 420, 427 | 419.7 | 3.9 |
+
+### Observations
+
+- **`init-patch` costs 215 µs a block at 1× and 420 µs at 2× (3.9% of a core)**, a fifth of `init`'s 16 notes (2,024 µs): Polyphony 3 plays the last three keys of 16. That is 134 µs a sounding note at 2×, against `init`'s 125, the voice being the same saw. Stage 1's prototype read 209.5 µs at 1× (init-patch.md, table 2).
+- **The tracked rows read within 6% of 2026-12-05's** (`everything` at 2× 15,445 µs against 14,569; `modulation` at 1× 4,831 against 4,643): the machine's spread between days, with nothing in `libs/dsp` changed. They stay the baselines; this entry adds rows, it doesn't replace them.
+
+---
+
 ## 2026-12-05: M1.8 task 7, the engine's CPU baselines, as built (the tracked baselines)
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; RelWithDebInfo, commit fecefb5 (modified: task 6's stage 2 and task 7). `tools/bench.sh "[engine-patches]"`, 100 samples per benchmark, three runs; the table gives each run and each row's median. % of one core is of a stereo block of 512 at 48 kHz (10,667 µs).

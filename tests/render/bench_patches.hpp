@@ -55,7 +55,8 @@ struct BenchPatch
 };
 
 /// The patches, in a fixed order: init, pad, arp-bass, effects, modulation,
-/// everything. Every patch and sound is our own.
+/// everything, init-patch (the init patch as decided, M1.10 task 5). Every
+/// patch and sound is our own.
 [[nodiscard]] std::vector<BenchPatch> benchmarkPatches();
 
 /// The patch named `name`, or nullptr.

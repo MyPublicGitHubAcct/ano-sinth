@@ -167,9 +167,10 @@ BankLoad bankFromSection(const BankLayout& bank, const PresetLayout& preset, con
     return out;
 }
 
-std::string encodeBank(const BankLayout& bank, const PresetLayout& preset, const Bank& b)
+std::string encodeBank(const BankLayout& bank, const PresetLayout& preset, const Bank& b,
+                       std::span<const std::uint8_t> only)
 {
-    const auto xml = sectionElement(bankSection(bank, preset, b));
+    const auto xml = sectionElement(bankSection(bank, preset, b, only));
     juce::XmlElement::TextFormat format;
     // One attribute a line, so a changed value is a changed line; LF only.
     format.lineWrapLength = 0;

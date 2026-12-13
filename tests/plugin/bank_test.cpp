@@ -211,7 +211,7 @@ TEST_CASE("Banks: the host sees 512 programs, the bank's slots, named by their p
     CHECK(p.getProgramName(511) == "Init");
     CHECK(p.getProgramName(512).isEmpty());
     CHECK(p.getProgramName(-1).isEmpty());
-    CHECK(p.bank().name == "Init");
+    CHECK(p.bank().name == "Factory"); // the factory bank (M1.10 task 5)
     CHECK_FALSE(p.lastBankLoad().found);
     CHECK(p.lastBankLoad().error.empty());
 
@@ -699,7 +699,8 @@ TEST_CASE("Banks: the user's folder is in their documents unless the settings na
                                              .getChildFile("Brutalis"));
 }
 
-TEST_CASE("Banks: a new instance opens the user's default bank, slot 1 playing; else the init bank", "[plugin][bank]")
+TEST_CASE("Banks: a new instance opens the user's default bank, slot 1 playing; else the factory bank",
+          "[plugin][bank]")
 {
     const Folder folder;
     const auto bank = randomBank(14);
@@ -723,7 +724,7 @@ TEST_CASE("Banks: a new instance opens the user's default bank, slot 1 playing; 
     const brutalis::PluginProcessor missing{folder.options(28)};
     CHECK_FALSE(missing.lastBankLoad().found);
     CHECK(missing.lastBankLoad().error == "missing");
-    CHECK(missing.bank().name == "Init");
+    CHECK(missing.bank().name == "Factory");
 }
 
 TEST_CASE("Banks: the host is told of the processor's own selections, never of its own", "[plugin][bank]")

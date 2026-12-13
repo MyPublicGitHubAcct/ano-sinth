@@ -51,6 +51,9 @@ Checks: >
 
 WarningsAsErrors: '*'
 HeaderFilterRegex: '.*/(libs|plugin|tests)/.*'
+# JUCE's generated headers (juce_add_binary_data's, under the build folder's
+# JuceLibraryCode) match the filter but aren't ours to change.
+ExcludeHeaderFilterRegex: '.*/JuceLibraryCode/.*'
 FormatStyle: file
 
 CheckOptions:

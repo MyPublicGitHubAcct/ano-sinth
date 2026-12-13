@@ -239,16 +239,16 @@ Stage 2 (2026-12-05) built the decision test-first. Nothing changed in `libs/dsp
 ### The rows
 
 [bench_patches.hpp](../../tests/render/bench_patches.hpp) names the rows, so the benchmark and its test share one list:
-- `baselineRows(patches)`: the tracked baselines. Every patch at 1× and 2×, with no keys held and all of them, and `init` and `pad` with one key too (the first voice, against the average of 16). 28 rows.
-- `otherFactorRows(patches)`: the same rows at 4×, 8× and 16×, for a profile. 42 rows.
+- `baselineRows(patches)`: the tracked baselines. Every patch at 1× and 2×, with no keys held and all of them, and `init` and `pad` with one key too (the first voice, against the average of 16). 28 rows; 32 since M1.10 task 5 added `init-patch`.
+- `otherFactorRows(patches)`: the same rows at 4×, 8× and 16×, for a profile. 42 rows; 48 with `init-patch`.
 - `benchName(patch, factor, notes, block)`: the table's row, `init, 16 keys, 2x x512`.
 
 [The benchmark](../../tests/render/bench_patches_benchmark.cpp) has three hidden cases:
 
 | Spec | What it times | Rows |
 |---|---|---:|
-| `[engine-patches]` | `baselineRows`: the tracked baselines, about a minute a run | 28 |
-| `[engine-profile]` | `otherFactorRows`, and the ablation of `everything` and `modulation` at 1× and 2× | 42 + 40 |
+| `[engine-patches]` | `baselineRows`: the tracked baselines, about a minute a run | 32 |
+| `[engine-profile]` | `otherFactorRows`, and the ablation of `everything` and `modulation` at 1× and 2× | 48 + 40 |
 
 ### Running them
 
@@ -277,14 +277,15 @@ tools/bench.sh                      # every benchmark in both executables
 | `effects` | 511 (4.8%) | **997 (9.3%)** | 469 | 132 µs |
 | `modulation` | 4,643 (43.5%) | **8,284 (77.7%)** | 18 | 517 µs |
 | `everything` | 8,875 (83.2%) | **14,569 (136.6%)** | 478 | 881 µs |
+| `init-patch` (M1.10 task 5, 2026-12-12) | 215 (2.0%) | **420 (3.9%)** | 17 | 134 µs (3 notes sound) |
 
-µs a stereo block of 512 at 48 kHz; per voice is (keys held − none) / keys. Every row is within 3% of stage 1's, so stage 2 moved nothing: the split only chose which rows run. One run's `init` at 2× read 2,503 µs, against 1,961 and 1,966 in the others; the median is why there are three.
+µs a stereo block of 512 at 48 kHz; per voice is (keys held − none) / keys; for `init-patch`, divided by the 3 notes Polyphony lets sound. **`init-patch`**, the init patch as decided ([init-patch.md](../interop/init-patch.md#as-built)), was added by M1.10 task 5 as a new row, `init` unchanged; its run is in [baselines.md](baselines.md), with the other rows measured again within 6% of these. Every row is within 3% of stage 1's, so stage 2 moved nothing: the split only chose which rows run. One run's `init` at 2× read 2,503 µs, against 1,961 and 1,966 in the others; the median is why there are three.
 
 Phase 3's targets against these (the decision): `everything` under 45% of a core, `pad` under 32% (a pad voice under 213 µs), `modulation` under 26%, and the rest no slower.
 
 ## What this pushes on
 
-- **M1.10:** the engine as constructed plays four slots at one voice, both parts heard; the init patch must set every slot it doesn't want.
+- **M1.10:** the engine as constructed plays four slots at one voice, both parts heard; the init patch must set every slot it doesn't want. *Done (M1.10 task 5, [init-patch.md](../interop/init-patch.md#as-built)): the table's defaults are sent at construction, and `init-patch` is the new row.*
 - **M1.12:** with the real-time default at 2×, a 16-note pad with 8 unison voices in every slot takes a whole core on this machine until Phase 3. The plugin may want to show the CPU it uses, as Sylenth1's Voices readout shows the voices.
 - **Phase 3:** the targets (option 5), the first item (option 6), and Sylenth1's own numbers (EN21) when the demo is measured.
 

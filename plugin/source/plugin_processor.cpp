@@ -32,6 +32,10 @@ namespace brutalis
 namespace
 {
 
+/// The largest factory bank version a session may name: past it, a
+/// damaged session, read as naming none.
+constexpr double maxFactoryVersion = 1.0e6;
+
 /// A seed of 64 random bits for a new instance.
 std::uint64_t drawSeed()
 {
@@ -885,6 +889,12 @@ PluginProcessor::BankReport PluginProcessor::lastBankLoad() const
     return bankReport;
 }
 
+int PluginProcessor::factoryBankVersion() const
+{
+    const std::scoped_lock guard{programAccess};
+    return programFactory;
+}
+
 PluginProcessor::BankReport PluginProcessor::loadBank(const juce::File& file)
 {
     const auto read = bankCache->read(file);
@@ -904,6 +914,7 @@ PluginProcessor::BankReport PluginProcessor::loadBank(const juce::File& file)
         programBase = base;
         clearReferences();
         programPath = file.getFullPathName().toStdString();
+        programFactory = 0;
         bankReport = report;
         publishBank();
         post(presets::partAWins(programs.presets[programSwitch.playing()].patch));
@@ -925,6 +936,7 @@ bool PluginProcessor::saveBank(const juce::File& file)
     }
     bankCache->forget(file);
     programPath = file.getFullPathName().toStdString();
+    programFactory = 0;
     programBase = std::make_shared<const anoesis::interop::Bank>(programs);
     clearReferences();
     bankReport = BankReport{.found = true, .refusedSlots = {}, .error = {}};
@@ -1004,18 +1016,29 @@ void PluginProcessor::openDefaultBank()
         base = bankOf(read);
     }
     const bool found = base != nullptr;
+    // None named, or none read: the factory bank (M1.10 task 5), whose first
+    // slot is the init patch the instance holds, so nothing is posted.
+    auto factory = found ? nullptr : banks::factoryBank(banks::factoryVersion);
+    const bool onFactory = factory != nullptr;
     const std::scoped_lock guard{programAccess};
     const auto h = programSwitch.hold();
-    programBase = found ? std::move(base) : banks::initBank();
+    if (found)
+    {
+        programBase = std::move(base);
+    }
+    else
+    {
+        programBase = onFactory ? std::move(factory) : banks::initBank();
+    }
     programs = *programBase;
     clearReferences();
     programPath = found ? path : std::string{};
+    programFactory = onFactory ? banks::factoryVersion : 0;
     programSwitch.setPlaying(0);
     bankReport = std::move(report);
     publishBank();
     if (found)
     {
-        // The init bank's first slot is the init patch the instance holds.
         post(presets::partAWins(programs.presets.front().patch));
     }
 }
@@ -1253,6 +1276,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     // from the file's (docs/interop/banks.md#as-built).
     io::Preset current;
     std::string path;
+    int factory = 0;
     std::size_t slot = 0;
     io::SessionSection held;
     std::optional<io::SessionSection> references;
@@ -1263,6 +1287,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         collectKept();
         slot = programSwitch.playing();
         path = programPath;
+        factory = programFactory;
         current.meta = programs.presets[slot].meta;
         held = io::bankSection(banks::layout(), presets::layout(), programs, io::changedSlots(programs, *programBase));
         references = referencesSection();
@@ -1315,6 +1340,10 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     auto& program = state.add(std::string{session::programSection});
     program.addText(std::string{session::bankFileName}, path);
     program.addNumber(std::string{session::programNumberName}, static_cast<double>(slot + 1));
+    if (factory != 0)
+    {
+        program.addNumber(std::string{session::factoryBankName}, static_cast<double>(factory));
+    }
     state.sections.push_back(std::move(held));
     if (references.has_value())
     {
@@ -1599,9 +1628,23 @@ void PluginProcessor::restorePrograms(const anoesis::interop::SessionState& stat
                           ? static_cast<std::size_t>(std::clamp(number, 1.0, static_cast<double>(banks::slots))) - 1
                           : std::size_t{0};
 
+    // No file: the factory bank of the version the session names (M1.10
+    // task 5); a session from before it names none, and is on the init bank.
+    const double named = path.empty() ? program->number(session::factoryBankName).value_or(0.0) : 0.0;
+    const int factory =
+        std::isfinite(named) && named >= 1.0 && named <= maxFactoryVersion ? static_cast<int>(named) : 0;
+
     std::shared_ptr<const io::Bank> base;
     BankReport report;
     std::string found = path;
+    if (factory != 0)
+    {
+        base = banks::factoryBank(factory);
+        if (base == nullptr)
+        {
+            report = BankReport{.found = false, .refusedSlots = {}, .error = "unknown factory bank"};
+        }
+    }
     if (!path.empty())
     {
         const auto text = juce::String::fromUTF8(path.data(), static_cast<int>(path.size()));
@@ -1680,6 +1723,7 @@ void PluginProcessor::restorePrograms(const anoesis::interop::SessionState& stat
     programBase = std::move(base);
     ownReferences = std::move(references);
     programPath = report.found ? found : path;
+    programFactory = factory;
     programSwitch.setPlaying(slot);
     bankReport = std::move(report);
     publishBank();

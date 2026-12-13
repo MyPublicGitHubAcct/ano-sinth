@@ -282,12 +282,15 @@ public:
     /// restore or construction found it.
     struct BankReport
     {
-        /// The bank file was read. False: none was named, or it was missing
-        /// or refused, and the bank is the init bank (under the session's name
-        /// and with its slots, after a restore).
+        /// The bank file was read. False: none was named (the bank is the
+        /// factory bank, or the init bank for a session from before it or
+        /// naming a factory bank this build doesn't hold), or it was missing
+        /// or refused (the factory bank for a default bank, else the init
+        /// bank; under the session's name and with its slots, after a
+        /// restore).
         bool found = false;
         std::vector<std::size_t> refusedSlots; ///< presets the file held that were refused, at the init preset
-        std::string error;                     ///< why the named file wasn't read; empty if none was named
+        std::string error; ///< why the named file or factory bank wasn't read; empty if none was named
     };
 
     /// The slot the host's program and the LCD show, 0 to 511: a MIDI
@@ -328,6 +331,9 @@ public:
     /// The bank files in the user's banks folder, in natural order.
     [[nodiscard]] std::vector<juce::File> bankFiles() const;
     [[nodiscard]] BankReport lastBankLoad() const;
+    /// The factory bank's version when the bank is the factory bank's (no
+    /// file); 0 otherwise.
+    [[nodiscard]] int factoryBankVersion() const;
 
     // The preset and panel actions (docs/interop/preset-actions.md#as-built).
     // The message thread. Each is one load() of a patch built from the patch
@@ -631,6 +637,7 @@ private:
     /// is a changed slot, held by the session.
     std::shared_ptr<const anoesis::interop::Bank> programBase;
     std::string programPath; ///< the bank file's, as this system or the session's wrote it; empty for none
+    int programFactory = 0;  ///< the factory bank's version the bank is (no file), as the session named it; 0 for none
     BankReport bankReport;
     // MIDI program change (docs/interop/program-change.md#as-built).
     /// The bank as a selection loads it, the locks, and the slot playing:

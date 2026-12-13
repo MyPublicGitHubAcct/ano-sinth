@@ -35,7 +35,16 @@ target_link_libraries(brutalis_plugin_common INTERFACE
     anoesis::dsp
     anoesis::anoesis_gui
     anoesis::anoesis_interop
-    juce::juce_audio_utils)
+    juce::juce_audio_utils
+    brutalis_factory_data)
+
+# The factory banks (M1.10 task 5; docs/interop/init-patch.md#as-built): each
+# released version's tracked file, embedded whole. A session names its
+# version, so every released file stays; a change is a new version's file.
+juce_add_binary_data(brutalis_factory_data
+    HEADER_NAME brutalis_factory_data.h
+    NAMESPACE brutalis_factory
+    SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/factory/factory_1.brutalisbank)
 
 # The AU's factory: JUCE names it after this prefix ("<prefix>Factory") in the
 # Info.plist, and the AU shim exports it (below). The offset hosts call it.

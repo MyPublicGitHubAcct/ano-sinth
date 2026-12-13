@@ -99,8 +99,10 @@ inline constexpr std::string_view slot = "slot";   ///< a preset's in its sub-ba
                                        const SessionSection& section, std::span<const PresetMigration> migrations = {});
 
 /// The bank file's text: bankSection() as XML, one attribute a line, LF,
-/// UTF-8 with its header.
-[[nodiscard]] std::string encodeBank(const BankLayout& bank, const PresetLayout& preset, const Bank& b);
+/// UTF-8 with its header. With `only`, just the slots it marks (a bank of a
+/// few presets, the rest read back as the init preset).
+[[nodiscard]] std::string encodeBank(const BankLayout& bank, const PresetLayout& preset, const Bank& b,
+                                     std::span<const std::uint8_t> only = {});
 /// A bank file's bytes. Refused whole, nothing loaded: empty, larger than
 /// maxBankBytes, not UTF-8, not ending with the root's end tag (a cut file),
 /// not XML, or refused by bankFromSection().
