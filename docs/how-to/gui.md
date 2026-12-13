@@ -7,7 +7,7 @@ GUI work (M1.11) is the editor Brutalis is played and edited through: a componen
 
 This guide is the GUI-specific part of the process. Read [the common process](component-process.md) and [the interop guide](interop.md) first (the library/plugin split, front ends on the previous task's plugin, threads named for every operation); this guide doesn't repeat them.
 
-Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)). Each later task adds to it.
+Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)) and by task 2's stage 1 ([design.md](../gui/design.md)). Each later task adds to it.
 
 ## What is different about GUI work
 
@@ -23,13 +23,17 @@ Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([edit
 - **The developer's forum answers** for the failures a user saw: v2.0's constant redraw at 70–80 % of a core, v2.x's memory growing at each reopen (inventory §13, task 1). A defect the developer confirmed says what the behaviour was meant to be.
 - **The demo, observed by the owner,** recorded as text only: what a drag, a double-click or a menu does, and how the editor looks at rest (UI1–UI4).
 - **JUCE 9.0.5's source:** an editor's lifetime (`juce_AudioProcessor.cpp`), the peer's repaints (`juce_NSViewComponentPeer_mac.mm`), the cached image (`juce_Component.cpp`), the vblank (`juce_VBlankAttachment.cpp`), the keyboard's state (`juce_MidiKeyboardState.cpp`), the WebView (`juce_WebBrowserComponent.h`). Task 1's surprises were all here: every repaint on macOS re-sends every area not yet drawn; CoreGraphics draws the bounding box of what was marked; a child's cached drawing is dropped only by its own `repaint()`; the keyboard state adds its keys only with `injectIndirectEvents` true.
-- **Other products** as design evidence only, named as such in the write-up.
+- **Other products** as design evidence only, named as such in the write-up. Where Sylenth1's sources are silent (the wheel, the keys, Cmd-click), the common convention across products is the working value until the demo is observed (task 2: Serum's and Massive's manuals on the reset and menu clicks).
+- **JUCE's own widget, read before it is used or rejected:** `juce_Slider.cpp` told task 2 that a full drag is 250 px, Shift does nothing for one value, Alt-click resets, the gesture opens on the press, and a wheel notch moves by the platform's delta.
 
 ## Step 2 for the GUI: the prototype
 
 - **Two test assemblies**, as for interop: `tests/gui/<x>_candidates.*` holds the generic part on the toy model (the bindings, a knob, the ticks, the harness); `tests/plugin/<x>_candidates.*` holds the editor on the real processor, in front of the previous task's plugin, unchanged. The plugin one includes the gui one.
 - **Every candidate a setting:** the binding as a template parameter, the refresh and the repaint as enums on the editor, each keyboard way in behind one interface.
 - **Headless first.** `render()` draws a component into an image; `dragBy()` and `doubleClick()` drive it with hand-built mouse events. What needs a window (the display cycle, the vblank, the platform's merging) goes into a hidden report that opens one.
+- **The look as data.** Each candidate direction is a theme (colours by role, metrics, shapes, typefaces) and every component reads it, so the directions are the same code with different values, and their contrast is checked without drawing (task 2).
+- **The interaction apart from the drawing.** A small class (task 2's `Gesturer`) takes the presses, moves, wheels and keys and sends the gestures, every rule a setting; the tests drive it directly and through one component.
+- **Images for the owner come from a hidden report**, written to a folder an environment variable names, never into the repo; fonts that aren't decided yet are loaded the same way. The images go to a private artifact for the owner to compare.
 - **A probe of its own for what the build can't hold.** The build turns `JUCE_WEB_BROWSER` off, and a JUCE option such as `JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS` applies to a whole binary. Task 1's WebView probe is a project of its own under `tests/gui/webview/`, built by its script outside the build, each option its own build.
 
 ## Step 3 for the GUI: the measurements
@@ -42,6 +46,10 @@ Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([edit
 | What does drawing cost? | One component and the whole editor into an image at 1× and 2×, per renderer, and broken down (the components one by one, the text alone, one value held) | Task 1, tables 2, 2b and 4 |
 | Does a value cross whole and in time? | The readouts read through the sequence lock; a key in the next block; a wheel as one message a block; the audio thread's wait under a hammering message thread | Task 1, tests and table 6 |
 | Is it safe to open and close? | Editors created, ticked, dragged and destroyed while another thread plays, under `tsan` | Task 1's lifetime test |
+| Is it readable? | Every text and state colour pair's WCAG 2.2 contrast ratio per theme (4.5:1 text, 3:1 states), as a test | Task 2, table 1 |
+| What does each component cost? | Each component and a whole panel into an image at 1× and 2×, per direction | Task 2, table 2 |
+| What does each action send? | The begin, set and end calls of a click, a double-click, a drag, a sideways drag, a wheel notch and a key, per candidate | Task 2, table 5 |
+| Does the real text fit? | Every row's name and every value text it shows (sampled over 0–1), measured in each candidate's font against the control's width | Task 2, table 7 |
 | Native or web? | The time to the first paint, the main thread and the helpers' CPU, memory and helper processes, from `ps`, three fresh runs each | Task 1, table 7 |
 
 ## A worked example: the repaint (M1.11 task 1)
@@ -56,6 +64,13 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 
    The first cached run showed no paints at all with every row moving. That was a bug in the prototype, not a saving: a gathered tick never called the knob's own `repaint()`, which is what drops its cached drawing. A test that draws a cached grid after a gathered tick now pins it.
 4. **Decide.** Limited (up to 16 changes repaint themselves, more are gathered) as JUCE ships: about 14 % for the dense grid whatever moves, a choice for the owner beside the other two.
+
+## A worked example: the double-click (M1.11 task 2)
+
+1. **Identify.** Task 1 found that a double-click on its knob sent seven calls: JUCE delivers both presses and releases before `mouseDoubleClick()`, and the knob opened a gesture on each press. A host in touch mode may write a point for each empty gesture.
+2. **Read.** `juce::Slider` does the same (`ScopedDragNotification` on the press). The manual asks that a click show the value and change nothing.
+3. **Prototype the rule as a setting.** The gesture opens on the press, or on the first move that changes the value. Table 5 counted the calls for each action: a click 2 or 0, a double-click 7 or 3, a sideways drag 2 or 0, a real drag the same either way.
+4. **Recommend** the gesture on the first change: no empty gestures, and a click that sends nothing is the manual's click.
 
 ## Step 4 for the GUI: building it
 
@@ -73,12 +88,20 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 - **A history or a state:** a keyboard's notes are a history (every message, in order, through a lock-free queue); a wheel or a knob is a state (only the last value, through an atomic and a flag) (task 1).
 - **What crosses to the audio thread:** only atomics, the readouts' sequence lock, the processor's calls, and the keyboard's queue. Never a lock the message thread holds: JUCE's keyboard state made the audio thread wait 21 ms (task 1, table 6).
 
+- **JUCE's widget or our own** (task 2): a JUCE widget owns its value and reports changes; ours is polled. Take JUCE's where it is a window or a whole widget (the popup menu, the keyboard) and colour it with a LookAndFeel built from the theme; draw our own controls.
+- **When a gesture opens** (task 2): on the press sends empty gestures for a click and a double-click; on the first change sends none.
+- **The system's font or an embedded one** (task 2): the system's differs per platform and may be missing on a Linux runner; an embedded one needs a licence that allows bundling (OFL 1.1) and its licence text beside it.
+
 ## Things to watch out for
 
 - **A headless number isn't a window's.** `repaint()` returns at once without a peer; a tick that costs 1 µs headless cost 7 ms in a window.
 - **A count that drops to zero.** When paints per second fall to nothing with values moving, check that the screen still changes before celebrating.
 - **Two builds compared.** The test runner and a probe differ in optimisation, window and class. Task 1 found the same knob three times as dear to draw in one as in the other. Compare within a table, not across.
 - **Images hashed across platforms.** CoreGraphics, Direct2D and the software renderer anti-alias differently. Hash only a platform's own goldens; otherwise check what an image contains.
+- **Ctrl means two things.** JUCE's `isPopupMenu()` is a right-click *or* a Ctrl-click on macOS; `isCommandDown()` is Cmd on macOS and Ctrl elsewhere. A rule written as "Ctrl-click" is the context menu on a Mac (task 2).
+- **A wheel's notch differs by platform:** 0.234 on Windows, 0.039 on macOS (task 2). Count notches; scale only a trackpad's smooth deltas.
+- **Full names don't fit panels.** A row's name is its full name; a panel's caption is short. A screen reader needs the full one (task 2, table 7).
+- **A colour against two backgrounds.** A held key must stand out from white keys and black keys at once, so its luminance has a window (about 0.16–0.24 for 3:1 each way). Check such pairs before drawing (task 2).
 - **A JUCE option is per binary.** Measure it in a probe of its own, not in the test runner the rest of the suite shares.
 
 ## Pitfalls
@@ -94,6 +117,8 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 | **An allocation the counter can't see** | `AllocationCounter` replaces `operator new`, but `juce::Array` (under `MidiBuffer`) allocates with `malloc`, so a block that grew a `MidiBuffer` counted nothing (task 1). | A break that removed the reserve went uncaught. | Keep the buffer and its reserve in a library class, and test that its storage doesn't move when it is filled to its limit. |
 | **An editor deleted behind the processor's back** | JUCE asserts in the editor's and the processor's destructors unless `editorBeingDeleted()` is called first, as a wrapper does (task 1). | The assertions printed by an otherwise passing test. | A test that makes an editor with `createEditorAndMakeActive()` closes it with `editorBeingDeleted()`. |
 | **`processor` is taken** | `AudioProcessorEditor` has a member `processor`, a reference to the `AudioProcessor`; an editor's own pointer of that name fails `-Wshadow-field` (task 1). | The build. | Call it `plugin`. |
+| **No handler without a window** | `Component::getAccessibilityHandler()` returns null when the component has no window, so a headless test of a screen reader's view read nothing (task 2). | The first accessibility test. | Call the component's own `createAccessibilityHandler()` (public, as JUCE declares it), and check a real window in M1.12. |
+| **`juce::String(x, 0)` is every digit** | Zero decimal places means no limit, not none: an envelope time showed "158.489 ms" (task 2). | The rendered panel. | Round to an integer and convert that. |
 | **No modal loop in the test runner** | `MessageManager::runDispatchLoopUntil()` exists only with `JUCE_MODAL_LOOPS_PERMITTED`, off in our targets (task 1). | The report didn't compile. | On macOS, run the main run loop (`CFRunLoopRunInMode`), which JUCE's queue, timers and drawing use; the probe turns the option on for itself. |
 
 ## Checklist (stage 1)
@@ -103,7 +128,9 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 - [ ] The generic part on the toy model in `tests/gui/`, the editor on the real processor in `tests/plugin/`, in front of the previous task's plugin, unchanged.
 - [ ] Every candidate a setting; what needs a window or a JUCE option measured in a hidden report or a probe of its own.
 - [ ] The sound to the bit with the editor open; the thread of every operation named; `tsan` for the editor's lifetime.
-- [ ] Anything that is a matter of look rendered for the owner, the images kept out of the repo.
+- [ ] Anything that is a matter of look rendered for the owner, the images kept out of the repo (a hidden report writing to a folder outside it, published as a private artifact).
+- [ ] Every theme's text and state colours measured for contrast (WCAG 2.2 AA), as a test; the real rows' text measured in each candidate's font.
+- [ ] A font's licence read before it is used even for an image; none committed before the decision.
 - [ ] The report's tables; the write-up in its house order; the split between `libs/gui`, `libs/interop` and `plugin/` a recommendation.
 - [ ] PLAN.md's status; the docs index; this guide.
 

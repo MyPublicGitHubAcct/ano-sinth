@@ -6,6 +6,11 @@ target_sources(anoesis_gui_tests PRIVATE
     # M1.11 task 1, stage 2: the control model, the knob, the limited
     # refresh and the headless harness as decided.
     refresh_test.cpp
+    # M1.11 task 2, stage 1: the visual design's directions, the components,
+    # the interaction and accessibility on a toy model (docs/gui/design.md).
+    design_candidates.cpp
+    design_candidates_test.cpp
+    design_report.cpp
     # M1.11 task 1, stage 1: the bindings, a knob and the refresh on a toy
     # model (docs/gui/editor.md). The WebView probe in webview/ is a
     # standalone project built by its script, not part of this build.

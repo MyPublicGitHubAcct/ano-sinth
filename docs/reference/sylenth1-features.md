@@ -1298,6 +1298,7 @@ These are not DSP features, but they are expected UI behavior:
 - Double-click or Ctrl-click resets a knob to its center or default value.
 - Clicking a knob shows its value on the LCD without changing it.
 - *M1.11 task 1 (2026-12-12): what the sources say about the editor's refresh, its cost, its lifetime and an on-screen keyboard is below (UI1–UI4).*
+- *M1.11 task 2 (2026-12-13): what the sources say about the interaction, the skins and the look is below (UI5–UI13).*
 
 ### The editor: what is known
 
@@ -1321,6 +1322,34 @@ Settled by observing the demo (M1.13), recorded as text only. The prefix UI is n
 | UI2 | How often do the knobs, the LCD and the meter follow a host's automation and the audio? | **The display's rate or a fixed timer** (v3.0's "improved responsiveness"); unknown. | In a host, automate Cutoff A with a 4 Hz LFO and hold a chord; film the editor at 60 fps (or 120); count the distinct knob positions and meter heights per second. |
 | UI3 | What does the editor cost: at rest, playing, and automated? | **Close to nothing at rest** (v2.0's constant redraw was a defect). | Activity Monitor (or Task Manager): the host's CPU with the demo's editor closed, open at rest, open with a chord held, and with Cutoff A automated. |
 | UI4 | Does memory stay level as the editor opens and closes? | **Yes** in v3 (v2.x's growth was a defect). | Open and close the demo's editor 20 times; the host's memory before and after. |
+
+### The interaction and the look: what is known
+
+Gathered for M1.11 task 2 (2026-12-13): what Sylenth1's sources say about how a control answers the mouse, the wheel and the keys, and about skins. The prototype and the measurements are in [design.md](../gui/design.md). Skins are described from forum posts and sellers' pages; no skin file or image of Sylenth1 was opened.
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| The interactions | A vertical drag; Shift-drag for fine; Alt for a rotary drag; double-click or Ctrl-click resets "to its center or default value"; a click shows the value on the LCD without changing it. | Manual p. 10 | High |
+| Shift's fine drag changed | v3.040: "Improved Shift-drag sensitivity." | The changelog | High that it changed; how is unknown (UI6). |
+| Ctrl-click's two jobs | The manual's Ctrl-click resets; v3.008 adds "MIDI learn by Ctrl-click". Learn and Forget are in the right-click menu (pp. 10–11). On macOS a Ctrl-click is commonly the right-click. | Manual pp. 10–11; the changelog | High that the sources differ; what each platform does is UI8. |
+| Skins | v3.000: customizable skins; v3.010: "fully customizable skinning options". Skins go in a skins folder in the data folder and are chosen in the interface; their files "are not conventional JPEGs"; a skin has a version ("This version of Sylenth1 requires skin version v3000"), so an older Sylenth1 can't load a newer skin. | The changelog; KVR, LennarDigital forum, [Can't open sylenth after update because of skin](https://kvraudio.com/forum/viewtopic.php?p=7369018), [Sylenth1 3.02 skins](https://www.kvraudio.com/forum/viewtopic.php?p=6647240); a skin seller's install notes | Medium (third-party descriptions). |
+| What nothing says | The pixels for a full drag; Shift's ratio; whether Alt's rotary drag follows the pointer's angle; the mouse wheel; Ctrl-click on macOS; keyboard focus and arrow keys; how long a clicked value stays on the LCD; screen readers. | — | — |
+
+### The interaction and the look: questions
+
+Settled by observing the demo (M1.13), recorded as text only. UI5–UI13 continue the UI prefix.
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| UI5 | How many pixels does a full drag take? | **About 250** (JUCE's default; ours, design.md recommendation 3). | Drag Cutoff from 0 to its top with a ruler on screen at 100 %; repeat from the middle up 100 px and read the LCD. |
+| UI6 | Shift's ratio, and does pressing Shift mid-drag make the value jump (v3.040)? | **1/10, no jump** since v3.040. | Drag 100 px with Shift and read the change; press Shift halfway through a plain drag and watch the value. |
+| UI7 | Alt's rotary drag: does the value follow the pointer's angle around the knob, or a circular motion's distance? | **The angle** (ours). | Alt-press below a knob, move to 12 o'clock and to 3 o'clock; read the values (0.5 and about 0.83 if it is the angle). |
+| UI8 | Ctrl-click and Cmd-click on macOS, and Ctrl-click on Windows: reset, menu or learn? | **Windows: reset. macOS: Ctrl-click the menu, Cmd-click the reset.** | On each platform, each click on a moved knob: does it reset, open the menu, or arm learn? |
+| UI9 | A click: what does the LCD show, and for how long? | **The control's name and value until the next action** or a few seconds. | Click a knob without moving; time the LCD. |
+| UI10 | The mouse wheel: does it move a knob, by how much a notch, and a stepped control by a step? | **Yes; a small fixed step; one step** (ours: 2 %). | Over Cutoff, one notch: read the LCD; over Octave, one notch. |
+| UI11 | A stepped control under a drag (Octave, Voices, a menu's arrow display): pixels per step? | **A fixed distance per step** (ours 16 px). | Drag Octave up slowly; measure the pixels between steps for Octave (9) and Voices (9) and Slope (2). |
+| UI12 | Keyboard: can a control take focus, and do arrow keys move it? | **No** (nothing says so). | Click a knob and press the arrows, Tab and Delete. |
+| UI13 | A skin: what can it change (colours, images, fonts, layout, sizes)? | **Images and colours, not layout.** | Open the demo's skin menu and the skins folder's list of files (names only); switch skins and note what changes. |
 
 ## 14. Performance notes from the manual (p. 30)
 

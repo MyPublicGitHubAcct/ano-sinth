@@ -17,7 +17,7 @@ The write-ups below record what was built and why. The [how-to guides](how-to/RE
 - [The common process](how-to/component-process.md): identify, prototype, measure, build, document; the three commits of a task; the techniques and traps every kind shares.
 - [Effects](how-to/effects.md): the master effects (M1.7), with the reverb worked through all five steps.
 - [Interop and presets](how-to/interop.md): the layer between the host and the engine (M1.9) and presets (M1.10), with the parameter table worked through all five steps.
-- [The GUI](how-to/gui.md): the editor and `libs/gui` (M1.11), with the repaint worked through.
+- [The GUI](how-to/gui.md): the editor and `libs/gui` (M1.11), with the repaint and the double-click's gestures worked through.
 
 ## Suggested reading order
 
@@ -138,6 +138,7 @@ This section fills up during Phase 1 (oscillators, filters, envelopes, effects, 
 **The GUI (M1.11)**
 
 66. [The editor, the bindings and the thread boundary](gui/editor.md): what a plugin's editor is and how long it lives; one value on two threads, and polling against listening; how a repaint becomes a frame, and why the repaint decides the cost; a readout read whole; a keyboard's notes as a history and a wheel as a state; native components against a WebView; testing a GUI without a screen. Stage 1 of task 1: Sylenth1's v2.0 redraw and v2.x memory growth (UI1–UI4); JUCE 9.0.5's editor lifetime, macOS peer, cached images, vblank, keyboard classes and WebView; three bindings, two ticks and a knob on a toy model, a 220-knob editor on the processor, three ways in for the keyboard and a state for the wheels, and a WebView probe, measured: ticks headless and in a window, drawing per renderer, the quadratic repaint and the bounding box on macOS, multiple paint calls and cached drawings, the audio thread's wait behind each keyboard, and the WebView's opening time, memory and helpers. Recommendations for the project owner, the decision (every recommendation), and stage 2 as built: `ControlTable`, `Refresher` and the headless harness in `libs/gui`, `KeyQueue`, `WheelState` and `EditorMidi` in `libs/interop`, and Brutalis's first editor.
+67. [The visual design, the look and the components](gui/design.md): a theme as data; drawing as vectors; when a drag's gesture opens; modifier keys on three platforms (Ctrl-click is the menu on macOS); a wheel's notch per platform; WCAG contrast; accessibility handlers in JUCE; fonts in a plugin and the OFL. Stage 1 of task 2: Sylenth1's interactions, Ctrl-click's two jobs, v3.040's Shift-drag and its skins (UI5–UI13); other products' conventions; JUCE 9.0.5's `Slider`, modifiers, wheel deltas and accessibility; three original directions (Concrete, Instrument, Drafting) as themes, the components drawn from them, the interaction as settings and the handlers on a toy model, measured: contrast, drawing cost, drags, stepped drags, gestures per action, the wheel, and Brutalis's 220 rows' text in each direction's type. Recommendations for the project owner (D9 rendered on a private canvas).
 
 ### 3. Performance
 

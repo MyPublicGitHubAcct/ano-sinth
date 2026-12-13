@@ -43,6 +43,10 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.11 task 1, stage 2: the editor, the bindings and the thread
     # boundary as decided.
     editor_test.cpp
+    # M1.11 task 2, stage 1: the design candidates on Brutalis's rows
+    # (docs/gui/design.md).
+    design_report.cpp
+    ${PROJECT_SOURCE_DIR}/tests/gui/design_candidates.cpp
     # M1.11 task 1, stage 1: the editor, the bindings and the thread
     # boundary on Brutalis (docs/gui/editor.md).
     editor_candidates.cpp
