@@ -1297,6 +1297,30 @@ These are not DSP features, but they are expected UI behavior:
 - Drag vertically to change a value. Shift-drag gives fine control. Alt switches to rotary drag.
 - Double-click or Ctrl-click resets a knob to its center or default value.
 - Clicking a knob shows its value on the LCD without changing it.
+- *M1.11 task 1 (2026-12-12): what the sources say about the editor's refresh, its cost, its lifetime and an on-screen keyboard is below (UI1–UI4).*
+
+### The editor: what is known
+
+Gathered for M1.11 task 1 (2026-12-12): what Sylenth1's sources say about its editor's refresh, its cost, its lifetime and an on-screen keyboard. The prototype and the measurements are in [editor.md](../gui/editor.md). Every source is a forum post; the clean-room rule allows reading what people say about the product's behaviour.
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| A redraw that never stopped (v2.0) | A user on v2.0: "As soon as I insert an instance of sylenth v2, cpu usage jumps to 70-80 %", and "Knob positions now update much slower when changing presets or moving a knob on my Xboard49 controller." The developer: "So there's something in the GUI causing high CPU usage on some systems", then "I'm pretty sure the reason for the high CPU usage is because the whole GUI gets redrawn over and over again for some reason." The user traced it to 16-bit colour: "As soon as I switch to 32 bit color, idle CPU use jumps again to ~zero." | KVR, LennarDigital forum, [Sylenth1 version 2.0 update](https://www.kvraudio.com/forum/viewtopic.php?p=3189239), 7–9 August 2008 (cc-purno; Lennard, the developer) | High that a GUI redrawn without a change cost most of a core, and that the developer saw it as a defect. |
+| Memory over the editor's life (v2.x) | "Closing and re-opening the Sylenth1 GUI a few times increases the memory usage each time", confirmed in Cubase, FL Studio 8, Podium and Sonar. The developer: "Happens here too, thanks for reporting! I'll look into it." | KVR, LennarDigital forum, [gui memory leak?](https://www.kvraudio.com/forum/viewtopic.php?p=3383604), 27–28 December 2008 | High that it happened in v2.x; the fix isn't on the page read. |
+| The v3 rewrite | v3.0: "Improved responsiveness of VU meter and many other controls"; the developer: "It's actually a complete rewrite of the user interface" (§5). v3.000: a resizable GUI, high-DPI and Retina support, customizable skins (§15). | The changelog; §5's sources | High. |
+| An on-screen keyboard | A user proposing a redesign in the developer's "Ideabox" thread: "The virtual keyboard is pretty good already, namely velocity sensitive and one can swipe the mouse up and down the keyboard", and "Above the pads you have those typical Sylenth1 LED switches". The manual describes no keyboard, and the post doesn't say whose keyboard it means. | KVR, LennarDigital forum, [Ideabox](https://www.kvraudio.com/forum/viewtopic.php?p=7587509), 27 November 2019 (e-crooner) | Low either way (UI1). |
+| What nothing says | The editor's refresh rate; whether the meter or the knobs follow the audio and a host at the display's rate; the editor's cost at rest in v3; pitch and mod wheels. | — | — |
+
+### The editor: questions
+
+Settled by observing the demo (M1.13), recorded as text only. The prefix UI is new; UI1–UI4 are questions.
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| UI1 | Does Sylenth1 have an on-screen keyboard, or pitch and mod wheels? | **No** (the manual shows none; one user's post may mean a host's). Ours has them, hideable (the project owner, 2026-12-12). | Open the demo's editor and its menus: a keyboard or wheels anywhere? |
+| UI2 | How often do the knobs, the LCD and the meter follow a host's automation and the audio? | **The display's rate or a fixed timer** (v3.0's "improved responsiveness"); unknown. | In a host, automate Cutoff A with a 4 Hz LFO and hold a chord; film the editor at 60 fps (or 120); count the distinct knob positions and meter heights per second. |
+| UI3 | What does the editor cost: at rest, playing, and automated? | **Close to nothing at rest** (v2.0's constant redraw was a defect). | Activity Monitor (or Task Manager): the host's CPU with the demo's editor closed, open at rest, open with a chord held, and with Cutoff A automated. |
+| UI4 | Does memory stay level as the editor opens and closes? | **Yes** in v3 (v2.x's growth was a defect). | Open and close the demo's editor 20 times; the host's memory before and after. |
 
 ## 14. Performance notes from the manual (p. 30)
 

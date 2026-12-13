@@ -2,7 +2,13 @@
 # the JUCE module (and the JUCE modules it depends on) into itself.
 juce_add_console_app(anoesis_gui_tests)
 target_sources(anoesis_gui_tests PRIVATE
-    library_test.cpp)
+    library_test.cpp
+    # M1.11 task 1, stage 1: the bindings, a knob and the refresh on a toy
+    # model (docs/gui/editor.md). The WebView probe in webview/ is a
+    # standalone project built by its script, not part of this build.
+    binding_candidates.cpp
+    binding_candidates_test.cpp
+    binding_report.cpp)
 
 target_link_libraries(anoesis_gui_tests PRIVATE anoesis::anoesis_gui Catch2::Catch2WithMain)
 anoesis_configure_juce_target(anoesis_gui_tests)
