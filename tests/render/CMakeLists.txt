@@ -11,7 +11,8 @@ add_library(anoesis_render_core STATIC
     fingerprint.cpp
     golden_render.cpp
     render.cpp
-    sha256.cpp)
+    sha256.cpp
+    tail_candidates.cpp)
 target_include_directories(anoesis_render_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(anoesis_render_core PUBLIC anoesis::test_support)
 anoesis_set_warnings(anoesis_render_core)
@@ -37,6 +38,8 @@ add_executable(anoesis_render_tests
     golden_report.cpp
     render_test.cpp
     sha256_test.cpp
+    tail_candidates_test.cpp
+    tail_report.cpp
     ../dsp/support/allocation_counter.cpp)
 target_link_libraries(anoesis_render_tests PRIVATE anoesis_render_core Catch2::Catch2WithMain)
 anoesis_set_warnings(anoesis_render_tests)

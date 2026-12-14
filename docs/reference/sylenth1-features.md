@@ -1672,3 +1672,30 @@ Common setup: the demo, two presets that differ in every control (a factory pad 
 | LK5 | Does host automation, a learned CC or a default CC still move a locked control? | **Yes**: a lock is about preset changes. *Ours: so, loads only (decided 2026-12-07).* | Lock Filter A Cutoff; automate it, move CC 72: does it follow? |
 | LK6 | Does a preset change write automation in a host that is recording? | **Unknown.** | Arm automation recording (latch) in a VST3 host; change the preset; stop: are lanes written for the controls that changed? |
 | LK7 | Locks and the AmpEnv link (AL7): lock AmpEnv B's Attack, link on, load a preset with a different Attack: A's and B's after; is the link switch lockable? | **B keeps its Attack, A takes the preset's** (the link mirrors edits, not loads). | As AL7 (1) and (2). |
+
+---
+
+## 18. The plugin target (M1.12)
+
+### The plugin target: what is known
+
+Gathered for M1.12 task 1 (2026-12-14): what Sylenth1 tells a host about itself. The prototype and its measurements are in [host-contract.md](../plugin/host-contract.md), which also records what the VST3 SDK, Apple's headers and JUCE 9.0.5 say a host reads.
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| Latency, tail, outputs | Nothing found: not in the manual (v2.5), the changelog or the developer's posts read for earlier milestones. | Searches (2026-12-14) | — (PT1–PT3). |
+| Formats | VST2, VST3, AAX and AU on macOS; VST2, VST3 and AAX on Windows (the product page). | [Product page](https://www.lennardigital.com/sylenth1/) | High. |
+| Oversampling for render | v3.050: "Added oversampling options for realtime playback and render mode." | Changelog | High that it renders differently offline; how a host's offline mode reaches it is unknown (PT4). |
+
+### The plugin target: questions
+
+Common setup: the demo in REAPER on macOS (the project owner's host), its FX window open. Black-box only, recorded as text.
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| PT1 | What latency does it report? | **0.** *Ours: 0 (decided 2026-11-30, CN1).* | REAPER's FX window title shows the plugin's PDC when it is non-zero; read it, at 44.1 and 96 kHz, with every effect off and on. |
+| PT2 | Does a render keep its reverb and delay tails after the last note? | **Yes, by the host's own tail setting.** *Ours: the decision of M1.12 task 1.* | Render a region ending with a note into a long reverb, with REAPER's render "tail" off: is the tail cut at the region's end? |
+| PT3 | Which outputs does it offer: stereo only, or more? | **One stereo output.** *Ours: so.* | REAPER's plug-in pin connector (the "2 in 2 out" button) for the VST3. |
+| PT4 | Does a render use the render oversampling setting in every host? | **Yes.** | Set real-time 1× and render 16×; render a bright patch at a high note and compare its aliasing with a real-time recording of the same. |
+| PT5 | How do REAPER's browser and Logic's file it (VST3 category, AU type)? | **Instrument, Synth; an AU instrument.** | Read the category columns. |
+| PT6 | Does it show the CPU it uses? | **No**; it shows its voices (the Voices readout). *Ours: the decision of M1.12 task 1.* | Look over the editor and its menus. |

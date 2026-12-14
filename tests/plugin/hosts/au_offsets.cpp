@@ -19,50 +19,16 @@
 //
 // usage: au_offsets <bundle.component> <factory function>
 
-#include <AudioToolbox/AudioToolbox.h>
-#include <CoreFoundation/CoreFoundation.h>
+#include "au_host.hpp"
 
-#include <bit>
-#include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <vector>
 
+using namespace au_host;
+
 namespace
 {
-
-AudioUnitParameterID juceId(const char* id)
-{
-    UInt32 h = 0;
-    for (const char* c = id; *c != 0; ++c)
-    {
-        h = (31U * h) + static_cast<UInt32>(static_cast<unsigned char>(*c));
-    }
-    return h & 0x7fffffffU;
-}
-
-AudioComponentDescription description()
-{
-    AudioComponentDescription d{};
-    d.componentType = kAudioUnitType_MusicDevice;
-    d.componentSubType = 'Tsub';
-    d.componentManufacturer = 'Tman';
-    return d;
-}
-
-AudioUnit create()
-{
-    auto desc = description(); // NOLINT(misc-const-correctness): the API takes it non-const
-    AudioComponent component = AudioComponentFindNext(nullptr, &desc);
-    AudioUnit unit = nullptr;
-    if (component == nullptr || AudioComponentInstanceNew(component, &unit) != noErr)
-    {
-        std::fprintf(stderr, "cannot instantiate\n");
-        std::exit(1);
-    }
-    return unit;
-}
 
 /// A new instance's state, saved: what a project holds. The caller releases
 /// it.
@@ -176,28 +142,6 @@ std::vector<float> render(CFPropertyListRef state, int offset, const std::string
     return rendered;
 }
 
-/// Each byte the same: a render repeats exactly, or moves.
-bool same(float a, float b)
-{
-    return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
-}
-
-bool same(const std::vector<float>& a, const std::vector<float>& b)
-{
-    if (a.size() != b.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0; i < a.size(); ++i)
-    {
-        if (!same(a[i], b[i]))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 int run(int argc, const char* const* argv)
 {
     if (argc != 3)
@@ -207,35 +151,10 @@ int run(int argc, const char* const* argv)
     }
     const std::string path = argv[1];
     const std::string factoryName = argv[2];
-    const auto* url = CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<const UInt8*>(path.c_str()),
-                                                              static_cast<CFIndex>(path.size()), true);
-    auto* bundle = CFBundleCreate(nullptr, url);
-    CFRelease(url);
-    if (bundle == nullptr)
+    if (!registerComponent(path, factoryName, CFSTR("Test: offsets")))
     {
-        std::fprintf(stderr, "cannot load %s\n", path.c_str());
         return 1;
     }
-    if (!CFBundleLoadExecutable(bundle))
-    {
-        std::fprintf(stderr, "cannot load %s\n", path.c_str());
-        CFRelease(bundle);
-        return 1;
-    }
-    // The bundle stays loaded, and so referenced, until the process ends: the
-    // registered factory's code is in it.
-    const auto* name = CFStringCreateWithCString(nullptr, factoryName.c_str(), kCFStringEncodingUTF8);
-    auto factory = reinterpret_cast<AudioComponentFactoryFunction>(CFBundleGetFunctionPointerForName(bundle, name));
-    CFRelease(name);
-    if (factory == nullptr)
-    {
-        std::fprintf(stderr, "no factory %s\n", factoryName.c_str());
-        CFRelease(bundle);
-        return 1;
-    }
-    // The bundle stays referenced: the factory registered next is in it.
-    const auto desc = description(); // NOLINT(clang-analyzer-osx.cocoa.RetainCount)
-    AudioComponentRegister(&desc, CFSTR("Test: offsets"), 1, factory);
 
     struct Case
     {
