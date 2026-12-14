@@ -43,6 +43,11 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.11 task 1, stage 2: the editor, the bindings and the thread
     # boundary as decided.
     editor_test.cpp
+    # M1.11 task 4, stage 1: the synth's layout on Brutalis
+    # (docs/gui/layout.md).
+    layout_candidates.cpp
+    layout_candidates_test.cpp
+    layout_report.cpp
     # M1.11 task 3, stage 1: resizing and high DPI on Brutalis
     # (docs/gui/resizing.md).
     resize_report.cpp

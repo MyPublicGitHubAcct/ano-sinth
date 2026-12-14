@@ -1300,6 +1300,7 @@ These are not DSP features, but they are expected UI behavior:
 - *M1.11 task 1 (2026-12-12): what the sources say about the editor's refresh, its cost, its lifetime and an on-screen keyboard is below (UI1–UI4).*
 - *M1.11 task 2 (2026-12-13): what the sources say about the interaction, the skins and the look is below (UI5–UI13).*
 - *M1.11 task 3 (2026-12-13): what the sources say about resizing and high DPI is below (UI14–UI19).*
+- *M1.11 task 4 (2026-12-13): what the manual says about how the interface is grouped and where its controls sit is below (UI20–UI24). It answers UI1: Sylenth1 has a 5-octave on-screen keyboard and pitch and mod wheels (pp. 8, 29).*
 
 ### The editor: what is known
 
@@ -1310,8 +1311,8 @@ Gathered for M1.11 task 1 (2026-12-12): what Sylenth1's sources say about its ed
 | A redraw that never stopped (v2.0) | A user on v2.0: "As soon as I insert an instance of sylenth v2, cpu usage jumps to 70-80 %", and "Knob positions now update much slower when changing presets or moving a knob on my Xboard49 controller." The developer: "So there's something in the GUI causing high CPU usage on some systems", then "I'm pretty sure the reason for the high CPU usage is because the whole GUI gets redrawn over and over again for some reason." The user traced it to 16-bit colour: "As soon as I switch to 32 bit color, idle CPU use jumps again to ~zero." | KVR, LennarDigital forum, [Sylenth1 version 2.0 update](https://www.kvraudio.com/forum/viewtopic.php?p=3189239), 7–9 August 2008 (cc-purno; Lennard, the developer) | High that a GUI redrawn without a change cost most of a core, and that the developer saw it as a defect. |
 | Memory over the editor's life (v2.x) | "Closing and re-opening the Sylenth1 GUI a few times increases the memory usage each time", confirmed in Cubase, FL Studio 8, Podium and Sonar. The developer: "Happens here too, thanks for reporting! I'll look into it." | KVR, LennarDigital forum, [gui memory leak?](https://www.kvraudio.com/forum/viewtopic.php?p=3383604), 27–28 December 2008 | High that it happened in v2.x; the fix isn't on the page read. |
 | The v3 rewrite | v3.0: "Improved responsiveness of VU meter and many other controls"; the developer: "It's actually a complete rewrite of the user interface" (§5). v3.000: a resizable GUI, high-DPI and Retina support, customizable skins (§15). | The changelog; §5's sources | High. |
-| An on-screen keyboard | A user proposing a redesign in the developer's "Ideabox" thread: "The virtual keyboard is pretty good already, namely velocity sensitive and one can swipe the mouse up and down the keyboard", and "Above the pads you have those typical Sylenth1 LED switches". The manual describes no keyboard, and the post doesn't say whose keyboard it means. | KVR, LennarDigital forum, [Ideabox](https://www.kvraudio.com/forum/viewtopic.php?p=7587509), 27 November 2019 (e-crooner) | Low either way (UI1). |
-| What nothing says | The editor's refresh rate; whether the meter or the knobs follow the audio and a host at the display's rate; the editor's cost at rest in v3; pitch and mod wheels. | — | — |
+| An on-screen keyboard | A user proposing a redesign in the developer's "Ideabox" thread: "The virtual keyboard is pretty good already, namely velocity sensitive and one can swipe the mouse up and down the keyboard", and "Above the pads you have those typical Sylenth1 LED switches". The post doesn't say whose keyboard it means. *Corrected in task 4 (2026-12-13): task 1 read the manual as describing no keyboard, which was wrong. Its §4.5, "The Keyboard Section" (p. 29), describes "a 5-octave keyboard, a pitch bender, a modulation wheel and portamento controls" ([The layout: what is known](#the-layout-what-is-known)).* | KVR, LennarDigital forum, [Ideabox](https://www.kvraudio.com/forum/viewtopic.php?p=7587509), 27 November 2019 (e-crooner); manual p. 29 | High: settled by the manual (UI1). |
+| What nothing says | The editor's refresh rate; whether the meter or the knobs follow the audio and a host at the display's rate; the editor's cost at rest in v3. (Pitch and mod wheels: the manual's p. 29, found in task 4.) | — | — |
 
 ### The editor: questions
 
@@ -1319,7 +1320,7 @@ Settled by observing the demo (M1.13), recorded as text only. The prefix UI is n
 
 | # | Question | Working hypothesis | Measurement that settles it |
 |---|---|---|---|
-| UI1 | Does Sylenth1 have an on-screen keyboard, or pitch and mod wheels? | **No** (the manual shows none; one user's post may mean a host's). Ours has them, hideable (the project owner, 2026-12-12). | Open the demo's editor and its menus: a keyboard or wheels anywhere? |
+| UI1 | Does Sylenth1 have an on-screen keyboard, or pitch and mod wheels? | **Settled by the manual (task 4, 2026-12-13): yes**, a 5-octave keyboard, the pitch bender leftmost and the mod wheel beside it, with BendRange, Mono Legato and Portamento (p. 29). Task 1's hypothesis, "No (the manual shows none)", was wrong. Ours has them, hideable (the project owner, 2026-12-12). | The keyboard's range and velocity are UI22. |
 | UI2 | How often do the knobs, the LCD and the meter follow a host's automation and the audio? | **The display's rate or a fixed timer** (v3.0's "improved responsiveness"); unknown. | In a host, automate Cutoff A with a 4 Hz LFO and hold a chord; film the editor at 60 fps (or 120); count the distinct knob positions and meter heights per second. |
 | UI3 | What does the editor cost: at rest, playing, and automated? | **Close to nothing at rest** (v2.0's constant redraw was a defect). | Activity Monitor (or Task Manager): the host's CPU with the demo's editor closed, open at rest, open with a chord held, and with Cutoff A automated. |
 | UI4 | Does memory stay level as the editor opens and closes? | **Yes** in v3 (v2.x's growth was a defect). | Open and close the demo's editor 20 times; the host's memory before and after. |
@@ -1378,6 +1379,32 @@ Settled by observing the demo (M1.13), recorded as text only. UI14–UI19 contin
 | UI17 | Does a project restore its own size, or open every instance at the default? | **The default** ("Set skin as default" is the only setting named). | Set 150 %, save a project, set the default to 100 %, reopen the project: the size. |
 | UI18 | Does a host's window edge resize it: a VST3 host (REAPER, Live), and an AU host (Logic)? | **VST3 yes, AU no** (JUCE's wrappers: table 7 of resizing.md, if Sylenth1 uses JUCE as taktik says). | In each host, drag the plugin window's edge rather than the corner: does the GUI follow? |
 | UI19 | At 137 % on a Retina display, is the default skin sharp? | **Soft** (a 200 % image resampled). | Set the corner to an in-between size; compare a knob's edge with 100 % and 200 % (text notes only). |
+
+### The layout: what is known
+
+Gathered for M1.11 task 4 (2026-12-13): what Sylenth1's manual says about how its interface is grouped and where its controls sit. The prototype and the measurements are in [layout.md](../gui/layout.md). The manual's text was read (extracted with `pdftotext`); none of its figures was described or copied, and no screenshot was opened. The manual gives groupings and relative positions, never sizes.
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| Four sections | "Sylenth1's user interface is divided into four main sections. Each section has a different color". The Part section, "two oscillators and a filter"; "Sylenth1 has two of these parts, Part A and Part B, but only one of them is shown at a time on the user interface. Part A has a red background color, Part B yellow." The second, "colored green, contains the filter control and mixer panels. They control the sound from both parts." "The blue panel at the bottom of the interface, the third section, contains all modulation options." "The fourth section is formed by the LCD display and contains the master effects." | Manual p. 8 | High |
+| The keyboard section | "Next to the four main sections, there's a keyboard, pitchbend and modulation wheel and portamento control located at the bottom of the interface." §4.5: "a 5-octave keyboard, a pitch bender, a modulation wheel and portamento controls"; "The leftmost wheel is the pitch bender", with "the BendRange control"; "The modulation wheel is located right next to the pitch bender"; then Mono Legato and Portamento. | Manual pp. 8, 29 | High (answers UI1) |
+| The top bar | "the Part Select buttons shown on the top bar"; "Right next to the part select buttons you'll find a button named Solo." The Polyphony control is "located on the top bar", with the Voices indicator; "The Sync button is located on the top bar". | Manual pp. 9, 11, 12 | High |
+| The LCD | "The LCD screen in the middle of the user interface contains seven master sound effects and an arpeggiator." "Each effect has its own settings panel on the LCD screen. To switch between the different effect panels, click on the name of the effect on the left side of the screen." "Effects can be turned on and off by clicking the checkbox next to the effect's name." C and P "in the right upper corner of each effect panel". Programs: "the Program Select arrows on the LCD display", the program name's popup of 128 numbers, and "the MENU button on the LCD display". A changed or clicked knob's value "will be displayed on the LCD screen". | Manual pp. 10–12, 20 | High |
+| The modulation panels | "Each source can be linked to two different parameters, which can be chosen from a popup menu that appears when you click on one of the destination displays." "You can set the amount of modulation for each parameter using the small rotary knobs next to the destination displays." | Manual p. 19 | High |
+| Within the panels | "On the left part of the oscillator panel, you'll find the pitch control"; C and P buttons "in the right upper corner of each oscillator"; the 12/24 dB "switch on the right side of the filter panel"; "On the right side of the Mixer panel is a VU meter". | Manual pp. 14–16, 18 | High |
+| What nothing says | Any size; whether the LCD's page or the shown part is kept with a project; where v3.040's Hz option is set; the keyboard's range and whether it plays velocity; whether a knob shows its own value. | — | — |
+
+### The layout: questions
+
+Settled by observing the demo (M1.13), recorded as text only. UI20–UI24 continue the UI prefix.
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| UI20 | Does a project reopen on the LCD page (an effect or the arpeggiator) and the part it was left on? | **Yes for both** (ours: `ui.part` and `ui.step_page` are kept; [layout.md](../gui/layout.md) recommendation 5 adds `ui.page`). | Show Part B and the Delay page, save a project, open another, reopen the first: the part and the page shown. |
+| UI21 | v3.040's cutoff in Hz: where is it set (MENU, a settings file, per program), and is it kept per user? | **A per-user setting in MENU, off by default** (ours: recommendation 7). What it shows is F27. | Look through MENU and its submenus for the option; turn it on, close and reopen the demo, open a second instance: still on? |
+| UI22 | The keyboard: which five octaves, can it shift, and does a click's height give the velocity? | **C1–C6, no shift, velocity by height** (the Ideabox post: "velocity sensitive"; JUCE's keyboard does the same). | Click its lowest and highest keys with a MIDI monitor after the demo (or watch the arpeggiator's display); click a key near its top and near its bottom and compare the velocity. |
+| UI23 | Does Part select change anything besides the part shown and what Solo plays (Copy To, MIDI learn, the keyboard)? | **No.** | With Part B shown, play the keyboard with Solo off; use Copy To and MIDI learn; check both parts. |
+| UI24 | Does a knob show its value anywhere but the LCD (on itself, in a tooltip)? | **The LCD only** (p. 10). | Hover over and drag a knob; watch the knob, a tooltip and the LCD. |
 
 ## 14. Performance notes from the manual (p. 30)
 

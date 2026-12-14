@@ -71,7 +71,7 @@ Gathered into the inventory (§13, [The editor: what is known](../reference/syle
 - **A redraw that never stopped cost most of a core in v2.0** (2008): "the whole GUI gets redrawn over and over again for some reason" (the developer), 70–80 % at rest on a user's machine, traced to 16-bit colour; "Knob positions now update much slower when changing presets or moving a knob on my Xboard49 controller".
 - **Memory grew each time the editor was closed and reopened** in v2.x, confirmed by the developer in five hosts' reports.
 - **v3.0 rewrote the interface** ("a complete rewrite of the user interface") and improved "responsiveness of VU meter and many other controls"; v3.000 made it resizable, high-DPI aware, and skinnable.
-- **Whether Sylenth1 has an on-screen keyboard is open** (UI1): the manual shows none; one user's post in the developer's Ideabox thread describes "the virtual keyboard" without saying whose. Ours has one either way (the project owner, 2026-12-12).
+- **Whether Sylenth1 has an on-screen keyboard is open** (UI1): the manual shows none; one user's post in the developer's Ideabox thread describes "the virtual keyboard" without saying whose. Ours has one either way (the project owner, 2026-12-12). *Corrected in task 4 (2026-12-13): the manual does describe one. Its p. 29 has "a 5-octave keyboard, a pitch bender, a modulation wheel and portamento controls" (UI1, settled; [layout.md](layout.md#sylenth1)).*
 - **Nothing says** how often the editor refreshes or what it costs at rest in v3 (UI2, UI3): questions for the demo.
 
 ### JUCE 9.0.5

@@ -7,7 +7,7 @@ GUI work (M1.11) is the editor Brutalis is played and edited through: a componen
 
 This guide is the GUI-specific part of the process. Read [the common process](component-process.md) and [the interop guide](interop.md) first (the library/plugin split, front ends on the previous task's plugin, threads named for every operation); this guide doesn't repeat them.
 
-Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)), by task 2's stages 1 and 2 ([design.md](../gui/design.md)) and by task 3's stages 1 and 2 ([resizing.md](../gui/resizing.md)). Each later task adds to it.
+Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)), by task 2's stages 1 and 2 ([design.md](../gui/design.md)) by task 3's stages 1 and 2 ([resizing.md](../gui/resizing.md)) and by task 4's stage 1 ([layout.md](../gui/layout.md)). Each later task adds to it.
 
 ## What is different about GUI work
 
@@ -20,6 +20,7 @@ Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([edit
 ## Step 1 for the GUI: where the evidence is
 
 - **The manual and the changelog** for what a user does: the interactions on p. 10 (inventory §13), v3.0's rewritten interface and v3.000's resizable, high-DPI and skinnable one (§15).
+- **The manual's own text, read whole, before a hypothesis about it stands.** Extract it with `pdftotext -layout` into the scratchpad and search it; each page ends in a "- N -" line, so a quote's page is the next marker below it. Task 4 found the keyboard section (p. 29) that task 1 had said wasn't there, and the four sections and their placement (pp. 8–20). Record what it says in words, with pages; never describe or copy its figures.
 - **The developer's forum answers** for the failures a user saw: v2.0's constant redraw at 70–80 % of a core, v2.x's memory growing at each reopen (inventory §13, task 1). A defect the developer confirmed says what the behaviour was meant to be.
 - **The demo, observed by the owner,** recorded as text only: what a drag, a double-click or a menu does, and how the editor looks at rest (UI1–UI4).
 - **JUCE 9.0.5's source:** an editor's lifetime (`juce_AudioProcessor.cpp`), the peer's repaints (`juce_NSViewComponentPeer_mac.mm`), the cached image (`juce_Component.cpp`), the vblank (`juce_VBlankAttachment.cpp`), the keyboard's state (`juce_MidiKeyboardState.cpp`), the WebView (`juce_WebBrowserComponent.h`). Task 1's surprises were all here: every repaint on macOS re-sends every area not yet drawn; CoreGraphics draws the bounding box of what was marked; a child's cached drawing is dropped only by its own `repaint()`; the keyboard state adds its keys only with `injectIndirectEvents` true.
@@ -37,6 +38,7 @@ Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([edit
 - **The interaction apart from the drawing.** A small class (task 2's `Gesturer`) takes the presses, moves, wheels and keys and sends the gestures, every rule a setting; the tests drive it directly and through one component.
 - **Images for the owner come from a hidden report**, written to a folder an environment variable names, never into the repo; fonts that aren't decided yet are loaded the same way. The images go to a private artifact for the owner to compare.
 - **A probe plugin and host for what a wrapper does** (task 3, `tests/gui/resize/`): a plugin with placeholder codes of its own, built as VST3, AU and Standalone, and a host that loads it through JUCE's own hosting (the AU registered in its process, nothing installed). They share one process, so they talk through its environment: a host's state formats wrap the plugin's own state. The Standalone drives its own editor and prints what happened.
+- **A whole layout as data** (task 4): each item's place and the view it needs (a part, a page, a step page) as plain values, so reach, clicks, collisions and size are measured without drawing; a view that composes the real components from that data over the real processor, every action a processor call that already exists; and every candidate built from the same panel functions, so they differ only in arrangement.
 - **A probe of its own for what the build can't hold.** The build turns `JUCE_WEB_BROWSER` off, and a JUCE option such as `JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS` applies to a whole binary. Task 1's WebView probe is a project of its own under `tests/gui/webview/`, built by its script outside the build, each option its own build.
 
 ## Step 3 for the GUI: the measurements
@@ -57,6 +59,11 @@ Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([edit
 | What does a resize do in each format? | The host's size and the editor's after a host's resize and after the plugin asks, per format and sizing, through a probe plugin and host | Task 3, tables 7 and 8 |
 | Is it sharp at fractional scales? | A rule at several positions per scale (rows touched, rows with no full ink, its contrast); text's ink width against the scale | Task 3, tables 4 and 5 |
 | Does it fit the screens? | The largest scale and step at which the editor fits common displays' logical sizes, less the bars | Task 3, table 6 |
+| Is every control on the editor? | Every row, menu, cell, readout and key placed exactly once, or listed elsewhere with a reason; every name the session keeps accounted for | Task 4, tests |
+| Does anything overlap? | Every pair of places shown together, in every view | Task 4, tests |
+| How many clicks to each control? | From the editor as it opens, the clicks to a view that shows each item, by kind: the counts, the mean and the most | Task 4, table 2 |
+| What is shown at once? | The rows of each group shown at home, per candidate | Task 4, table 3 |
+| Does the text fit its place? | Every caption and every value text a control can show, against the width its place gives, squeezed or cut | Task 4, table 4 |
 | Native or web? | The time to the first paint, the main thread and the helpers' CPU, memory and helper processes, from `ps`, three fresh runs each | Task 1, table 7 |
 
 ## A worked example: the repaint (M1.11 task 1)
@@ -101,6 +108,8 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 - **When a gesture opens** (task 2): on the press sends empty gestures for a click and a double-click; on the first change sends none.
 - **A transform or a fresh layout** (task 3): a transform draws exactly what a display of that density draws, with no code below the editor; a fresh layout needs the zoom in every pixel size the components draw with, or it departs from the design.
 - **Steps or a fixed aspect for a drag** (task 3): steps hold in the Standalone but disagree with a VST3 host (its `checkSizeConstraint()` sees only the limits and the aspect); a menu of steps beside an aspect-locked drag agrees everywhere.
+- **One part shown or both** (task 4): a part view reaches everything in fewer clicks and leaves room for the modulation beside it; both parts side by side compare at a glance but push the modulation behind a page.
+- **A deck or pages** (task 4): a deck changes one area and keeps the rest still, so what is edited often stays shown; whole pages fit a smaller screen but separate a control from what it acts on.
 - **The system's font or an embedded one** (task 2): the system's differs per platform and may be missing on a Linux runner; an embedded one needs a licence that allows bundling (OFL 1.1) and its licence text beside it.
 
 ## Things to watch out for
@@ -116,6 +125,7 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 - **The editor may not transform itself.** JUCE asserts in `editorResized()` unless the editor's transform is the host's; a zoom goes on a child (task 3).
 - **A host may not resize the editor at all.** A JUCE AU takes no size from its host; only the editor's corner or its own `setSize()` resize it. The Standalone reads `isResizable()` once, when its window is made (task 3).
 - **A scale that rounds to the same size.** `setSize()` with the editor's own size calls no `resized()`, so a scale chosen by a menu or a session is fitted after `setSize()` as well, or the editor keeps the old one (task 3).
+- **No component at a point without a window.** `Component::getComponentAt()` on a headless editor found nothing, so a test that clicks "what is there" reads the view's own map of places instead (task 4).
 - **A JUCE option is per binary.** Measure it in a probe of its own, not in the test runner the rest of the suite shares.
 
 ## Pitfalls
@@ -141,11 +151,15 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 | **JUCE's fixed aspect picks a side** | A corner that moves both edges keeps the side that grew more; 760 × 500 became 1077 × 500, not 760 × 353 (task 3). | The constrainer's test. | Expect JUCE's rule, or constrain from one side. |
 | **The constrainer after the corner** | `setConstrainer()` decides whether a host may resize the editor from the constrainer's limits; in the constructor the design's size isn't known, so they are equal, and called after `setResizable(true, true)` it turns a host's resizing off (task 3). | JUCE's `juce_AudioProcessorEditor.cpp`, read while building. | `setConstrainer()` first, then `setResizable()`; a test that the editor is resizable from its constructor. |
 | **`getScaleFactor()` is deprecated** | JUCE 9.0.5 deprecates `Component::getScaleFactor()`, so a test reading the zoom with it fails `-Werror` (task 3). | The build. | Read the transform: `getTransform().mat00`. |
+| **A hypothesis the source contradicts** | Task 1 wrote that the manual describes no keyboard (UI1); its p. 29 describes a 5-octave keyboard with pitch and mod wheels. PLAN.md's scope repeated the reason (task 4). | Reading the manual's whole text for the layout. | Read the source whole before writing "it says nothing"; correct the inventory, the write-up and the plan in one change, and keep the old hypothesis visible as corrected. |
+| **A PDF fetched as text** | A web fetch of the manual came back as undecoded bytes, and the agent reading it reported nothing (task 4). | The empty report. | Save the PDF and run `pdftotext -layout` on it locally; search the text. |
+| **One readout placed twice** | Candidate C placed the meter and Voices in its header and again in its mixer row (task 4). | The reach test: every item exactly once. | Panel functions that place only their own items; shared ones placed by the arrangement. |
 | **No modal loop in the test runner** | `MessageManager::runDispatchLoopUntil()` exists only with `JUCE_MODAL_LOOPS_PERMITTED`, off in our targets (task 1). | The report didn't compile. | On macOS, run the main run loop (`CFRunLoopRunInMode`), which JUCE's queue, timers and drawing use; the probe turns the option on for itself. |
 
 ## Checklist (stage 1)
 
 - [ ] The task's hand-offs read in PLAN.md; each is a requirement in the prototype.
+- [ ] The manual's text read whole (extracted with `pdftotext`) for what the task asks, before an earlier hypothesis is relied on.
 - [ ] Sylenth1's evidence in the inventory as text (no screenshot or graphic in the repo); JUCE 9.0.5 read in `external/JUCE` and recorded in the write-up.
 - [ ] The generic part on the toy model in `tests/gui/`, the editor on the real processor in `tests/plugin/`, in front of the previous task's plugin, unchanged.
 - [ ] Every candidate a setting; what needs a window or a JUCE option measured in a hidden report or a probe of its own.
