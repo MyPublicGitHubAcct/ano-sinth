@@ -29,6 +29,9 @@ public:
     void drawPopupMenuSectionHeader(juce::Graphics& g, const juce::Rectangle<int>& area,
                                     const juce::String& sectionName) override;
     juce::Font getTextButtonFont(juce::TextButton& button, int buttonHeight) override;
+    /// An editor's corner (docs/gui/resizing.md#as-built): three rules in
+    /// the panel's edge colour, the accent under the mouse.
+    void drawCornerResizer(juce::Graphics& g, int w, int h, bool isMouseOver, bool isMouseDragging) override;
 
 private:
     const Theme* look;

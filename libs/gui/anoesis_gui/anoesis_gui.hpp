@@ -25,6 +25,7 @@
 #include "core/library.hpp"
 #include "displays/displays.hpp"
 #include "refresh/refresher.hpp"
+#include "sizing/zoom.hpp"
 #include "testing/headless.hpp"
 #include "theme/theme.hpp"
 #include "theme/theme_look.hpp"

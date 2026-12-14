@@ -168,6 +168,15 @@ void ThemedKeyboard::drawBlackNote(int /*note*/, juce::Graphics& g, juce::Rectan
 }
 
 // ---------------------------------------------------------------------------
+// The scales
+
+const anoesis::gui::ScaleRange& editorScales()
+{
+    static const anoesis::gui::ScaleRange range;
+    return range;
+}
+
+// ---------------------------------------------------------------------------
 // The wheels
 
 int bendOf(float position) noexcept
@@ -234,26 +243,27 @@ PluginEditor::PluginEditor(PluginProcessor& p)
       keyboard(keyState, look),
       bend(look, "Pitch", true),
       mod(look, "Mod", false),
-      refresher(*this),
+      refresher(designView),
       timer([this] { (void)tick(); })
 {
     setLookAndFeel(&lookAndFeel);
+    addAndMakeVisible(designView);
 
     controls.reserve(table.size());
     for (std::size_t row = 0; row < table.size(); ++row)
     {
         controls.push_back(controlFor(table, row, look));
-        addAndMakeVisible(*controls.back());
+        designView.addAndMakeVisible(*controls.back());
         refresher.add(*controls.back());
     }
-    addAndMakeVisible(meter);
+    designView.addAndMakeVisible(meter);
     refresher.add(meter);
 
     // The keyboard plays through the processor's queue; it shows only its
     // own keys, not a host's (docs/gui/editor.md, recommendation 6).
     keyboard.setWantsKeyboardFocus(false);
     keyState.addListener(this);
-    addChildComponent(keyboard);
+    designView.addChildComponent(keyboard);
 
     bend.onMove = [this](float position)
     {
@@ -263,8 +273,8 @@ PluginEditor::PluginEditor(PluginProcessor& p)
     {
         plugin->wheelState().setMod(modOf(position));
     };
-    addChildComponent(bend);
-    addChildComponent(mod);
+    designView.addChildComponent(bend);
+    designView.addChildComponent(mod);
 
     keysButton.setClickingTogglesState(false);
     keysButton.onClick = [this]
@@ -272,8 +282,20 @@ PluginEditor::PluginEditor(PluginProcessor& p)
         plugin->showKeyboard(!plugin->keyboardShown());
         layOut(plugin->keyboardShown());
     };
-    addAndMakeVisible(keysButton);
+    designView.addAndMakeVisible(keysButton);
 
+    sizesButton.setButtonText("Size");
+    sizesButton.onClick = [this]
+    {
+        sizeMenu().showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&sizesButton).withDeletionCheck(*this));
+    };
+    designView.addAndMakeVisible(sizesButton);
+
+    // Resizable from here, as the Standalone reads it once: JUCE's corner in
+    // every format (an AU's only drag), a host's edges where it has them,
+    // each through the zoom's constrainer.
+    setConstrainer(&zoom.constrainer());
+    setResizable(true, true);
     layOut(plugin->keyboardShown());
     timer.startTimerHz(refreshHz);
 }
@@ -295,6 +317,11 @@ anoesis::gui::Refreshed PluginEditor::tick()
     {
         layOut(plugin->keyboardShown());
     }
+    // A session loaded: the editor follows its scale.
+    if (!juce::exactlyEqual(plugin->editorScale(), zoom.scale()))
+    {
+        setScale(plugin->editorScale());
+    }
     return r;
 }
 
@@ -312,21 +339,66 @@ void PluginEditor::layOut(bool keyboardShown)
     keysButton.setButtonText(keyboardShown ? "Hide keys" : "Show keys");
     keysButton.setToggleState(keyboardShown, juce::dontSendNotification);
     const int top = std::max(controlRows(controls.size()) * cellHeight, readoutHeight);
-    setSize((columns * cellWidth) + readoutWidth, top + (keyboardShown ? keysHeight : 0));
-    resized();
+    zoom.setDesignSize({(columns * cellWidth) + readoutWidth, top + (keyboardShown ? keysHeight : 0)});
+    layOutDesign();
+    setScale(plugin->editorScale());
+}
+
+void PluginEditor::setScale(float scale)
+{
+    const auto size = zoom.choose(scale);
+    setSize(size.x, size.y);
+    // Also when the size didn't change: the scale chosen is met exactly.
+    fitDesign();
+}
+
+void PluginEditor::fitDesign()
+{
+    if (getWidth() <= 0 || getHeight() <= 0 || zoom.designSize().x <= 0)
+    {
+        return;
+    }
+    plugin->setEditorScale(zoom.fit(getLocalBounds()));
+}
+
+juce::PopupMenu PluginEditor::sizeMenu()
+{
+    return anoesis::gui::sizeMenu(
+        zoom.range(), zoom.scale(), [this](float s) { setScale(s); }, [this] { (void)plugin->saveScaleAsDefault(); });
 }
 
 void PluginEditor::paint(juce::Graphics& g)
+{
+    // Under the design; a band of a pixel at most where a size rounds.
+    g.fillAll(look.colour.panel);
+}
+
+void PluginEditor::resized()
+{
+    fitDesign();
+}
+
+void PluginEditor::Design::paint(juce::Graphics& g)
+{
+    editor->paintDesign(g);
+}
+
+void PluginEditor::Design::resized()
+{
+    editor->layOutDesign();
+}
+
+void PluginEditor::paintDesign(juce::Graphics& g)
 {
     g.fillAll(look.colour.panel);
     if (keysShown)
     {
         g.setColour(look.colour.background);
-        g.fillRect(getLocalBounds().removeFromBottom(keysHeight));
+        g.fillRect(designView.getLocalBounds().removeFromBottom(keysHeight));
     }
 }
 
-void PluginEditor::resized()
+void PluginEditor::layOutDesign()
 {
     for (std::size_t i = 0; i < controls.size(); ++i)
     {
@@ -348,12 +420,14 @@ void PluginEditor::resized()
     }
     auto side = juce::Rectangle<int>(columns * cellWidth, 0, readoutWidth, readoutHeight).reduced(5);
     keysButton.setBounds(side.removeFromBottom(24));
+    side.removeFromBottom(6);
+    sizesButton.setBounds(side.removeFromBottom(24));
     side.removeFromBottom(8);
     meter.setBounds(side);
 
     if (keysShown)
     {
-        auto strip = getLocalBounds().removeFromBottom(keysHeight).reduced(6);
+        auto strip = designView.getLocalBounds().removeFromBottom(keysHeight).reduced(6);
         bend.setBounds(strip.removeFromLeft(wheelWidth));
         strip.removeFromLeft(6);
         mod.setBounds(strip.removeFromLeft(wheelWidth));

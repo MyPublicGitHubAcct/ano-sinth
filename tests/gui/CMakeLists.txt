@@ -11,6 +11,9 @@ target_sources(anoesis_gui_tests PRIVATE
     theme_test.cpp
     interaction_test.cpp
     controls_test.cpp
+    # M1.11 task 3, stage 2: the zoom, the constrainer and the size menu as
+    # decided (docs/gui/resizing.md#as-built).
+    zoom_test.cpp
     # M1.11 task 3, stage 1: resizing and high DPI on a toy design
     # (docs/gui/resizing.md). The probe plugin and host in resize/ are a
     # project of their own, built by their script, not part of this build.

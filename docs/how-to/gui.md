@@ -7,7 +7,7 @@ GUI work (M1.11) is the editor Brutalis is played and edited through: a componen
 
 This guide is the GUI-specific part of the process. Read [the common process](component-process.md) and [the interop guide](interop.md) first (the library/plugin split, front ends on the previous task's plugin, threads named for every operation); this guide doesn't repeat them.
 
-Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)), by task 2's stages 1 and 2 ([design.md](../gui/design.md)) and by task 3's stage 1 ([resizing.md](../gui/resizing.md)). Each later task adds to it.
+Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)), by task 2's stages 1 and 2 ([design.md](../gui/design.md)) and by task 3's stages 1 and 2 ([resizing.md](../gui/resizing.md)). Each later task adds to it.
 
 ## What is different about GUI work
 
@@ -83,6 +83,7 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 
 - **What `libs/gui` gives** (task 1, [editor.md](../gui/editor.md#as-built)): `ControlTable`, the indexed model a control is bound through, with each row's full name and a parse of typed text; `LiveComponent`, a component whose `update()` reads what it shows and says whether it changed; `Refresher`, the editor's tick, which repaints up to 16 changed components each and past that their union once; and `headless::`, the harness (`render`, `dragBy`, `click`, `wheel`, `doubleClick`).
 - **And since task 2** ([design.md](../gui/design.md#as-built)): `Theme`, the palette, sizes, shapes and typefaces a product passes in, with `contrastFailures()`; `ThemeLook`, the `LookAndFeel` for what JUCE draws (menus, buttons, labels); `Interaction`, the numbers of the decided mouse rules, and `Gesturer`, the rules themselves; `Control` and its five kinds (`Knob`, `Fader`, `Stepper`, `Toggle`, `MenuButton`), each readable by a screen reader; and the displays: `LcdPanel`, `Meter`, `Wheel`, `Panel`, and `paintKey()` for a keyboard drawn by the product.
+- **And since task 3** ([resizing.md](../gui/resizing.md#as-built)): `Zoom`, which holds an editor's one design at 100 % and draws it under a transform, a chosen scale met exactly and any other size fitted; `ScaleConstrainer`, the limits and the design's aspect for JUCE's corner and a host; `ScaleRange`, the scales allowed (75–200 %, steps of 25 %) and its clamp; `sizeMenu()`, the steps and "Set as default"; and `ThemeLook`'s corner. Nothing below the editor knows the zoom, so a new component needs nothing for it.
 - **A new component that shows something live** derives from `LiveComponent`, reads its value only in `update()`, never repaints itself there, and is added to the editor's `Refresher`. It listens to nothing.
 - **Its tests draw it headless** with `headless::render()` (the software renderer, the same on every platform) and check what the image contains: `colourAt()` where something must be drawn, `differingPixels()` between two states. They drive it with `headless::dragBy()` and `doubleClick()`, on a toy model of their own.
 - **The editor's tests on the processor**: the sound to the bit with the editor open and ticked; every row reachable; a host's change shown at the next tick; the gestures in order; anything the editor sends to the block compared, to the bit, with a host sending the same; editors opened and closed while playing, under `tsan`.
@@ -114,6 +115,7 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 - **A colour against two backgrounds.** A held key must stand out from white keys and black keys at once, so its luminance has a window (about 0.16–0.24 for 3:1 each way). Check such pairs before drawing (task 2).
 - **The editor may not transform itself.** JUCE asserts in `editorResized()` unless the editor's transform is the host's; a zoom goes on a child (task 3).
 - **A host may not resize the editor at all.** A JUCE AU takes no size from its host; only the editor's corner or its own `setSize()` resize it. The Standalone reads `isResizable()` once, when its window is made (task 3).
+- **A scale that rounds to the same size.** `setSize()` with the editor's own size calls no `resized()`, so a scale chosen by a menu or a session is fitted after `setSize()` as well, or the editor keeps the old one (task 3).
 - **A JUCE option is per binary.** Measure it in a probe of its own, not in the test runner the rest of the suite shares.
 
 ## Pitfalls
@@ -137,6 +139,8 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 | **A host's state isn't the plugin's** | The probe host read the editor's size from `getStateInformation()` and got nothing: JUCE's VST3 and AU hosts wrap the plugin's own state in theirs (task 3). | Every row read 0 × 0. | Talk through something both sides share (the process's environment), or parse the host format's wrapper. |
 | **A timing of nothing** | The placeholder's `resized()` timed at 0.6 µs for 220 controls: it gives each the same bounds, and JUCE returns at once (task 3). | The number was too small for 220 calls. | Time the work a resize really does: bounds that change. |
 | **JUCE's fixed aspect picks a side** | A corner that moves both edges keeps the side that grew more; 760 × 500 became 1077 × 500, not 760 × 353 (task 3). | The constrainer's test. | Expect JUCE's rule, or constrain from one side. |
+| **The constrainer after the corner** | `setConstrainer()` decides whether a host may resize the editor from the constrainer's limits; in the constructor the design's size isn't known, so they are equal, and called after `setResizable(true, true)` it turns a host's resizing off (task 3). | JUCE's `juce_AudioProcessorEditor.cpp`, read while building. | `setConstrainer()` first, then `setResizable()`; a test that the editor is resizable from its constructor. |
+| **`getScaleFactor()` is deprecated** | JUCE 9.0.5 deprecates `Component::getScaleFactor()`, so a test reading the zoom with it fails `-Werror` (task 3). | The build. | Read the transform: `getTransform().mat00`. |
 | **No modal loop in the test runner** | `MessageManager::runDispatchLoopUntil()` exists only with `JUCE_MODAL_LOOPS_PERMITTED`, off in our targets (task 1). | The report didn't compile. | On macOS, run the main run loop (`CFRunLoopRunInMode`), which JUCE's queue, timers and drawing use; the probe turns the option on for itself. |
 
 ## Checklist (stage 1)

@@ -9,6 +9,7 @@
 #include "core/library.cpp"
 #include "displays/displays.cpp"
 #include "refresh/refresher.cpp"
+#include "sizing/zoom.cpp"
 #include "testing/headless.cpp"
 #include "theme/theme.cpp"
 #include "theme/theme_look.cpp"

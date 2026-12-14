@@ -20,6 +20,7 @@ std::vector<float> initialCells(const InstanceSettings& settings)
     v[cellIndex(Cell::drift)] = s.driftCents;
     v[cellIndex(Cell::realtime)] = static_cast<float>(s.realtime);
     v[cellIndex(Cell::render)] = static_cast<float>(s.render);
+    v[cellIndex(Cell::scale)] = 1.0f;
     for (std::size_t slot = 0; slot < destinationMenus; ++slot)
     {
         v[cellIndex(Cell::destination, slot)] = static_cast<float>(mod::Destination::none);
@@ -67,7 +68,7 @@ std::vector<std::pair<std::string, std::string>> names()
         all.emplace_back(menusSection, miscSourceName(m));
     }
     all.emplace_back(menusSection, linkName);
-    for (const auto n : {soloName, partName, pageName, keyboardName})
+    for (const auto n : {soloName, partName, pageName, keyboardName, scaleName})
     {
         all.emplace_back(interfaceSection, n);
     }

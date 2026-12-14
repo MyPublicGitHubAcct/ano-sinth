@@ -59,6 +59,19 @@ void ThemeLook::drawPopupMenuSectionHeader(juce::Graphics& g, const juce::Rectan
                                       static_cast<float>(text.getWidth()), 1.5f));
 }
 
+void ThemeLook::drawCornerResizer(juce::Graphics& g, int w, int h, bool isMouseOver, bool isMouseDragging)
+{
+    const auto width = static_cast<float>(w);
+    const auto height = static_cast<float>(h);
+    const float thickness = std::max(1.5f, std::min(width, height) * 0.075f);
+    g.setColour((isMouseOver || isMouseDragging) ? look->colour.accent : look->colour.panelEdge);
+    for (int i = 1; i <= 3; ++i)
+    {
+        const float f = 0.25f * static_cast<float>(i);
+        g.drawLine(width * f, height, width, height * f, thickness);
+    }
+}
+
 juce::Font ThemeLook::getTextButtonFont(juce::TextButton& /*button*/, int buttonHeight)
 {
     return look->captionFont().withHeight(std::min(look->size.caption, static_cast<float>(buttonHeight) * 0.6f));

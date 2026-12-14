@@ -1,0 +1,7 @@
+# Brutalis's editor's persisted names outside the session: "<kind> <name>",
+# one per line. Permanent once released (docs/gui/resizing.md#as-built): the
+# per-user settings file holds them. Never remove, rename or reuse one; a new
+# name is added here in the same change that adds it. The session's own
+# names are in session_names.txt. tests/plugin/editor_test.cpp checks the
+# plugin's names against this list.
+setting default_scale

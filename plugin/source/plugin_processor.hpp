@@ -181,6 +181,14 @@ public:
     [[nodiscard]] std::size_t selectedPart() const noexcept;
     [[nodiscard]] std::size_t stepPage() const noexcept;
     [[nodiscard]] bool keyboardShown() const noexcept;
+    /// The editor's zoom (M1.11 task 3, docs/gui/resizing.md#as-built), kept
+    /// in editorScales()'s range. The editor sets it from its size; a session
+    /// keeps it. No event: the interface's alone.
+    void setEditorScale(float scale);
+    [[nodiscard]] float editorScale() const noexcept;
+    /// The editor's scale as the user's default for new instances ("Set as
+    /// default"). False if the file couldn't be written.
+    bool saveScaleAsDefault();
     [[nodiscard]] anoesis::dsp::modulation::Destination destination(std::size_t slot) const noexcept;
     [[nodiscard]] anoesis::dsp::modulation::Source miscSource(std::size_t misc) const noexcept;
 

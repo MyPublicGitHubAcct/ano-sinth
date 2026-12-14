@@ -180,6 +180,8 @@ PluginProcessor::PluginProcessor(Options options)
     {
         (void)link.pair(a, b);
     }
+    // A new instance's editor: the user's default scale.
+    setEditorScale(store->defaultScale());
     // A new instance's locks: the user's defaults.
     (void)lockSet.setText(store->defaultLocks());
     // A MIDI program change's load, sized once: the audio thread fills it.
@@ -1201,6 +1203,21 @@ bool PluginProcessor::keyboardShown() const noexcept
     return cells.get(cellIndex(Cell::keyboardHidden)) < 0.5f;
 }
 
+void PluginProcessor::setEditorScale(float scale)
+{
+    cells.set(cellIndex(Cell::scale), editorScales().clamp(scale));
+}
+
+float PluginProcessor::editorScale() const noexcept
+{
+    return cells.get(cellIndex(Cell::scale));
+}
+
+bool PluginProcessor::saveScaleAsDefault()
+{
+    return store->saveDefaultScale(editorScale());
+}
+
 anoesis::dsp::modulation::Destination PluginProcessor::destination(std::size_t slot) const noexcept
 {
     return static_cast<anoesis::dsp::modulation::Destination>(
@@ -1359,6 +1376,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     ui.addNumber(std::string{session::partName}, static_cast<double>(cells.get(cellIndex(Cell::partSelect))));
     ui.addNumber(std::string{session::pageName}, static_cast<double>(cells.get(cellIndex(Cell::stepPage))));
     ui.addNumber(std::string{session::keyboardName}, keyboardShown() ? 0.0 : 1.0);
+    ui.addNumber(std::string{session::scaleName}, static_cast<double>(editorScale()));
 
     const auto s = settings();
     auto& own = state.add(std::string{session::settingsSection});
@@ -1426,6 +1444,8 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
     std::size_t part = 0;
     std::size_t page = 0;
     bool keyboardOn = true;
+    // A session from before the scale was kept: the user's default.
+    float scale = store->defaultScale();
     if (const auto* section = state.find(session::interfaceSection))
     {
         for (const auto& e : section->entries)
@@ -1447,6 +1467,10 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
             {
                 keyboardOn = v < 0.5f;
             }
+            else if (e.name == session::scaleName)
+            {
+                scale = static_cast<float>(section->number(e.name).value_or(static_cast<double>(scale)));
+            }
             else
             {
                 ++loadReport.unknown;
@@ -1457,6 +1481,7 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
     selectPart(part);
     showStepPage(page);
     showKeyboard(keyboardOn);
+    setEditorScale(scale);
 
     // The session's own settings; one it doesn't hold keeps the instance's.
     auto s = settings();

@@ -9,13 +9,16 @@
 // as decided in task 2 (docs/gui/design.md#as-built).
 
 #include "brutalis_theme.hpp"
+#include "instance_settings.hpp"
 #include "plugin_editor.hpp"
 #include "plugin_processor.hpp"
+#include "session_layout.hpp"
 
 #include "allocation_counter.hpp"
 #include "parameter_table.hpp"
 #include "render_script.hpp"
 
+#include <anoesis/test/golden.hpp>
 #include <anoesis_gui/anoesis_gui.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -24,15 +27,22 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <set>
+#include <sstream>
+#include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace
@@ -40,6 +50,7 @@ namespace
 
 namespace sc = anoesis::test::script;
 namespace headless = anoesis::gui::headless;
+using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinULP;
 
 constexpr int block = 64;
@@ -792,4 +803,266 @@ TEST_CASE("Editor: the wheels' positions as a bend and CC 1, the bend's centre e
     CHECK(brutalis::modOf(1.0f) == 127);
     CHECK(brutalis::modOf(0.5f) == 64);
     CHECK(brutalis::modOf(1.5f) == 127);
+}
+
+// ---------------------------------------------------------------------------
+// Resizing as decided (M1.11 task 3; docs/gui/resizing.md#as-built)
+
+namespace
+{
+
+/// Runs the size menu's item named `text`.
+void runSizeItem(brutalis::PluginEditor& editor, const juce::String& text)
+{
+    const auto menu = editor.sizeMenu();
+    for (juce::PopupMenu::MenuItemIterator it(menu); it.next();)
+    {
+        auto& item = it.getItem();
+        if (item.text == text)
+        {
+            REQUIRE(item.action != nullptr);
+            item.action();
+            return;
+        }
+    }
+    FAIL("no size item " << text);
+}
+
+/// The design's size at 100 %, as the editor holds it.
+juce::Point<int> designOf(const brutalis::PluginEditor& editor)
+{
+    return {editor.design().getWidth(), editor.design().getHeight()};
+}
+
+/// The pixels in which two images of one size differ, outside the corner
+/// (drawn on the editor at the screen's pixels, not the design's).
+std::size_t differingOutsideCorner(juce::Image a, juce::Image b, int corner)
+{
+    for (auto* image : {&a, &b})
+    {
+        image->duplicateIfShared();
+        juce::Graphics g(*image);
+        g.setColour(juce::Colours::black);
+        g.fillRect(image->getBounds().removeFromBottom(corner).removeFromRight(corner));
+    }
+    return headless::differingPixels(a, b);
+}
+
+} // namespace
+
+TEST_CASE("Editor: resizable from its constructor, by its corner and a host, at the design's aspect, 75-200 %",
+          "[plugin][editor][resize]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    brutalis::PluginEditor editor(inst.plugin());
+    CHECK(editor.isResizable());
+    const auto corners =
+        std::ranges::count_if(editor.getChildren(), [](const juce::Component* c)
+                              { return dynamic_cast<const juce::ResizableCornerComponent*>(c) != nullptr; });
+    CHECK(corners == 1);
+
+    // A new instance with no default opens at 100 %: the editor is the design.
+    const auto d = designOf(editor);
+    CHECK_THAT(editor.scale(), WithinULP(1.0f, 0));
+    CHECK(editor.getWidth() == d.x);
+    CHECK(editor.getHeight() == d.y);
+
+    auto* c = editor.getConstrainer();
+    REQUIRE(c != nullptr);
+    CHECK_THAT(c->getFixedAspectRatio(), WithinAbs(static_cast<double>(d.x) / d.y, 1e-12));
+    CHECK(c->getMinimumWidth() == anoesis::gui::sizeAt(d, 0.75f).x);
+    CHECK(c->getMaximumWidth() == anoesis::gui::sizeAt(d, 2.0f).x);
+
+    // A drag on the corner, or a host's window: the editor takes the size the
+    // constrainer gives; the zoom is the largest that fits, and the session
+    // keeps it.
+    c->setBoundsForComponent(&editor, editor.getBounds().withWidth(d.x * 3 / 2), false, false, false, true);
+    CHECK(editor.getWidth() == d.x * 3 / 2);
+    CHECK_THAT(editor.scale(), WithinAbs(1.5, 1.0 / d.y));
+    CHECK_THAT(inst.plugin().editorScale(), WithinULP(editor.scale(), 0));
+    // The design keeps its own size; nothing below the editor knows the zoom.
+    CHECK(designOf(editor) == d);
+    CHECK(editor.design().getTransform().mat00 > 1.4f);
+}
+
+TEST_CASE("Editor: the size menu's steps, and the session keeps the scale", "[plugin][editor][resize]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    brutalis::PluginEditor editor(inst.plugin());
+    const auto d = designOf(editor);
+    const auto knob = editor.control(0).getBounds();
+
+    runSizeItem(editor, "150 %");
+    CHECK_THAT(editor.scale(), WithinULP(1.5f, 0));
+    CHECK_THAT(inst.plugin().editorScale(), WithinULP(1.5f, 0));
+    CHECK(editor.getWidth() == anoesis::gui::sizeAt(d, 1.5f).x);
+    CHECK(editor.getHeight() == anoesis::gui::sizeAt(d, 1.5f).y);
+    CHECK(editor.control(0).getBounds() == knob);
+
+    // Saved with the session; a new instance's editor opens with it.
+    juce::MemoryBlock session;
+    inst.plugin().getStateInformation(session);
+    const Instance other;
+    other.plugin().setStateInformation(session.getData(), static_cast<int>(session.getSize()));
+    CHECK_THAT(other.plugin().editorScale(), WithinULP(1.5f, 0));
+    {
+        const brutalis::PluginEditor reopened(other.plugin());
+        CHECK_THAT(reopened.scale(), WithinULP(1.5f, 0));
+        CHECK(reopened.getWidth() == editor.getWidth());
+    }
+
+    // A session at 75 %, loaded behind the open editor: the next tick follows.
+    other.plugin().setEditorScale(0.75f);
+    juce::MemoryBlock small;
+    other.plugin().getStateInformation(small);
+    inst.plugin().setStateInformation(small.getData(), static_cast<int>(small.getSize()));
+    CHECK_THAT(editor.scale(), WithinULP(1.5f, 0));
+    (void)editor.tick();
+    CHECK_THAT(editor.scale(), WithinULP(0.75f, 0));
+    CHECK(editor.getWidth() == anoesis::gui::sizeAt(d, 0.75f).x);
+
+    // A scale whose size rounds to the editor's own is still met exactly, so
+    // the editor and the session agree and the next tick has nothing to do.
+    const float near = 0.7501f;
+    REQUIRE(anoesis::gui::sizeAt(d, near) == anoesis::gui::sizeAt(d, 0.75f));
+    inst.plugin().setEditorScale(near);
+    (void)editor.tick();
+    CHECK_THAT(editor.scale(), WithinULP(near, 0));
+    CHECK_THAT(editor.design().getTransform().mat00, WithinULP(near, 0));
+    CHECK_THAT(inst.plugin().editorScale(), WithinULP(near, 0));
+
+    // A scale out of the range is its nearer end.
+    inst.plugin().setEditorScale(5.0f);
+    CHECK_THAT(inst.plugin().editorScale(), WithinULP(2.0f, 0));
+    inst.plugin().setEditorScale(0.1f);
+    CHECK_THAT(inst.plugin().editorScale(), WithinULP(0.75f, 0));
+}
+
+TEST_CASE("Editor: \"Set as default\" is the scale a new instance opens at", "[plugin][editor][resize]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    {
+        brutalis::PluginEditor editor(inst.plugin());
+        runSizeItem(editor, "125 %");
+        runSizeItem(editor, "Set as default");
+    }
+    CHECK_THAT(inst.store->defaultScale(), WithinULP(1.25f, 0));
+
+    // Another instance on the same store: a new one opens at the default, and
+    // so does a session from before task 3, which holds no scale.
+    const brutalis::InstanceSettings factory;
+    const brutalis::PluginProcessor::Options options{.seed = 4, .store = inst.store.get(), .settings = factory};
+    brutalis::PluginProcessor fresh(options);
+    CHECK_THAT(fresh.editorScale(), WithinULP(1.25f, 0));
+    fresh.setEditorScale(2.0f);
+    // The corpus's session of version 2, saved before the scale was kept.
+    juce::MemoryBlock old;
+    REQUIRE(
+        juce::File(juce::String(
+                       (anoesis::test::defaultGoldenDirectory() / "sessions" / "version-2" / "init.session").string()))
+            .loadFileAsData(old));
+    fresh.setStateInformation(old.getData(), static_cast<int>(old.getSize()));
+    CHECK(fresh.lastLoad().unknown == 0);
+    CHECK_THAT(fresh.editorScale(), WithinULP(1.25f, 0));
+
+    // No default in the file, or one that isn't a number: 100 %. One out of
+    // the range: its nearer end.
+    const Instance clean;
+    CHECK_THAT(clean.plugin().editorScale(), WithinULP(1.0f, 0));
+    CHECK_THAT(clean.store->defaultScale(), WithinULP(1.0f, 0));
+    const std::array broken{
+        std::pair{std::numeric_limits<float>::quiet_NaN(), 1.0f},
+        std::pair{std::numeric_limits<float>::infinity(), 1.0f},
+        std::pair{9.0f, 2.0f},
+    };
+    for (const auto& [saved, opens] : broken)
+    {
+        CAPTURE(saved);
+        REQUIRE(clean.store->saveDefaultScale(saved));
+        clean.store->reload();
+        const brutalis::PluginProcessor::Options o{.seed = 5, .store = clean.store.get(), .settings = factory};
+        const brutalis::PluginProcessor p(o);
+        CHECK_THAT(p.editorScale(), WithinULP(opens, 0));
+    }
+}
+
+TEST_CASE("Editor: hiding the keyboard keeps the scale and the design's new aspect", "[plugin][editor][resize]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    brutalis::PluginEditor editor(inst.plugin());
+    runSizeItem(editor, "150 %");
+    editor.keyboardButton().onClick();
+    const auto d = designOf(editor);
+    CHECK_THAT(editor.scale(), WithinULP(1.5f, 0));
+    CHECK(editor.getWidth() == anoesis::gui::sizeAt(d, 1.5f).x);
+    CHECK(editor.getHeight() == anoesis::gui::sizeAt(d, 1.5f).y);
+    CHECK_THAT(editor.getConstrainer()->getFixedAspectRatio(), WithinAbs(static_cast<double>(d.x) / d.y, 1e-12));
+}
+
+TEST_CASE("Editor: at 200 % the editor draws what a display of twice the density draws", "[plugin][editor][resize]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    brutalis::PluginEditor editor(inst.plugin());
+    const auto atDensity = headless::render(editor, 2.0f);
+    runSizeItem(editor, "200 %");
+    const auto zoomed = headless::render(editor);
+    REQUIRE(zoomed.getBounds() == atDensity.getBounds());
+    CHECK(differingOutsideCorner(zoomed, atDensity, 48) == 0);
+}
+
+TEST_CASE("Editor: a knob's drag at 200 % is in the design's pixels", "[plugin][editor][resize]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    for (const float s : {1.0f, 2.0f})
+    {
+        CAPTURE(s);
+        const Instance inst;
+        brutalis::PluginEditor editor(inst.plugin());
+        inst.plugin().setEditorScale(s);
+        (void)editor.tick();
+        const std::size_t r = row("filter_control.cutoff");
+        auto& knob = editor.control(r);
+        REQUIRE(knob.role() == anoesis::gui::Control::Role::knob);
+        const float before = inst.plugin().parameter(r).getValue();
+        // 50 px of the editor, towards the middle of the range.
+        const float dy = before > 0.5f ? 50.0f : -50.0f;
+        const auto centre = editor.getLocalPoint(&knob, knob.getLocalBounds().getCentre().toFloat());
+        const auto from = knob.getLocalPoint(&editor, centre);
+        const auto to = knob.getLocalPoint(&editor, centre.translated(0.0f, dy));
+        headless::dragBy(knob, from, to.y - from.y);
+        const float moved = std::abs(inst.plugin().parameter(r).getValue() - before);
+        CHECK_THAT(moved, WithinAbs(0.2 / s, 1e-4));
+    }
+}
+
+TEST_CASE("Editor: the scale's names are in the tracked lists", "[plugin][editor][resize]")
+{
+    CHECK(brutalis::session::scaleName == "ui.scale");
+    CHECK(brutalis::SettingsStore::defaultScaleKey == "default_scale");
+    std::ifstream file{anoesis::test::defaultGoldenDirectory() / "parameters" / "editor_names.txt"};
+    REQUIRE(file.good());
+    std::set<std::pair<std::string, std::string>> list;
+    std::string line;
+    while (std::getline(file, line))
+    {
+        if (line.empty() || line.front() == '#')
+        {
+            continue;
+        }
+        std::istringstream fields{line};
+        std::pair<std::string, std::string> e;
+        fields >> e.first >> e.second;
+        list.insert(e);
+    }
+    // A new name: append "<kind> <name>" to tests/golden/parameters/editor_names.txt;
+    // one removed or renamed: names are permanent once released.
+    const std::set<std::pair<std::string, std::string>> names{
+        {"setting", std::string{brutalis::SettingsStore::defaultScaleKey}},
+    };
+    CHECK(list == names);
 }

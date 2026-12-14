@@ -127,6 +127,23 @@ bool SettingsStore::setDefaultBank(std::string_view path)
     return settings.save();
 }
 
+float SettingsStore::defaultScale() const
+{
+    const auto v = settings.number(defaultScaleKey);
+    if (!v.has_value() || !std::isfinite(*v))
+    {
+        return 1.0f;
+    }
+    return static_cast<float>(*v);
+}
+
+bool SettingsStore::saveDefaultScale(float scale)
+{
+    settings.setNumber(versionKey, 1.0);
+    settings.setNumber(defaultScaleKey, static_cast<double>(scale));
+    return settings.save();
+}
+
 void SettingsStore::reload()
 {
     settings.reload();

@@ -34,7 +34,8 @@ enum class Cell : std::uint8_t
     destination = 7,     ///< 16 cells: a slot's destination menu (a Destination as a number)
     miscSource = 23,     ///< 4 cells: a misc slot pair's source menu (a Source as a number)
     keyboardHidden = 27, ///< the editor's keyboard and wheels hidden (1) or shown (0)
-    count = 28,
+    scale = 28,          ///< the editor's zoom, 0.75 to 2 (1 is 100 %)
+    count = 29,
 };
 
 inline constexpr std::size_t cellCount = static_cast<std::size_t>(Cell::count);
@@ -51,7 +52,8 @@ inline constexpr std::size_t cellEventRoom = 3 + destinationMenus + (2 * miscMen
 }
 
 /// Every cell's value for a new instance: Solo off, part A, the first step
-/// page, `settings`, every menu at None, the keyboard shown.
+/// page, `settings`, every menu at None, the keyboard shown, the editor at
+/// 100 % (the processor then sets the user's default scale).
 [[nodiscard]] std::vector<float> initialCells(const InstanceSettings& settings);
 
 /// The session's layout: its root element, version and sections, and the
@@ -87,6 +89,9 @@ inline constexpr std::string_view pageName = "ui.step_page";
 /// The editor's keyboard and wheels hidden: 1, or 0 for shown (M1.11 task 2,
 /// docs/gui/design.md#as-built); absent in sessions before it, which show it.
 inline constexpr std::string_view keyboardName = "ui.keyboard_hidden";
+/// The editor's zoom, 1 for 100 % (M1.11 task 3, docs/gui/resizing.md#as-built);
+/// absent in sessions before it, which open at the user's default.
+inline constexpr std::string_view scaleName = "ui.scale";
 inline constexpr std::string_view tuneName = "settings.master_tune";
 inline constexpr std::string_view driftName = "settings.drift";
 inline constexpr std::string_view realtimeName = "settings.oversampling.realtime";

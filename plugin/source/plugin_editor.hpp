@@ -80,18 +80,25 @@ private:
     const anoesis::gui::Theme* look;
 };
 
+/// The scales Brutalis's editor may take (docs/gui/resizing.md#as-built):
+/// 75 % to 200 % for a drag, the size menu's steps of 25 %.
+[[nodiscard]] const anoesis::gui::ScaleRange& editorScales();
+
 /// The pitch wheel's position as a bend, 0 to 16383, its centre ½ exactly 8192.
 [[nodiscard]] int bendOf(float position) noexcept;
 /// The mod wheel's position as CC 1, 0 to 127.
 [[nodiscard]] int modOf(float position) noexcept;
 
-/// Brutalis's editor (M1.11 tasks 1 and 2; docs/gui/editor.md#as-built,
-/// docs/gui/design.md#as-built): a control per row in Brutalis's theme (a
-/// knob for a continuous row, a switch, a stepper, a menu for a choice), the
-/// readouts, and a keyboard with pitch and mod wheels that a button hides; a
-/// placeholder layout until task 4. It registers nothing with the processor
-/// and keeps no state the processor needs: everything it shows it reads on
-/// its tick, at 30 Hz, and every edit is a processor call.
+/// Brutalis's editor (M1.11 tasks 1 to 3; docs/gui/editor.md#as-built,
+/// docs/gui/design.md#as-built, docs/gui/resizing.md#as-built): a control per
+/// row in Brutalis's theme (a knob for a continuous row, a switch, a stepper,
+/// a menu for a choice), the readouts, and a keyboard with pitch and mod
+/// wheels that a button hides; a placeholder layout until task 4. Every one
+/// is in the design, the editor's one child, laid out once at 100 % and
+/// drawn under the zoom: the editor's corner, a host's window and the size
+/// menu set the scale, which the session keeps. It registers nothing with the
+/// processor and keeps no state the processor needs: everything it shows it
+/// reads on its tick, at 30 Hz, and every edit is a processor call.
 class PluginEditor final : public juce::AudioProcessorEditor, private juce::MidiKeyboardState::Listener
 {
 public:
@@ -104,8 +111,8 @@ public:
     PluginEditor& operator=(PluginEditor&&) = delete;
     ~PluginEditor() override;
 
-    /// One refresh, as the timer calls it: every control, the readouts, and
-    /// whether the keyboard is shown.
+    /// One refresh, as the timer calls it: every control, the readouts,
+    /// whether the keyboard is shown, and the session's scale.
     anoesis::gui::Refreshed tick();
 
     [[nodiscard]] const anoesis::gui::Theme& theme() const noexcept
@@ -147,18 +154,61 @@ public:
         return keysShown;
     }
 
+    /// The editor's zoom (the session's, at the last tick or resize).
+    [[nodiscard]] float scale() const noexcept
+    {
+        return zoom.scale();
+    }
+    /// The editor at a scale (kept in editorScales()), as the size menu sets
+    /// one; the session follows.
+    void setScale(float scale);
+    /// The design: every control, at 100 %, under the zoom.
+    [[nodiscard]] const juce::Component& design() const noexcept
+    {
+        return designView;
+    }
+    /// The size menu: the steps, the current one ticked, "Set as default".
+    [[nodiscard]] juce::PopupMenu sizeMenu();
+    /// The button that shows it (task 5 moves it into the editor's menu).
+    [[nodiscard]] juce::TextButton& sizeButton() noexcept
+    {
+        return sizesButton;
+    }
+
     void paint(juce::Graphics& g) override;
     void resized() override;
 
 private:
+    /// The editor's one child: the design, under the zoom. It draws and lays
+    /// out the editor's own.
+    class Design final : public juce::Component
+    {
+    public:
+        explicit Design(PluginEditor& e) : editor(&e) {}
+
+        void paint(juce::Graphics& g) override;
+        void resized() override;
+
+    private:
+        PluginEditor* editor;
+    };
+
+    void paintDesign(juce::Graphics& g);
+    void layOutDesign();
+    /// The design fitted to the editor's bounds, and the session told the
+    /// scale.
+    void fitDesign();
     void handleNoteOn(juce::MidiKeyboardState* source, int channel, int note, float velocity) override;
     void handleNoteOff(juce::MidiKeyboardState* source, int channel, int note, float velocity) override;
-    /// Shows or hides the keyboard and the wheels, and sizes the editor.
+    /// Shows or hides the keyboard and the wheels, and sizes the design and
+    /// the editor at the session's scale.
     void layOut(bool keyboardShown);
 
     PluginProcessor* plugin;
     anoesis::gui::Theme look; ///< first: every component holds it
     anoesis::gui::ThemeLook lookAndFeel;
+    Design designView{*this};
+    anoesis::gui::Zoom zoom{designView, editorScales()};
     EditorControls table;
     std::vector<std::unique_ptr<anoesis::gui::Control>> controls;
     ReadoutDisplay meter;
@@ -167,6 +217,7 @@ private:
     anoesis::gui::Wheel bend;
     anoesis::gui::Wheel mod;
     juce::TextButton keysButton;
+    juce::TextButton sizesButton;
     bool keysShown = true;
     anoesis::gui::Refresher refresher;
     bool refusing = false; ///< inside a refused press's own note-off

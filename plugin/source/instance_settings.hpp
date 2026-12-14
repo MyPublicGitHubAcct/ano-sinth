@@ -44,7 +44,8 @@ struct InstanceSettings
 /// InstanceSettings{}) and MIDI control (docs/interop/midi-control.md#as-built):
 /// the CC map, "respond to CCs" and pickup; and the default locks
 /// (docs/interop/locking.md#as-built); and program change's two switches
-/// (docs/interop/program-change.md#as-built). One store per process (the
+/// (docs/interop/program-change.md#as-built); and the editor's default scale
+/// (docs/gui/resizing.md#as-built). One store per process (the
 /// processors share the user's), so its map is live in every instance.
 /// Thread-safe; the audio thread only reads the map and the switches and
 /// completes a learn.
@@ -135,6 +136,13 @@ public:
     bool setContentFolder(std::string_view path);
     bool setDefaultBank(std::string_view path);
 
+    /// The scale a new instance's editor opens at (M1.11 task 3), as "Set as
+    /// default" wrote it; 1 (100 %) if none, or if it isn't a number. The
+    /// processor keeps it in the editor's range.
+    [[nodiscard]] float defaultScale() const;
+    /// Writes it now. False if the file couldn't be written.
+    bool saveDefaultScale(float scale);
+
     [[nodiscard]] const juce::File& file() const noexcept
     {
         return settings.file();
@@ -154,6 +162,7 @@ public:
     static constexpr std::string_view locksKey = "default_locks";
     static constexpr std::string_view contentFolderKey = "content_folder";
     static constexpr std::string_view defaultBankKey = "default_bank";
+    static constexpr std::string_view defaultScaleKey = "default_scale";
 
 private:
     void readMidi();

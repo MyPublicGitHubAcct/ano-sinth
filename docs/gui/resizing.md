@@ -5,9 +5,9 @@ M1.11 task 3: how Brutalis's editor meets a size. It covers whether one fixed de
 - **Theory:** logical and physical pixels; a display's density and an editor's zoom; a transform against a layout; constraining a size; how each plugin format sizes a view.
 - **The evidence:** what Sylenth1's sources say about its resizable GUI (inventory §13, UI14–UI19); what JUCE 9.0.5's editor, constrainer and VST3, AU and Standalone wrappers do, read in `external/JUCE`; what pluginval 1.0.4 does with an editor.
 - **The prototype:** a toy editor of libs/gui's own components in a frame that scales by a transform or by a fresh layout, under free, fixed-aspect or stepped sizing; Brutalis's editor measured at each scale; a probe plugin and host that resize through each format's wrapper.
-- **What it measured**, **the recommendations** for the project owner, and what this pushes on.
+- **What it measured**, **the recommendations** for the project owner, the decision, **what was built** in stage 2, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-13): the evidence gathered, the candidates measured, the crops rendered for the owner ([the comparison](https://claude.ai/artifact/DE7RawLgpwLyH3vn5xCm9q), private; the images are not in the repo). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-13)).
+**Status:** stage 1 done (2026-12-13): the evidence gathered, the candidates measured, the crops rendered for the owner ([the comparison](https://claude.ai/artifact/DE7RawLgpwLyH3vn5xCm9q), private; the images are not in the repo). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-13)). Stage 2 is done (2026-12-13, [as built](#as-built)): the zoom, its constrainer and the size menu in `libs/gui`, and Brutalis's editor resizable from 75 % to 200 %, its scale kept per session with a per-user default.
 
 ## Theory
 
@@ -256,6 +256,76 @@ The project owner chose every recommendation (Decisions log), the four choices i
 - **`libs/gui`:** a scaled holder (the design as a child under `AffineTransform::scale`, fit to its parent); a constrainer with the limits, the fixed aspect and a list of steps for a menu; nothing in the components.
 - **`plugin/`:** the editor resizable from its constructor with the corner and the constrainer; its layout (task 4) inside the holder; the scale as a session cell and the default in `SettingsStore`; the size menu's entries for task 5.
 - **Tests,** each first against an inert stub: recommendation 8.
+
+## As built
+
+Stage 2 (2026-12-13) built the decision. The tests were written first. Each was then run against an inert stub: a `ScaleRange` that clamps nothing; `fitScale()`, `sizeAt()` and `scaleText()` that give 1, the design's size and nothing; a constrainer that only records the design; a `Zoom` that never transforms its design; a size menu with no items; JUCE's own corner; a settings store with no default that saves nothing; a processor whose scale is always 1; and an editor that is not resizable and always at 100 %. What failed:
+- **the library's:** all 7 new cases.
+- **the plugin's:** 6 of the 7 new editor cases. The one that passed, "the scale's names are in the tracked lists", checks the names `ui.scale` and `default_scale`, which are constants in the headers; a stub can't change them.
+
+As in task 2, the stubs ran after the code was written, not before it: they were written first, but the run waited until the real code built.
+
+Then 25 deliberate breaks were each built alone, and all 25 failed at least one test:
+- **in the zoom** ([zoom.cpp](../../libs/gui/anoesis_gui/sizing/zoom.cpp)):
+  - a scale that isn't a number kept;
+  - the fit by the larger ratio;
+  - no fixed aspect;
+  - the upper limit at the lower end;
+  - a chosen scale not met exactly;
+  - the design not centred;
+  - a fitted scale not kept in the range;
+  - the design laid out at the zoom;
+  - no step ticked;
+  - no "Set as default";
+  - every step's item choosing the first step.
+- **in the theme:** the corner always in the accent.
+- **in the settings and the processor:**
+  - the default scale saved as 1;
+  - the processor's scale not clamped;
+  - a new instance not at the default;
+  - the scale not saved with the session;
+  - an older session at 100 %, not the default;
+  - the session's scale not restored.
+- **in the editor:**
+  - the tick not following the session;
+  - not resizable;
+  - the constrainer not the zoom's;
+  - a resize not telling the session;
+  - the keyboard's toggle at 100 %;
+  - "Set as default" saving nothing;
+  - a chosen scale not fitted when the editor's size doesn't change.
+
+**One break first went uncaught and closed a test gap: a chosen scale not fitted when the editor's size doesn't change.** Two scales can round to the same size (0.75 and 0.7501 both give the design's size at 75 %). Without the fit, `setSize()` changes nothing, so `resized()` never runs: the design stays at the old scale, and the session's scale and the editor's differ at every tick, so each tick sets the scale again. The test now loads 0.7501 behind an editor at 75 % and checks that the editor, its design's transform and the session all hold 0.7501 after one tick. Four breaks first failed to compile (each left a parameter unused, which `-Werror` refuses), and one missed its text in the source; they were rewritten in forms that build.
+
+**What the build found.**
+- **`Component::getScaleFactor()` is deprecated** in JUCE 9.0.5, which `-Werror` makes an error. The tests read the zoom from the design's transform (`getTransform().mat00`).
+- **`setConstrainer()` goes before `setResizable()`.** `setConstrainer()` decides whether a host may resize the editor from the constrainer's limits, and in the constructor the design's size isn't known yet, so the limits are equal (0 × 0). Called after `setResizable(true, true)`, it would turn a host's resizing off. JUCE's corner follows either order.
+- **A host may give a size off the aspect** (a VST3 host that ignores `checkSizeConstraint()`). The design is then fitted at the largest scale in the range that fits and centred on whole pixels, with the panel's colour around it. Each side is rounded at a fractional scale, so the band is never more than a pixel when the aspect is kept.
+
+**What changed from the plan.**
+- **The size menu has a button of its own for now,** "Size", above the keyboard's hide button in the placeholder layout. Task 5 moves its items into the editor's menu. The items come from `sizeMenu()` in `libs/gui`, so the move changes only where they are shown.
+- **An older session without `ui.scale` opens at the user's default,** not at 100 %: the scale wasn't chosen for that project, so the user's choice for a new instance stands.
+- **Every scale is kept in the range** on every way in: the menu, a drag, a session, a default file. A scale that isn't a number becomes 1, and one past an end becomes that end.
+- **The per-user default is a name of its own, `default_scale`,** in the settings file. It has a tracked list, [editor_names.txt](../../tests/golden/parameters/editor_names.txt), as the session's names do, because it is permanent once released.
+- **The tick follows the session's scale.** A session loaded behind an open editor resizes it at the next tick, as the keyboard's hidden state does.
+- **Hiding the keyboard keeps the scale** and changes the design's height, so the constrainer's aspect and limits follow the new design.
+
+**In `libs/gui`**, knowing nothing about Brutalis ([zoom.hpp](../../libs/gui/anoesis_gui/sizing/zoom.hpp)):
+- `ScaleRange`: the minimum, maximum and steps (75–200 %, steps of 25 %), with `clamp()`.
+- `fitScale()`, `sizeAt()` and `scaleText()` ("125 %").
+- `ScaleConstrainer`: a `ComponentBoundsConstrainer` with the design's size at the range's ends as its limits and the design's aspect fixed.
+- `Zoom`: one design, the editor's child, kept at its size at 100 % and drawn under `AffineTransform::scale`, centred. `choose()` gives the editor's size for a scale; `fit()` meets the chosen scale exactly when the area is its size, and otherwise the largest scale in the range that fits.
+- `sizeMenu()`: an item per step, the current one ticked, then "Set as default".
+- [theme_look.hpp](../../libs/gui/anoesis_gui/theme/theme_look.hpp): `ThemeLook::drawCornerResizer()`, JUCE's corner as three lines in the panel's edge colour, the accent while the mouse is over it or dragging it.
+
+**In `plugin/`**:
+- [plugin_editor.hpp](../../plugin/source/plugin_editor.hpp): the editor holds one child, `Design`, which paints and lays out what the editor did before; its `Zoom` and constrainer; resizable from the constructor, with JUCE's corner; `setScale()`, `scale()` and `sizeMenu()`; the "Size" button; the tick following the session's scale.
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp) and [session_layout.hpp](../../plugin/source/session_layout.hpp): `setEditorScale()`, `editorScale()` and `saveScaleAsDefault()` on a 29th cell, saved in the session as `ui.scale` and added to the tracked names. A new instance opens at the user's default.
+- [instance_settings.hpp](../../plugin/source/instance_settings.hpp): `defaultScale()` and `saveDefaultScale()`, under `default_scale` in the per-user file.
+
+**The tests.**
+- [tests/gui/zoom_test.cpp](../../tests/gui/zoom_test.cpp) (`[gui][zoom]`, 7 cases), on stage 1's toy design: the decided range, its clamp and arithmetic; the constrainer's limits and aspect, following the design; a chosen scale met exactly, any other size fitted in the range and centred; the zoom drawing what a display of that density draws, at 150 % and 200 %; a drag in the design's pixels; the size menu's items, tick and actions; the corner in the theme's colours, with none of JUCE's greys.
+- [tests/plugin/editor_test.cpp](../../tests/plugin/editor_test.cpp) (`[plugin][editor][resize]`, 7 cases): the editor resizable from its constructor, with one corner, the aspect and the limits, and a corner drag to 150 %; the size menu, the session's round trip, a session loaded behind the editor followed at the next tick, a scale that rounds to the same size, and the clamp; "Set as default" and a new instance opening at it, an older session at the default, and a default that is missing, not a number or out of the range; hiding the keyboard; at 200 % the editor drawing what a display of twice the density draws, outside the corner; a knob's drag at 200 %; the names in the tracked lists.
 
 ## What this pushes on
 
