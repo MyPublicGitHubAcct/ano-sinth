@@ -3,9 +3,12 @@
 
 #pragma once
 
+#include "browser.hpp"
 #include "editor_layout.hpp"
+#include "editor_menus.hpp"
 #include "editor_tables.hpp"
 #include "plugin_processor.hpp"
+#include "settings_page.hpp"
 
 #include <anoesis_gui/anoesis_gui.hpp>
 
@@ -13,8 +16,10 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -93,15 +98,21 @@ private:
 /// The mod wheel's position as CC 1, 0 to 127.
 [[nodiscard]] int modOf(float position) noexcept;
 
-/// Brutalis's editor (M1.11 tasks 1 to 4; docs/gui/editor.md#as-built,
+/// Brutalis's editor (M1.11 tasks 1 to 5; docs/gui/editor.md#as-built,
 /// docs/gui/design.md#as-built, docs/gui/resizing.md#as-built,
-/// docs/gui/layout.md#as-built): the layout decided in task 4 (A. Part view,
+/// docs/gui/layout.md#as-built, docs/gui/browser.md#as-built): the layout
+/// decided in task 4 (A. Part view,
 /// layout::editorLayout()) composed of libs/gui's components: a control per
 /// row in Brutalis's theme (a knob for a continuous row, a switch, a stepper,
 /// a menu for a choice; a slot's amount a dial alone), the 20 modulation
 /// menus, Solo, the link, Part select, the step page and the deck's tabs on
 /// the processor's cells, the readouts, the display line, and a keyboard with
-/// pitch and mod wheels that a button hides. Part select shows one part; the
+/// pitch and mod wheels that MENU hides. In the header, the browser's line
+/// (B, the page: the arrows, the rename dot, "137: Name", Browse) and MENU;
+/// over the panels, the browser's page or the settings page; on every
+/// control, panel and Part select, a menu, and on a locked control its
+/// padlock; the editor takes dropped preset and bank files; a bank's file
+/// work runs on its worker. Part select shows one part; the
 /// deck shows the arpeggiator or an effect; each follows the processor's
 /// cells at the tick. Every one is in the design, the editor's one child,
 /// laid out once at 100 % and drawn under the zoom: the editor's corner, a
@@ -114,7 +125,9 @@ class PluginEditor final : public juce::AudioProcessorEditor, private juce::Midi
 public:
     static constexpr int refreshHz = 30;
 
-    explicit PluginEditor(PluginProcessor& p);
+    /// `asker`: where file questions go; none, the system's chooser (a test
+    /// gives its own). It must outlive the editor.
+    explicit PluginEditor(PluginProcessor& p, anoesis::gui::Asker* asker = nullptr);
     PluginEditor(const PluginEditor&) = delete;
     PluginEditor& operator=(const PluginEditor&) = delete;
     PluginEditor(PluginEditor&&) = delete;
@@ -147,7 +160,12 @@ public:
     }
     [[nodiscard]] const anoesis::gui::DisplayLine& displayLine() const noexcept
     {
-        return line;
+        return display;
+    }
+    /// The tooltip's reader (JUCE's getTooltip() isn't const).
+    [[nodiscard]] anoesis::gui::DisplayLine& displayLine() noexcept
+    {
+        return display;
     }
     [[nodiscard]] const ReadoutDisplay& readouts() const noexcept
     {
@@ -165,11 +183,6 @@ public:
     [[nodiscard]] anoesis::gui::Wheel& modWheel() noexcept
     {
         return mod;
-    }
-    /// The button that hides and shows the keyboard and the wheels.
-    [[nodiscard]] juce::TextButton& keyboardButton() noexcept
-    {
-        return keysButton;
     }
     /// The keyboard and the wheels as laid out (the session's, at the last
     /// tick).
@@ -191,13 +204,64 @@ public:
     {
         return designView;
     }
-    /// The size menu: the steps, the current one ticked, "Set as default".
-    [[nodiscard]] juce::PopupMenu sizeMenu();
-    /// The button that shows it (task 5 moves it into the editor's menu).
-    [[nodiscard]] juce::TextButton& sizeButton() noexcept
+    /// MENU's Size: the steps, the current one ticked, "Set as Default".
+    [[nodiscard]] anoesis::gui::Menu sizeMenu();
+    /// MENU (M1.11 task 5), as built at its click.
+    [[nodiscard]] anoesis::gui::Menu mainMenu();
+    [[nodiscard]] juce::TextButton& menuButton() noexcept
     {
-        return sizesButton;
+        return menuOpener;
     }
+    /// Shows the keyboard and the wheels, or hides them; the session keeps
+    /// it.
+    void showKeyboard(bool shown);
+
+    // The browser, the menus and the settings page (M1.11 task 5,
+    // docs/gui/browser.md#as-built).
+
+    /// Where a menu goes: the popup at a component, asking for at least
+    /// `columns` columns. libs/gui's showMenu() unless a test catches it.
+    using MenuSink = std::function<void(anoesis::gui::Menu, juce::Component&, int)>;
+    void setMenuSink(MenuSink sink);
+    [[nodiscard]] Browser& browser() noexcept
+    {
+        return browsing;
+    }
+    [[nodiscard]] BrowserLine& browserLine() noexcept
+    {
+        return line;
+    }
+    [[nodiscard]] RenameBox& renameBox() noexcept
+    {
+        return renamer;
+    }
+    [[nodiscard]] ControlMenus& controlMenus() noexcept
+    {
+        return menusOf;
+    }
+    /// The browser's page, open or closed (none); opening it closes the
+    /// settings page.
+    void openBrowser(bool open);
+    [[nodiscard]] BrowserPage* browserPage() const noexcept
+    {
+        return page != nullptr && page->isVisible() ? page.get() : nullptr;
+    }
+    /// The settings page, open or closed (none); opening it closes the
+    /// browser's page.
+    void openSettings(bool open);
+    [[nodiscard]] SettingsPage* settingsPage() const noexcept
+    {
+        return settingsView != nullptr && settingsView->isVisible() ? settingsView.get() : nullptr;
+    }
+    /// The frame of the panel a lock panel is ("filter.a", "fx.delay": the
+    /// deck's, showing its page); none if no frame is.
+    [[nodiscard]] anoesis::gui::Panel* panelFor(std::string_view lockPanel) const;
+    /// A drag of files over the editor: whether it takes them, and the drop
+    /// (the design's own calls).
+    [[nodiscard]] bool wantsFiles(const juce::StringArray& files) const;
+    void dropFiles(const juce::StringArray& files);
+    /// Waits for the worker's file job and applies it (closing does too).
+    bool finishFileWork();
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -205,13 +269,18 @@ public:
 private:
     /// The editor's one child: the design, under the zoom. It draws and lays
     /// out the editor's own.
-    class Design final : public juce::Component
+    // A drop target is a component (JUCE finds it by walking up from the
+    // mouse) and a FileDragAndDropTarget: two bases by JUCE's design.
+    class Design final : public juce::Component, // NOLINT(misc-multiple-inheritance)
+                         public juce::FileDragAndDropTarget
     {
     public:
         explicit Design(PluginEditor& e) : editor(&e) {}
 
         void paint(juce::Graphics& g) override;
         void resized() override;
+        bool isInterestedInFileDrag(const juce::StringArray& files) override;
+        void filesDropped(const juce::StringArray& files, int x, int y) override;
 
     private:
         PluginEditor* editor;
@@ -242,8 +311,23 @@ private:
     juce::Component* componentFor(const layout::Place& place);
     /// Shows the control on the display line, as a press touches it.
     void touched(anoesis::gui::Control& c);
+    /// The menus: each control's, panel's and Part select's, the line's.
+    void connectMenus();
+    void showMenu(anoesis::gui::Menu m, juce::Component& at, int columns);
+    /// The lock marks and the learn rings, from the processor's locks and
+    /// the map's armed target.
+    void markControls();
+    /// The lock panel a frame shows now (the deck's: its page's).
+    [[nodiscard]] std::string lockPanelOf(const layout::PanelBox& box) const;
+    /// The room over the panels, for a page.
+    [[nodiscard]] juce::Rectangle<int> pageArea() const;
+    /// Each page hidden, the other left as it is.
+    void hideBrowser();
+    void hideSettings();
 
     PluginProcessor* plugin;
+    anoesis::gui::ChooserAsker chooser;
+    anoesis::gui::Asker* asker;
     anoesis::gui::Theme look; ///< first: every component holds it
     anoesis::gui::ThemeLook lookAndFeel;
     Design designView{*this};
@@ -256,13 +340,23 @@ private:
     std::vector<std::unique_ptr<anoesis::gui::Control>> cellControls; ///< by EditorCell
     std::vector<std::unique_ptr<anoesis::gui::Panel>> panels;
     ReadoutDisplay meter;
-    anoesis::gui::DisplayLine line;
+    anoesis::gui::DisplayLine display;
     juce::MidiKeyboardState keyState;
     ThemedKeyboard keyboard;
     anoesis::gui::Wheel bend;
     anoesis::gui::Wheel mod;
-    juce::TextButton keysButton;
-    juce::TextButton sizesButton;
+    anoesis::gui::Worker worker;
+    Browser browsing{*plugin, *asker, worker};
+    ControlMenus menusOf{*plugin};
+    BrowserLine line{browsing, look};
+    RenameBox renamer{browsing};
+    juce::TextButton menuOpener{"MENU"};
+    std::unique_ptr<BrowserPage> page;
+    std::unique_ptr<SettingsPage> settingsView;
+    MenuSink sink;
+    /// Shows the components' tooltips (the display line's whole notice): a
+    /// plugin's editor must make its own.
+    juce::TooltipWindow tips{this};
     std::vector<Placed> placed;
     std::vector<std::pair<const layout::PanelBox*, anoesis::gui::Panel*>> framed;
     layout::View shownView;

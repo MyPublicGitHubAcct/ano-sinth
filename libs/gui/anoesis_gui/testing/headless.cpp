@@ -110,4 +110,26 @@ void doubleClick(juce::Component& c, juce::Point<float> at)
     c.mouseDoubleClick(mouseEvent(c, at, none, at, 2, false));
 }
 
+void ScriptedAsker::openFiles(const juce::String& title, const juce::String& pattern, bool /*several*/, Files done)
+{
+    asked.add(title);
+    patterns.add(pattern);
+    done(files);
+}
+
+void ScriptedAsker::saveFile(const juce::String& title, const juce::String& pattern, const juce::File& /*suggested*/,
+                             OneFile done)
+{
+    asked.add(title);
+    patterns.add(pattern);
+    done(file);
+}
+
+void ScriptedAsker::chooseFolder(const juce::String& title, const juce::File& /*start*/, OneFile done)
+{
+    asked.add(title);
+    patterns.add({});
+    done(file);
+}
+
 } // namespace anoesis::gui::headless

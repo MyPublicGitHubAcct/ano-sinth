@@ -59,7 +59,8 @@ constexpr int menuH = 44;
 constexpr int narrowMenuW = 72; ///< a choice of two (Slope, Mode)
 constexpr int toggleW = 64;
 constexpr int toggleH = 22;
-constexpr int miniSide = 28; ///< a dial alone (a slot's amount)
+constexpr int browserLineW = 440; ///< docs/gui/browser.md, table 2: a 40-character name beside "512: "
+constexpr int miniSide = 28;      ///< a dial alone (a slot's amount)
 constexpr int slotMenuW = 94;
 constexpr int slotMenuH = 26;
 constexpr int slotW = slotMenuW + 2 + miniSide;
@@ -525,8 +526,8 @@ void arpContent(Builder& b, int x, int y, Need n)
     }
 }
 
-/// The header: the wordmark, Part select, Solo, Sync, the display line, Size
-/// and Keys.
+/// The header: the wordmark, Part select, Solo, Sync, the browser line, the
+/// display line and MENU (M1.11 task 5; Size and Keys moved into MENU).
 void header(Builder& b, int width)
 {
     const int y = margin;
@@ -539,12 +540,11 @@ void header(Builder& b, int width)
     b.put("tempo.sync", {x, y + 5, toggleW, toggleH}, any, "Sync");
     x += toggleW + gap;
     const int right = margin + width;
-    int rx = right - 56;
-    b.put(std::string(session::keyboardName), {rx, y + 4, 56, 24}, any, "Keys");
-    rx -= 56 + inner;
-    b.put(std::string(session::scaleName), {rx, y + 4, 56, 24}, any, "Size");
-    rx -= gap;
-    b.put(std::string(displayId), {x, y + 2, std::min(420, rx - x), headerH - 4}, any, {});
+    const int menuX = right - 56;
+    b.put(std::string(menuId), {menuX, y + 4, 56, 24}, any, {});
+    b.put(std::string(browserLineId), {x, y + 4, browserLineW, 24}, any, {});
+    x += browserLineW + gap;
+    b.put(std::string(displayId), {x, y + 2, menuX - gap - x, headerH - 4}, any, {});
 }
 
 void keyStrip(Builder& b, int width, int y)

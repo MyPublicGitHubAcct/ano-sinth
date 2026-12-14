@@ -12,8 +12,10 @@ add_library(brutalis_plugin_common INTERFACE)
 target_sources(brutalis_plugin_common INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/source/amp_link.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/bank_layout.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/browser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/brutalis_theme.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/editor_layout.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/editor_menus.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/editor_tables.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_feed.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_midi.cpp
@@ -30,6 +32,7 @@ target_sources(brutalis_plugin_common INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/source/preset_layout.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/reset_fade.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/session_layout.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/settings_page.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/system_clipboard.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/shims/host_points.cpp)
 target_include_directories(brutalis_plugin_common INTERFACE

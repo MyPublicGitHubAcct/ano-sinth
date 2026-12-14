@@ -663,7 +663,7 @@ TEST_CASE("Editor: editors open, edit, play and close while the audio thread pla
             editor->modWheel().move(0.2f * static_cast<float>(t));
             if (t == 4)
             {
-                editor->keyboardButton().onClick();
+                editor->showKeyboard(!inst.plugin().keyboardShown());
             }
             editor->keys().noteOff(1, 60 + t, 0.0f);
             inst.plugin().messageTick();
@@ -764,7 +764,7 @@ TEST_CASE("Editor: the keyboard and the wheels hide by a button, and the session
     CHECK(editor.bendWheel().isVisible());
     const int tall = editor.getHeight();
 
-    editor.keyboardButton().onClick();
+    REQUIRE(anoesis::gui::choose(editor.mainMenu(), {"Show Keyboard"}));
     CHECK_FALSE(inst.plugin().keyboardShown());
     CHECK_FALSE(editor.keyboardVisible());
     CHECK_FALSE(editor.bendWheel().isVisible());
@@ -819,18 +819,9 @@ namespace
 /// Runs the size menu's item named `text`.
 void runSizeItem(brutalis::PluginEditor& editor, const juce::String& text)
 {
-    const auto menu = editor.sizeMenu();
-    for (juce::PopupMenu::MenuItemIterator it(menu); it.next();)
-    {
-        auto& item = it.getItem();
-        if (item.text == text)
-        {
-            REQUIRE(item.action != nullptr);
-            item.action();
-            return;
-        }
-    }
-    FAIL("no size item " << text);
+    // MENU's Size submenu (M1.11 task 5).
+    INFO("size item " << text);
+    REQUIRE(anoesis::gui::choose(editor.mainMenu(), {"Size", text}));
 }
 
 /// The design's size at 100 %, as the editor holds it.
@@ -945,14 +936,14 @@ TEST_CASE("Editor: the size menu's steps, and the session keeps the scale", "[pl
     CHECK_THAT(inst.plugin().editorScale(), WithinULP(0.75f, 0));
 }
 
-TEST_CASE("Editor: \"Set as default\" is the scale a new instance opens at", "[plugin][editor][resize]")
+TEST_CASE("Editor: \"Set as Default\" is the scale a new instance opens at", "[plugin][editor][resize]")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     const Instance inst;
     {
         brutalis::PluginEditor editor(inst.plugin());
         runSizeItem(editor, "125 %");
-        runSizeItem(editor, "Set as default");
+        runSizeItem(editor, "Set as Default");
     }
     CHECK_THAT(inst.store->defaultScale(), WithinULP(1.25f, 0));
 
@@ -1000,7 +991,7 @@ TEST_CASE("Editor: hiding the keyboard keeps the scale and the design's new aspe
     const Instance inst;
     brutalis::PluginEditor editor(inst.plugin());
     runSizeItem(editor, "150 %");
-    editor.keyboardButton().onClick();
+    editor.showKeyboard(false);
     const auto d = designOf(editor);
     CHECK_THAT(editor.scale(), WithinULP(1.5f, 0));
     CHECK(editor.getWidth() == anoesis::gui::sizeAt(d, 1.5f).x);

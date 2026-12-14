@@ -242,6 +242,63 @@ juce::Point<float> Control::centre() const
     return getLocalBounds().toFloat().getCentre();
 }
 
+bool Control::setLocked(bool on)
+{
+    if (on == lockShown)
+    {
+        return false;
+    }
+    lockShown = on;
+    repaint();
+    return true;
+}
+
+bool Control::setLearning(bool on)
+{
+    if (on == learnShown)
+    {
+        return false;
+    }
+    learnShown = on;
+    repaint();
+    return true;
+}
+
+void Control::paintOverChildren(juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat();
+    if (learnShown)
+    {
+        paintLearnRing(g, b, *look);
+    }
+    if (lockShown)
+    {
+        paintPadlock(g, b, *look);
+    }
+}
+
+void paintPadlock(juce::Graphics& g, juce::Rectangle<float> bounds, const Theme& theme)
+{
+    const auto r = juce::Rectangle<float>{8.0f, 10.0f}.withPosition(bounds.getRight() - 9.0f, bounds.getY() + 1.0f);
+    g.setColour(theme.colour.heading);
+    g.fillRoundedRectangle(r.withTrimmedTop(4.0f), 1.0f);
+    juce::Path shackle;
+    shackle.addCentredArc(r.getCentreX(), r.getY() + 4.0f, 2.5f, 3.0f, 0.0f, -juce::MathConstants<float>::halfPi,
+                          juce::MathConstants<float>::halfPi, true);
+    g.strokePath(shackle, juce::PathStrokeType(1.4f));
+}
+
+void paintLearnRing(juce::Graphics& g, juce::Rectangle<float> bounds, const Theme& theme)
+{
+    g.setColour(theme.colour.meterOver);
+    const std::array<float, 2> dashes{4.0f, 3.0f};
+    juce::Path ring;
+    ring.addRoundedRectangle(bounds.reduced(1.0f), 3.0f);
+    juce::Path dashed;
+    juce::PathStrokeType(2.0f).createDashedStroke(dashed, ring, dashes.data(), static_cast<int>(dashes.size()));
+    g.fillPath(dashed);
+}
+
 void Control::paintFocus(juce::Graphics& g, juce::Rectangle<float> around) const
 {
     if (!focusShown)

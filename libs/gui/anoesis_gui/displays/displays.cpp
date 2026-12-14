@@ -303,6 +303,31 @@ juce::Rectangle<int> Panel::content() const
     return getLocalBounds().withTrimmedTop(28).reduced(8, 6);
 }
 
+juce::Rectangle<int> Panel::menuArea() const
+{
+    return {getWidth() - 24, 2, 20, 20};
+}
+
+void Panel::mouseDown(const juce::MouseEvent& e)
+{
+    menuPress = e.mods.isPopupMenu();
+}
+
+void Panel::mouseUp(const juce::MouseEvent& e)
+{
+    const bool menu = std::exchange(menuPress, false);
+    if (!onMenu)
+    {
+        return;
+    }
+    const auto at = e.getPosition();
+    const bool onTitle = at.y >= 0 && at.y < 24 && getLocalBounds().contains(at);
+    if ((menu && onTitle) || (!menu && menuArea().contains(at)))
+    {
+        onMenu();
+    }
+}
+
 void Panel::paint(juce::Graphics& g)
 {
     const auto& t = *look;
@@ -345,6 +370,15 @@ void Panel::paint(juce::Graphics& g)
         break;
     }
     }
+    if (onMenu)
+    {
+        // The ▼, in the title's ink.
+        const auto a = menuArea().toFloat().withSizeKeepingCentre(9.0f, 5.0f);
+        juce::Path arrow;
+        arrow.addTriangle(a.getTopLeft(), a.getTopRight(), {a.getCentreX(), a.getBottom()});
+        g.setColour(t.knob == KnobShape::slab ? c.panel : c.heading);
+        g.fillPath(arrow);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -386,6 +420,59 @@ void DisplayLine::watch(const ControlTable& table, std::size_t index)
 {
     watched = &table;
     watchedIndex = index;
+    clearNotice();
+}
+
+void DisplayLine::notify(const juce::String& text, bool warning)
+{
+    noticeText = text;
+    noticeWarns = warning;
+    setTooltip(text);
+    setDescription(text);
+    repaint();
+}
+
+void DisplayLine::clearNotice()
+{
+    if (noticeText.isEmpty())
+    {
+        return;
+    }
+    noticeText.clear();
+    noticeWarns = false;
+    setTooltip({});
+    setDescription({});
+    repaint();
+}
+
+juce::String DisplayLine::cut(const juce::String& text, const juce::Font& font, float width)
+{
+    if (juce::GlyphArrangement::getStringWidth(font, text) <= width)
+    {
+        return text;
+    }
+    const auto ellipsis = juce::String::fromUTF8("\xe2\x80\xa6");
+    // The longest start that fits with the ellipsis: halving, then a step.
+    int low = 0;
+    int high = text.length();
+    while (low < high)
+    {
+        const int mid = (low + high + 1) / 2;
+        if (juce::GlyphArrangement::getStringWidth(font, text.substring(0, mid).trimEnd() + ellipsis) <= width)
+        {
+            low = mid;
+        }
+        else
+        {
+            high = mid - 1;
+        }
+    }
+    return text.substring(0, low).trimEnd() + ellipsis;
+}
+
+std::unique_ptr<juce::AccessibilityHandler> DisplayLine::createAccessibilityHandler()
+{
+    return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::staticText);
 }
 
 bool DisplayLine::update()
@@ -418,6 +505,24 @@ void DisplayLine::paint(juce::Graphics& g)
     const auto left = text.removeFromLeft(text.getWidth() * 2 / 5);
     g.setColour(c.lcdText);
     g.drawFittedText(leftText, left, juce::Justification::centredLeft, 1, 0.8f);
+    if (noticeText.isNotEmpty())
+    {
+        // The whole line if nothing is on the left.
+        auto room = leftText.isEmpty() ? getLocalBounds().reduced(6, 0) : text;
+        if (noticeWarns)
+        {
+            const auto mark = room.removeFromLeft(14).withSizeKeepingCentre(12, 12).toFloat();
+            g.setColour(c.meterOver);
+            g.fillRoundedRectangle(mark, 2.0f);
+            g.setColour(c.lcdBack);
+            g.drawText("!", mark, juce::Justification::centred, false);
+            room.removeFromLeft(4);
+        }
+        g.setColour(noticeWarns ? c.meterOver : c.lcdText);
+        g.drawText(cut(noticeText, t.lcdFont(), static_cast<float>(room.getWidth())), room,
+                   juce::Justification::centredLeft, false);
+        return;
+    }
     if (shownName.isEmpty())
     {
         return;

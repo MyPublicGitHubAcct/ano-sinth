@@ -544,6 +544,38 @@ TEST_CASE("bank file: preset files into consecutive slots, a refused one taking 
     CHECK(io::samePreset(bank.presets[4], before.presets[4]));
 }
 
+TEST_CASE("bank file: preset files decoded, then placed, as one load places them", "[interop][bank-file]")
+{
+    const auto layout = toyLayout();
+    const auto a = io::encodePreset(layout, randomPreset(98, 1));
+    const auto broken = std::string{"<toy_preset format=\"1\">"};
+    const auto c = io::encodePreset(layout, randomPreset(98, 3));
+    const auto d = io::encodePreset(layout, randomPreset(98, 4));
+    const std::vector<std::span<const char>> files{bytesOf(broken), bytesOf(a), bytesOf(c), bytesOf(d)};
+
+    auto once = randomBank(13, 8);
+    auto twice = once;
+    const auto loaded = io::loadPresets(layout, once, 5, files);
+    auto decoded = io::decodePresets(layout, files);
+    REQUIRE(decoded.size() == 4);
+    CHECK_FALSE(decoded[0].preset.has_value());
+    CHECK(decoded[3].preset.has_value()); // decoded, if past the last slot
+    const auto placed = io::placePresets(twice, 5, std::move(decoded));
+
+    CHECK(placed.loaded == loaded.loaded);
+    CHECK(placed.loaded == 2);
+    CHECK(placed.dropped == loaded.dropped);
+    CHECK(placed.dropped == 1);
+    CHECK(placed.refusedFiles == std::vector<std::size_t>{0});
+    CHECK(loaded.refusedFiles == std::vector<std::size_t>{0});
+    REQUIRE(placed.refused.size() == 1);
+    CHECK(placed.refused.front().report.error == loaded.refused.front().report.error);
+    for (std::size_t s = 0; s < once.presets.size(); ++s)
+    {
+        CHECK(io::samePreset(once.presets[s], twice.presets[s]));
+    }
+}
+
 TEST_CASE("bank file: a save replaces the file whole, through a temporary file", "[interop][bank-file]")
 {
     const auto file = freshFile("bank-atomic.toybank").getSiblingFile("bank-atomic-folder").getChildFile("a.toybank");

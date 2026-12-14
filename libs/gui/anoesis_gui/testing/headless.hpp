@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "../files/asker.hpp"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cstddef>
@@ -43,5 +45,21 @@ void wheel(juce::Component& c, juce::Point<float> at, const juce::MouseWheelDeta
 /// A double-click at a point: two presses and releases, the second with two
 /// clicks, then the double-click call.
 void doubleClick(juce::Component& c, juce::Point<float> at);
+
+/// A test's answers to an editor's file questions (M1.11 task 5), given at
+/// once, with what was asked.
+class ScriptedAsker final : public Asker
+{
+public:
+    juce::Array<juce::File> files; ///< openFiles()'s answer
+    juce::File file;               ///< saveFile()'s and chooseFolder()'s
+    juce::StringArray asked;       ///< the titles, in order
+    juce::StringArray patterns;    ///< the patterns, in order ("" for a folder)
+
+    void openFiles(const juce::String& title, const juce::String& pattern, bool several, Files done) override;
+    void saveFile(const juce::String& title, const juce::String& pattern, const juce::File& suggested,
+                  OneFile done) override;
+    void chooseFolder(const juce::String& title, const juce::File& start, OneFile done) override;
+};
 
 } // namespace anoesis::gui::headless

@@ -86,6 +86,23 @@ public:
     void setForm(Form f);
     /// Drawn as focused whatever the window says (an image of the ring).
     void showFocus(bool on);
+    /// A locked control's mark (M1.11 task 5, docs/gui/browser.md#as-built):
+    /// a padlock at its top right in the ink colour, the value left
+    /// readable. True if it changed (and repainted).
+    bool setLocked(bool on);
+    [[nodiscard]] bool locked() const noexcept
+    {
+        return lockShown;
+    }
+    /// An armed MIDI learn's dashed ring, in the warning colour. True if it
+    /// changed (and repainted).
+    bool setLearning(bool on);
+    [[nodiscard]] bool learning() const noexcept
+    {
+        return learnShown;
+    }
+    /// The marks, over whatever the control drew.
+    void paintOverChildren(juce::Graphics& g) override;
 
     /// A click that changed nothing: show the value (the LCD, M1.11 task 4).
     std::function<void(Control&)> onShowValue;
@@ -141,6 +158,15 @@ private:
     juce::String shortName;
     Form drawn = Form::full;
     bool focusShown = false;
+    bool lockShown = false;
+    bool learnShown = false;
 };
+
+/// A padlock at the top right of `bounds`, 8 x 10, in the theme's ink
+/// colour (14.9:1 on Drafting's panel; docs/gui/browser.md, table 6).
+void paintPadlock(juce::Graphics& g, juce::Rectangle<float> bounds, const Theme& theme);
+/// A dashed ring inside `bounds`, in the theme's warning colour: an armed
+/// MIDI learn.
+void paintLearnRing(juce::Graphics& g, juce::Rectangle<float> bounds, const Theme& theme);
 
 } // namespace anoesis::gui

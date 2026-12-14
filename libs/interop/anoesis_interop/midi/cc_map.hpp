@@ -79,6 +79,20 @@ public:
         return learned.exchange(false, std::memory_order_acq_rel);
     }
 
+    /// The last learn completed, for the editor's notice
+    /// (docs/gui/browser.md#as-built): `count` goes up by one with each, so a
+    /// reader that keeps the count it saw knows a new one came.
+    struct Learn
+    {
+        std::uint32_t count = 0;
+        int cc = -1;
+        std::int32_t target = none;
+        /// The target the CC drove before, if another: it follows the CC no more.
+        std::int32_t displaced = none;
+    };
+    /// Read at once from one word, so the parts always belong together.
+    [[nodiscard]] Learn lastLearn() const noexcept;
+
     /// The map as text, "cc=name;" for each mapped CC in order, a target's
     /// name from `nameOf` (a target it gives no name is left out).
     [[nodiscard]] std::string toText(const std::function<std::string(std::int32_t)>& nameOf) const;
@@ -94,6 +108,13 @@ private:
     std::array<bool, ccCount> reservedCcs{};
     std::atomic<std::int32_t> armed{none};
     std::atomic<bool> learned{false};
+    // Learn packed: count in bits 48-63, cc 40-47, target 16-31 and
+    // displaced 0-15 (each a 16-bit two's complement number).
+    // No learn yet: count 0, cc -1 (0xFF), target and displaced none (0xFFFF).
+    static constexpr std::uint64_t noLearn = 0x0000'FF00'FFFF'FFFFULL;
+    std::atomic<std::uint64_t> lastLearned{noLearn};
+
+    [[nodiscard]] static std::uint64_t packLearn(const Learn& l) noexcept;
 };
 
 } // namespace anoesis::interop

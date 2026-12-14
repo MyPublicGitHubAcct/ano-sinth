@@ -726,6 +726,22 @@ PluginProcessor::BankReport reportOf(const anoesis::interop::BankLoad& read)
         .found = read.bank.has_value(),
         .refusedSlots = read.refusedSlots,
         .error = read.error,
+        .newerPresets = read.newerPresets,
+        .newer = read.newer,
+        .skipped = read.unknown,
+    };
+}
+
+/// A bank not read, and why (empty: none was named).
+PluginProcessor::BankReport notRead(std::string error)
+{
+    return PluginProcessor::BankReport{
+        .found = false,
+        .refusedSlots = {},
+        .error = std::move(error),
+        .newerPresets = 0,
+        .newer = false,
+        .skipped = 0,
     };
 }
 
@@ -944,6 +960,7 @@ PluginProcessor::BankReport PluginProcessor::loadBank(const juce::File& file)
         programPath = file.getFullPathName().toStdString();
         programFactory = 0;
         bankReport = report;
+        ++bankEpoch;
         publishBank();
         post(presets::partAWins(programs.presets[programSwitch.playing()].patch));
     }
@@ -953,25 +970,63 @@ PluginProcessor::BankReport PluginProcessor::loadBank(const juce::File& file)
 
 bool PluginProcessor::saveBank(const juce::File& file)
 {
+    const auto saved = bankToSave();
+    return writeBank(file, *saved.bank) && bankWritten(file, saved);
+}
+
+PluginProcessor::BankSave PluginProcessor::bankToSave()
+{
     const std::scoped_lock guard{programAccess};
     const auto h = programSwitch.hold();
     collectKept();
     keepEdit(false);
-    const auto text = anoesis::interop::encodeBank(banks::layout(), presets::layout(), programs);
-    if (!anoesis::interop::replaceFileAtomically(file, {text.data(), text.size()}))
+    return {.bank = std::make_shared<const anoesis::interop::Bank>(programs), .epoch = bankEpoch};
+}
+
+bool PluginProcessor::writeBank(const juce::File& file, const anoesis::interop::Bank& bank)
+{
+    const auto text = anoesis::interop::encodeBank(banks::layout(), presets::layout(), bank);
+    return anoesis::interop::replaceFileAtomically(file, {text.data(), text.size()});
+}
+
+bool PluginProcessor::bankWritten(const juce::File& file, const BankSave& saved)
+{
+    // The file changed, whoever's bank it is now.
+    bankCache->forget(file);
+    const std::scoped_lock guard{programAccess};
+    if (saved.bank == nullptr || saved.epoch != bankEpoch)
     {
         return false;
     }
-    bankCache->forget(file);
     programPath = file.getFullPathName().toStdString();
     programFactory = 0;
-    programBase = std::make_shared<const anoesis::interop::Bank>(programs);
+    programBase = saved.bank;
     clearReferences();
-    bankReport = BankReport{.found = true, .refusedSlots = {}, .error = {}};
+    bankReport = BankReport{
+        .found = true,
+        .refusedSlots = {},
+        .error = {},
+        .newerPresets = 0,
+        .newer = false,
+        .skipped = 0,
+    };
+    ++bankEpoch;
     return true;
 }
 
-anoesis::interop::FilesLoad PluginProcessor::loadPresetFiles(std::span<const juce::File> files)
+anoesis::interop::PresetMetadata PluginProcessor::programMeta(std::size_t slot) const
+{
+    const std::scoped_lock guard{programAccess};
+    return slot < programs.presets.size() ? programs.presets[slot].meta : anoesis::interop::PresetMetadata{};
+}
+
+bool PluginProcessor::savePresetFile(const juce::File& file) const
+{
+    const auto text = savePreset(programMeta(currentProgram()));
+    return anoesis::interop::replaceFileAtomically(file, {text.data(), text.size()});
+}
+
+std::vector<anoesis::interop::PresetLoad> PluginProcessor::readPresetFiles(std::span<const juce::File> files)
 {
     // Each file read whole, at most one byte past a preset's limit.
     std::vector<std::string> texts;
@@ -993,16 +1048,94 @@ anoesis::interop::FilesLoad PluginProcessor::loadPresetFiles(std::span<const juc
     {
         bytes.emplace_back(t.data(), t.size());
     }
+    return anoesis::interop::decodePresets(presets::layout(), bytes, presets::migrations());
+}
+
+std::vector<juce::File> PluginProcessor::presetFilesIn(const juce::File& folder)
+{
+    auto found =
+        folder.findChildFiles(juce::File::findFiles, false, "*" + juce::String{std::string{presets::extension}});
+    std::vector<juce::File> files{found.begin(), found.end()};
+    std::ranges::sort(
+        files, [](const juce::File& a, const juce::File& b)
+        { return anoesis::interop::naturalLess(a.getFileName().toStdString(), b.getFileName().toStdString()); });
+    return files;
+}
+
+anoesis::interop::FilesLoad PluginProcessor::importPresets(const juce::File& folder)
+{
+    return loadPresetFiles(presetFilesIn(folder));
+}
+
+std::size_t PluginProcessor::exportPresets(const anoesis::interop::Bank& bank, const juce::File& folder)
+{
+    if (!folder.createDirectory())
+    {
+        return 0;
+    }
+    const auto init = anoesis::interop::initPreset(presets::layout());
+    std::size_t written = 0;
+    for (std::size_t s = 0; s < bank.presets.size(); ++s)
+    {
+        const auto& preset = bank.presets[s];
+        if (anoesis::interop::samePreset(preset, init))
+        {
+            continue;
+        }
+        const auto name =
+            juce::String(s + 1).paddedLeft('0', 3) + " " + juce::String(presets::fileName(preset.meta.name));
+        const auto text = anoesis::interop::encodePreset(presets::layout(), preset);
+        if (anoesis::interop::replaceFileAtomically(folder.getChildFile(name), {text.data(), text.size()}))
+        {
+            ++written;
+        }
+    }
+    return written;
+}
+
+void PluginProcessor::loadFactoryBank()
+{
+    auto factory = banks::factoryBank(banks::factoryVersion);
+    {
+        const std::scoped_lock guard{programAccess};
+        const auto h = programSwitch.hold();
+        // As loadBank(): the old bank's edits go with it.
+        (void)loads.drop();
+        programBase = factory != nullptr ? std::move(factory) : banks::initBank();
+        programs = *programBase;
+        clearReferences();
+        programPath.clear();
+        programFactory = banks::factoryVersion;
+        bankReport = notRead({});
+        ++bankEpoch;
+        publishBank();
+        post(presets::partAWins(programs.presets[programSwitch.playing()].patch));
+    }
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
+}
+
+void PluginProcessor::readBank(const juce::File& file) const
+{
+    (void)bankCache->read(file);
+}
+
+anoesis::interop::FilesLoad PluginProcessor::loadPresetFiles(std::span<const juce::File> files)
+{
+    return placePresets(readPresetFiles(files));
+}
+
+anoesis::interop::FilesLoad PluginProcessor::placePresets(std::vector<anoesis::interop::PresetLoad> read)
+{
     anoesis::interop::FilesLoad done;
     {
         const std::scoped_lock guard{programAccess};
         const auto h = programSwitch.hold();
         collectKept();
         const auto current = programSwitch.playing();
-        const auto last = std::min(programs.presets.size(), current + files.size());
+        const auto last = std::min(programs.presets.size(), current + read.size());
         const std::vector before(programs.presets.begin() + static_cast<std::ptrdiff_t>(current),
                                  programs.presets.begin() + static_cast<std::ptrdiff_t>(last));
-        done = anoesis::interop::loadPresets(presets::layout(), programs, current, bytes, presets::migrations());
+        done = anoesis::interop::placePresets(programs, current, std::move(read));
         for (auto s = current; s < last; ++s)
         {
             if (!anoesis::interop::samePreset(before[s - current], programs.presets[s]))
@@ -1040,7 +1173,7 @@ void PluginProcessor::openDefaultBank()
     {
         const auto text = juce::String::fromUTF8(path.data(), static_cast<int>(path.size()));
         const auto read = juce::File::isAbsolutePath(text) ? bankCache->read(juce::File{text}) : nullptr;
-        report = read == nullptr ? BankReport{.found = false, .refusedSlots = {}, .error = "missing"} : reportOf(*read);
+        report = read == nullptr ? notRead("missing") : reportOf(*read);
         base = bankOf(read);
     }
     const bool found = base != nullptr;
@@ -1064,6 +1197,7 @@ void PluginProcessor::openDefaultBank()
     programFactory = onFactory ? banks::factoryVersion : 0;
     programSwitch.setPlaying(0);
     bankReport = std::move(report);
+    ++bankEpoch;
     publishBank();
     if (found)
     {
@@ -1740,7 +1874,7 @@ void PluginProcessor::restorePrograms(const anoesis::interop::SessionState& stat
         base = banks::factoryBank(factory);
         if (base == nullptr)
         {
-            report = BankReport{.found = false, .refusedSlots = {}, .error = "unknown factory bank"};
+            report = notRead("unknown factory bank");
         }
     }
     if (!path.empty())
@@ -1766,7 +1900,7 @@ void PluginProcessor::restorePrograms(const anoesis::interop::SessionState& stat
                 }
             }
         }
-        report = read == nullptr ? BankReport{.found = false, .refusedSlots = {}, .error = "missing"} : reportOf(*read);
+        report = read == nullptr ? notRead("missing") : reportOf(*read);
         base = bankOf(read);
     }
     if (base == nullptr)
@@ -1824,6 +1958,7 @@ void PluginProcessor::restorePrograms(const anoesis::interop::SessionState& stat
     programFactory = factory;
     programSwitch.setPlaying(slot);
     bankReport = std::move(report);
+    ++bankEpoch;
     publishBank();
 }
 

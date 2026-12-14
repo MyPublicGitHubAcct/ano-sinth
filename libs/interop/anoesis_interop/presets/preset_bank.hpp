@@ -134,12 +134,24 @@ struct FilesLoad
 {
     std::size_t loaded = 0;          ///< files whose preset took its slot
     std::vector<PresetLoad> refused; ///< files refused, each leaving its slot as it was
-    std::size_t dropped = 0;         ///< files past the bank's last slot, not read
+    /// Each refused file's place in the list given, in order (refused's
+    /// order), so a report can name it.
+    std::vector<std::size_t> refusedFiles;
+    std::size_t dropped = 0; ///< files past the bank's last slot, not read
 };
 /// Each file's bytes decoded into consecutive slots from `first`; a refused
 /// file still takes its slot's turn (the slot unchanged).
 FilesLoad loadPresets(const PresetLayout& layout, Bank& b, std::size_t first,
                       std::span<const std::span<const char>> files, std::span<const PresetMigration> migrations = {});
+/// loadPresets() in two halves, so the decoding can run off the message
+/// thread (docs/gui/browser.md#as-built): each file decoded, touching no
+/// bank...
+[[nodiscard]] std::vector<PresetLoad> decodePresets(const PresetLayout& layout,
+                                                    std::span<const std::span<const char>> files,
+                                                    std::span<const PresetMigration> migrations = {});
+/// ...then placed, as loadPresets() places them: consecutive slots from
+/// `first`, a refused one taking its turn, those past the last slot dropped.
+FilesLoad placePresets(Bank& b, std::size_t first, std::vector<PresetLoad> loads);
 
 /// Bank files read once per process (docs/interop/banks.md#as-built): a file
 /// read before and unchanged since (its modification time and size) is the

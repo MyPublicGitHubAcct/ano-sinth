@@ -114,8 +114,7 @@ std::vector<std::string> editorItems()
         ids.push_back(brutalis::session::miscSourceName(m));
     }
     namespace s = brutalis::session;
-    for (const auto n :
-         {s::soloName, s::partName, s::pageName, s::deckPageName, s::linkName, s::keyboardName, s::scaleName})
+    for (const auto n : {s::soloName, s::partName, s::pageName, s::deckPageName, s::linkName})
     {
         ids.emplace_back(n);
     }
@@ -137,7 +136,9 @@ std::set<std::string> elsewhere()
         std::string{s::renderName},   // the settings page
         std::string{s::bankFileName}, // the browser (task 5)
         std::string{s::programNumberName}, std::string{s::factoryBankName},
-        std::string{s::seedName}, // the engine's, never shown
+        std::string{s::seedName},     // the engine's, never shown
+        std::string{s::keyboardName}, // MENU's Show Keyboard (task 5)
+        std::string{s::scaleName},    // MENU's Size
     };
 }
 
@@ -194,17 +195,19 @@ TEST_CASE("Layout: every item placed once, or elsewhere with its reason", "[plug
 {
     const auto& a = layout::editorLayout();
     const auto items = editorItems();
-    CHECK(items.size() == 252); // stage 1's 251 and the deck's page
+    CHECK(items.size() == 250); // stage 1's 251 and the deck's page, less Size and Keys (into MENU)
     for (const auto& id : items)
     {
         CAPTURE(id);
         CHECK(std::ranges::count_if(a.places, [&](const layout::Place& p) { return p.id == id; }) == 1);
     }
-    // Nothing placed that isn't an item, but the display line.
+    // Nothing placed that isn't an item, but the display line, the browser
+    // line and MENU.
     for (const auto& p : a.places)
     {
         CAPTURE(p.id);
-        CHECK((std::ranges::find(items, p.id) != items.end() || p.id == layout::displayId));
+        CHECK((std::ranges::find(items, p.id) != items.end() || p.id == layout::displayId ||
+               p.id == layout::browserLineId || p.id == layout::menuId));
     }
     // Every name the session keeps is on the editor or elsewhere.
     const auto away = elsewhere();
@@ -268,7 +271,7 @@ TEST_CASE("Layout: nothing overlaps at any view, inside 1280 x 700 with the keyb
     CHECK(overlays == 8);
 }
 
-TEST_CASE("Layout: one click reaches anything, 152 items at none", "[plugin][layout]")
+TEST_CASE("Layout: one click reaches anything, 150 items at none", "[plugin][layout]")
 {
     const auto& a = layout::editorLayout();
     int none = 0;
@@ -283,8 +286,9 @@ TEST_CASE("Layout: one click reaches anything, 152 items at none", "[plugin][lay
         one += n == 1 ? 1 : 0;
         most = std::max(most, n);
     }
-    // Stage 1's 151 and the deck's tabs, now a cell of their own.
-    CHECK(none == 152);
+    // Stage 1's 151 and the deck's tabs, now a cell of their own, less Size
+    // and Keys (into MENU, task 5: a click away there).
+    CHECK(none == 150);
     CHECK(one == 100);
     CHECK(most == 1);
     // As measured in stage 1.

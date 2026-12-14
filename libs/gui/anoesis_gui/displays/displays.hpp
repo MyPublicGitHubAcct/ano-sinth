@@ -55,7 +55,14 @@ private:
 /// program on the left; the control last touched, its full name and its
 /// value, on the right, read from its table at each update(). The table
 /// must outlive the watch.
-class DisplayLine final : public LiveComponent
+/// M1.11 task 5 (docs/gui/browser.md#as-built): a notice (a file action's
+/// report, a learn's) takes the right part until the next touch or notice, a
+/// warning marked "!" in the warning colour; text past the room is cut with
+/// an ellipsis, the whole in the tooltip and the screen reader's description.
+// A tooltip's client is a component and a TooltipClient: two bases by JUCE's
+// design.
+class DisplayLine final : public LiveComponent, // NOLINT(misc-multiple-inheritance)
+                          public juce::SettableTooltipClient
 {
 public:
     explicit DisplayLine(const Theme& theme);
@@ -77,11 +84,30 @@ public:
     {
         return shownValue;
     }
+    /// Shows a notice until the next touch (watch()) or notice.
+    void notify(const juce::String& text, bool warning);
+    void clearNotice();
+    [[nodiscard]] const juce::String& notice() const noexcept
+    {
+        return noticeText;
+    }
+    [[nodiscard]] bool warning() const noexcept
+    {
+        return noticeWarns;
+    }
+    /// `text` as it fits `width` in `font`: whole, or cut with an ellipsis.
+    [[nodiscard]] static juce::String cut(const juce::String& text, const juce::Font& font, float width);
     void paint(juce::Graphics& g) override;
+    /// A screen reader reads it as text, the notice its description. JUCE's
+    /// getAccessibilityHandler() gives none to a component with no window,
+    /// so a headless test calls this.
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
     const Theme* look;
     juce::String leftText;
+    juce::String noticeText;
+    bool noticeWarns = false;
     const ControlTable* watched = nullptr;
     std::size_t watchedIndex = 0;
     juce::String shownName;
@@ -159,9 +185,19 @@ public:
     /// The area inside the frame, below the title.
     [[nodiscard]] juce::Rectangle<int> content() const;
 
+    /// The panel's menu (M1.11 task 5, docs/gui/browser.md#as-built): while
+    /// set, a ▼ at the title's right opens it, as does a right-click on the
+    /// title.
+    std::function<void()> onMenu;
+    /// Where the ▼ is.
+    [[nodiscard]] juce::Rectangle<int> menuArea() const;
+    void mouseDown(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent& e) override;
+
 private:
     const Theme* look;
     juce::String heading;
+    bool menuPress = false;
 };
 
 /// One key of a keyboard in the theme's colours, held or not: for a keyboard

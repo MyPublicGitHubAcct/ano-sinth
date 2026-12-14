@@ -417,6 +417,9 @@ TEST_CASE("The browser, menus and settings candidates report", "[.][browser-repo
             .found = true,
             .refusedSlots = {72, 89, 100, 101},
             .error = {},
+            .newerPresets = 0,
+            .newer = false,
+            .skipped = 0,
         };
         anoesis::interop::PresetLoad newer;
         newer.preset = anoesis::interop::initPreset(brutalis::presets::layout());
@@ -429,7 +432,17 @@ TEST_CASE("The browser, menus and settings candidates report", "[.][browser-repo
         files.dropped = 2;
         const std::vector<juce::String> notices{
             bc::bankNotice(damaged, "Leads and Basses 2026").text,
-            bc::bankNotice({.found = false, .refusedSlots = {}, .error = "missing"}, "Leads and Basses 2026").text,
+            bc::bankNotice(
+                {
+                    .found = false,
+                    .refusedSlots = {},
+                    .error = "missing",
+                    .newerPresets = 0,
+                    .newer = false,
+                    .skipped = 0,
+                },
+                "Leads and Basses 2026")
+                .text,
             bc::presetNotice(newer, "Glass Pluck.brutalis", 136).text,
             bc::filesNotice(files, 508, 6).text,
             "CC 74 now moves Filter A Cutoff; Filter Control Cutoff no longer follows it (its default CC)",

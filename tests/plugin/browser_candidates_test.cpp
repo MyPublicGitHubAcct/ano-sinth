@@ -272,12 +272,33 @@ TEST_CASE("browser candidates: what a load reports, as text", "[plugin][browser-
     CHECK(bc::slotList(std::vector<std::size_t>{72, 89, 100}) == "73, 90 and 101");
     CHECK(bc::slotList(std::vector<std::size_t>{1, 2, 3, 4, 5}) == "2, 3, 4 and 2 more");
 
-    const brutalis::PluginProcessor::BankReport missing{.found = false, .refusedSlots = {}, .error = "missing"};
+    const brutalis::PluginProcessor::BankReport missing{
+        .found = false,
+        .refusedSlots = {},
+        .error = "missing",
+        .newerPresets = 0,
+        .newer = false,
+        .skipped = 0,
+    };
     CHECK(bc::bankNotice(missing, "Leads").text == "Bank not loaded: Leads (not found)");
     CHECK(bc::bankNotice(missing, "Leads").warning);
-    const brutalis::PluginProcessor::BankReport damaged{.found = true, .refusedSlots = {72}, .error = {}};
+    const brutalis::PluginProcessor::BankReport damaged{
+        .found = true,
+        .refusedSlots = {72},
+        .error = {},
+        .newerPresets = 0,
+        .newer = false,
+        .skipped = 0,
+    };
     CHECK(bc::bankNotice(damaged, "Leads").text == "Loaded bank Leads; slot 73 was damaged and is Init");
-    const brutalis::PluginProcessor::BankReport two{.found = true, .refusedSlots = {72, 89}, .error = {}};
+    const brutalis::PluginProcessor::BankReport two{
+        .found = true,
+        .refusedSlots = {72, 89},
+        .error = {},
+        .newerPresets = 0,
+        .newer = false,
+        .skipped = 0,
+    };
     CHECK(bc::bankNotice(two, "Leads").text == "Loaded bank Leads; slots 73 and 90 were damaged and are Init");
 
     anoesis::interop::PresetLoad refused;

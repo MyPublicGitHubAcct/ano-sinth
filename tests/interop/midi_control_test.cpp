@@ -139,6 +139,44 @@ TEST_CASE("CC map: a learn takes the first CC that isn't reserved, once, and say
     CHECK_FALSE(map.learn(22));
 }
 
+TEST_CASE("CC map: the last learn: its CC, its target and the one it displaced, counted", "[interop][midi]")
+{
+    io::CcMap map{reservedPair};
+    const auto none = map.lastLearn();
+    CHECK(none.count == 0);
+    CHECK(none.cc == -1);
+    CHECK(none.target == io::CcMap::none);
+    CHECK(none.displaced == io::CcMap::none);
+
+    REQUIRE(map.assign(20, 7));
+    map.arm(3);
+    REQUIRE(map.learn(20));
+    const auto first = map.lastLearn();
+    CHECK(first.count == 1);
+    CHECK(first.cc == 20);
+    CHECK(first.target == 3);
+    CHECK(first.displaced == 7);
+
+    // The same CC again for the same target displaces nothing.
+    map.arm(3);
+    REQUIRE(map.learn(20));
+    CHECK(map.lastLearn().count == 2);
+    CHECK(map.lastLearn().displaced == io::CcMap::none);
+
+    // A free CC, and a negative target (the plugin's own), round trip.
+    map.arm(-5);
+    REQUIRE(map.learn(127));
+    const auto third = map.lastLearn();
+    CHECK(third.count == 3);
+    CHECK(third.cc == 127);
+    CHECK(third.target == -5);
+    CHECK(third.displaced == io::CcMap::none);
+
+    // A learn that doesn't complete leaves it.
+    CHECK_FALSE(map.learn(30));
+    CHECK(map.lastLearn().count == 3);
+}
+
 TEST_CASE("CC map: text round trip, the name lookup the caller's; a load skips what it can't read", "[interop][midi]")
 {
     io::CcMap map{reservedPair};

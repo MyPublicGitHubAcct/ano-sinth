@@ -879,7 +879,7 @@ std::vector<anoesis::interop::PresetMetadata> Browser::metas(std::size_t first, 
 
 void Browser::loadBankFile(const juce::File& file)
 {
-    last = bankNotice(processor->loadBank(file), file.getFileNameWithoutExtension());
+    last = browser_candidates::bankNotice(processor->loadBank(file), file.getFileNameWithoutExtension());
 }
 
 void Browser::loadFiles(const juce::Array<juce::File>& files)

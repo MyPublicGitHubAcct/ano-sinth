@@ -89,6 +89,11 @@ inline constexpr std::string_view keyboardId = "keys.keyboard";
 inline constexpr std::string_view bendId = "keys.bend";
 inline constexpr std::string_view modWheelId = "keys.mod";
 inline constexpr std::string_view displayId = "display";
+/// The browser line (M1.11 task 5, docs/gui/browser.md#as-built): the
+/// arrows, the dot, "137: Name" and Browse.
+inline constexpr std::string_view browserLineId = "browser.line";
+/// MENU: the preset, bank, locks, size, keyboard and settings menu.
+inline constexpr std::string_view menuId = "browser.menu";
 
 /// The keyboard's keys: five octaves and a C, C1 to C6 in JUCE's names
 /// (middle C is C3), as the manual's (p. 29).

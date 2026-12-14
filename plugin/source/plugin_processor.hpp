@@ -312,7 +312,10 @@ public:
         /// restore).
         bool found = false;
         std::vector<std::size_t> refusedSlots; ///< presets the file held that were refused, at the init preset
-        std::string error; ///< why the named file or factory bank wasn't read; empty if none was named
+        std::string error;            ///< why the named file or factory bank wasn't read; empty if none was named
+        std::size_t newerPresets = 0; ///< presets from a newer Brutalis: what this build knows loaded
+        bool newer = false;           ///< the bank itself from a newer Brutalis
+        std::size_t skipped = 0;      ///< names, keys and elements this build doesn't know, skipped
     };
 
     /// The slot the host's program and the LCD show, 0 to 511: a MIDI
@@ -356,6 +359,53 @@ public:
     /// The factory bank's version when the bank is the factory bank's (no
     /// file); 0 otherwise.
     [[nodiscard]] int factoryBankVersion() const;
+
+    // What the browser needs (docs/gui/browser.md#as-built). The file work
+    // can run on the editor's worker thread: the static calls and readBank()
+    // touch nothing of the instance's but the shared bank cache; the others
+    // are the message thread's.
+
+    /// A slot's metadata, without a copy of the bank; empty past the bank.
+    [[nodiscard]] anoesis::interop::PresetMetadata programMeta(std::size_t slot) const;
+    /// The patch playing, with the current slot's metadata, as a preset file
+    /// written through a temporary file. False if it couldn't be written.
+    bool savePresetFile(const juce::File& file) const;
+    /// Each file read whole (at most one byte past a preset's limit) and
+    /// decoded. Any thread.
+    [[nodiscard]] static std::vector<anoesis::interop::PresetLoad> readPresetFiles(std::span<const juce::File> files);
+    /// The decoded presets into consecutive slots from the current one, as
+    /// loadPresetFiles() places them.
+    anoesis::interop::FilesLoad placePresets(std::vector<anoesis::interop::PresetLoad> read);
+    /// A folder's preset files (not its subfolders'), in natural order. Any
+    /// thread.
+    [[nodiscard]] static std::vector<juce::File> presetFilesIn(const juce::File& folder);
+    /// A folder's preset files into consecutive slots from the current one.
+    anoesis::interop::FilesLoad importPresets(const juce::File& folder);
+    /// Each slot of `bank` that isn't the init preset, as a preset file in
+    /// `folder` named "NNN Name.brutalis" (the slot from 001). Returns the
+    /// files written. Any thread.
+    static std::size_t exportPresets(const anoesis::interop::Bank& bank, const juce::File& folder);
+    /// The factory bank, with no file: every slot its preset, the current
+    /// slot's playing (its number kept).
+    void loadFactoryBank();
+    /// A bank file read into the shared cache, so loadBank() of it after
+    /// finds it read. Any thread.
+    void readBank(const juce::File& file) const;
+
+    /// saveBank() in three parts, so the writing can run off the message
+    /// thread: the bank to write (the current slot's edit kept in it)...
+    struct BankSave
+    {
+        std::shared_ptr<const anoesis::interop::Bank> bank;
+        std::uint64_t epoch = 0; ///< the bank's, as bankWritten() checks it
+    };
+    [[nodiscard]] BankSave bankToSave();
+    /// ...written to `file` through a temporary file (any thread)...
+    static bool writeBank(const juce::File& file, const anoesis::interop::Bank& bank);
+    /// ...then the bank's file, and what every slot's reference is, unless
+    /// another bank was loaded or saved since bankToSave(): false then, the
+    /// instance's bank as it is.
+    bool bankWritten(const juce::File& file, const BankSave& saved);
 
     // The preset and panel actions (docs/interop/preset-actions.md#as-built).
     // The message thread. Each is one load() of a patch built from the patch
@@ -675,6 +725,9 @@ private:
     std::string programPath; ///< the bank file's, as this system or the session's wrote it; empty for none
     int programFactory = 0;  ///< the factory bank's version the bank is (no file), as the session named it; 0 for none
     BankReport bankReport;
+    /// Up by one with each bank loaded, restored or saved: a save's write
+    /// that another overtook changes nothing.
+    std::uint64_t bankEpoch = 0;
     // MIDI program change (docs/interop/program-change.md#as-built).
     /// The bank as a selection loads it, the locks, and the slot playing:
     /// the message thread keeps it in step with `programs` while holding

@@ -97,6 +97,13 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
   - `ControlTable::heading()`: each new heading starts a column of a menu;
   - `Selector`: a few entries side by side, as segments or tabs, with room for a control drawn over each tab;
   - `DisplayLine`: the touched control's name and value, read at each tick.
+- **And since task 5** ([browser.md](../gui/browser.md#as-built)):
+  - menus as data (`MenuEntry`, `Menu`, `find()`, `choose()`, `texts()`), shown by `showMenu()` through JUCE's popup: a test reads and chooses what a click would show;
+  - `Asker`, the file questions answered by callbacks (`ChooserAsker` asks JUCE's choosers asynchronously; `headless::ScriptedAsker` answers a test at once);
+  - `Worker`, one background job whose last part runs on the message thread at `poll()` (the editor's tick), so a file's reading or writing never holds the message thread;
+  - `Tile`, a drawn area a click presses and a right-click opens a menu on, a screen reader's button;
+  - a control's padlock (`setLocked()`) and learn ring (`setLearning()`), drawn over it; a panel's ▼ (`Panel::onMenu`); a display line's notice, cut with an ellipsis, the whole in its tooltip.
+- **A menu built at the click:** a product's menus are functions returning `Menu`, built from the processor's state when opened, never kept. The editor shows them through one sink, so a test swaps the sink and reads the menu a click would have shown.
 - **A layout as data:** the product's places, each with its bounds, caption, form and the view it needs, built once. The editor composes the components from it in its order, and a view's change shows and hides them at the tick. The tests measure the data (reach, overlaps, clicks) and the editor against it, so the two can't drift apart.
 - **A new component that shows something live** derives from `LiveComponent`, reads its value only in `update()`, never repaints itself there, and is added to the editor's `Refresher`. It listens to nothing.
 - **Its tests draw it headless** with `headless::render()` (the software renderer, the same on every platform) and check what the image contains: `colourAt()` where something must be drawn, `differingPixels()` between two states. They drive it with `headless::dragBy()` and `doubleClick()`, on a toy model of their own.
@@ -175,6 +182,11 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 | **An iterator over a temporary menu** | `PopupMenu::MenuItemIterator` keeps a pointer to its menu; `MenuItemIterator it(button.menu())` walks a menu already destroyed, so a ticked item was never found (task 4). | The test of the ticked item failed against the real code. | Walk a named copy: `const auto m = button.menu(); MenuItemIterator it(m);`. |
 | **A fallback that hides an intent** | The editor left a control's caption as the table's name when its place gave none, so each step's Velocity showed "Arp Step 1 Velocity" squeezed under its column (task 4). | The images of the editor as built. | Set every caption from its place, empty included, and test every place's caption. |
 | **No modal loop in the test runner** | `MessageManager::runDispatchLoopUntil()` exists only with `JUCE_MODAL_LOOPS_PERMITTED`, off in our targets (task 1). | The report didn't compile. | On macOS, run the main run loop (`CFRunLoopRunInMode`), which JUCE's queue, timers and drawing use; the probe turns the option on for itself. |
+| **A mark tested only by its input** | The panel's ▼ opened its menu on a click but was never drawn; only the test comparing a panel's image with and without its menu saw it (task 5). | That image test. | Test what a mark draws as well as what it does. |
+| **A "free" CC that isn't** | A learn test meant to take an unmapped CC took CC 21, Osc B1 Phase's default, and CC 0 is bank select, read before the map (task 5). | The notice's text. | Find a free CC from the map at run time, in MIDI's undefined 102–119. |
+| **Two free functions, one argument type** | The prototype's `bankNotice` and the plugin's both take the processor's `BankReport`; with both headers in scope, argument-dependent lookup made an unqualified call ambiguous (task 5). | The build. | Qualify the call in the prototype; give a prototype's helpers its own namespace from the start. |
+| **`getTooltip()` isn't `const`** | `SettableTooltipClient::getTooltip()` is a non-const override, so a test reading a component through a const reference can't ask it (task 5). | The build. | Give the editor a non-const accessor beside the const one. |
+| **Two pages that close each other** | Opening the browser page called `openSettings(false)` and the settings page `openBrowser(false)`: a call chain clang-tidy's `misc-no-recursion` refuses (task 5). | clang-tidy. | A `hide…()` per page that calls nothing back; each `open…(true)` hides the other. |
 
 ## Checklist (stage 1)
 

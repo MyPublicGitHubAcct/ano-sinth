@@ -4,6 +4,7 @@
 #include "plugin_editor.hpp"
 
 #include "brutalis_theme.hpp"
+#include "locking.hpp"
 #include "parameter_table.hpp"
 #include "parameter_text.hpp"
 
@@ -286,16 +287,17 @@ std::optional<EditorCell> cellOf(std::string_view id)
 
 } // namespace
 
-PluginEditor::PluginEditor(PluginProcessor& p)
+PluginEditor::PluginEditor(PluginProcessor& p, anoesis::gui::Asker* a)
     : juce::AudioProcessorEditor(p),
       plugin(&p),
+      asker(a != nullptr ? a : &chooser),
       look(brutalisTheme()),
       lookAndFeel(look),
       table(p),
       menus(p),
       cells(p),
       meter(p, look),
-      line(look),
+      display(look),
       keyboard(keyState, look),
       bend(look, "Pitch", true),
       mod(look, "Mod", false),
@@ -361,16 +363,51 @@ PluginEditor::PluginEditor(PluginProcessor& p)
     {
         plugin->wheelState().setMod(modOf(position));
     };
-    keysButton.setClickingTogglesState(false);
-    keysButton.onClick = [this]
+    // The browser, MENU and the notices (M1.11 task 5).
+    sink = [](anoesis::gui::Menu m, juce::Component& at, int columns)
     {
-        plugin->showKeyboard(!plugin->keyboardShown());
-        layOut(plugin->keyboardShown());
+        anoesis::gui::showMenu(std::move(m), at, columns);
     };
-    sizesButton.setButtonText("Size");
-    sizesButton.onClick = [this]
+    menuOpener.onClick = [this]
     {
-        sizeMenu().showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&sizesButton).withDeletionCheck(*this));
+        showMenu(mainMenu(), menuOpener, 1);
+    };
+    browsing.onNotice = [this](const Notice& n)
+    {
+        display.notify(n.text, n.warning);
+    };
+    const auto rename = [this]
+    {
+        const auto& name = line.tile(BrowserLine::Part::name);
+        renamer.setBounds(name.getBounds() + line.getPosition());
+        renamer.toFront(true);
+        renamer.open();
+    };
+    browsing.onRename = rename;
+    line.onRename = rename;
+    line.onBrowse = [this]
+    {
+        openBrowser(browserPage() == nullptr);
+    };
+    line.onMenu = [this](anoesis::gui::Menu m, juce::Component& at, int columns)
+    {
+        showMenu(std::move(m), at, columns);
+    };
+    line.menuFor = [this](BrowserLine::Part part)
+    {
+        switch (part)
+        {
+        case BrowserLine::Part::name:
+            return menusOf.learnable(midi::Target::program);
+        case BrowserLine::Part::previous:
+            return menusOf.learnable(midi::Target::programPrevious);
+        case BrowserLine::Part::next:
+            return menusOf.learnable(midi::Target::programNext);
+        case BrowserLine::Part::dot:
+        case BrowserLine::Part::browse:
+            break;
+        }
+        return anoesis::gui::Menu{};
     };
 
     // Every place in the layout's order, so what comes later is drawn over
@@ -406,9 +443,9 @@ PluginEditor::PluginEditor(PluginProcessor& p)
         }
     }
     refresher.add(meter);
-    refresher.add(line);
-    line.setLeft(juce::String(plugin->currentProgram() + 1).paddedLeft('0', 3) + "  " +
-                 juce::String(plugin->programName(plugin->currentProgram())));
+    refresher.add(display);
+    designView.addChildComponent(renamer);
+    connectMenus();
 
     // Resizable from here, as the Standalone reads it once: JUCE's corner in
     // every format (an AU's only drag), a host's edges where it has them,
@@ -436,13 +473,13 @@ juce::Component* PluginEditor::componentFor(const layout::Place& place)
     {
         return cellControls[static_cast<std::size_t>(*cell)].get();
     }
-    if (id == session::keyboardName)
+    if (id == layout::browserLineId)
     {
-        return &keysButton;
+        return &line;
     }
-    if (id == session::scaleName)
+    if (id == layout::menuId)
     {
-        return &sizesButton;
+        return &menuOpener;
     }
     if (id == layout::meterId || id == layout::voicesId)
     {
@@ -462,7 +499,7 @@ juce::Component* PluginEditor::componentFor(const layout::Place& place)
     }
     if (id == layout::displayId)
     {
-        return &line;
+        return &display;
     }
     return nullptr;
 }
@@ -470,6 +507,8 @@ juce::Component* PluginEditor::componentFor(const layout::Place& place)
 PluginEditor::~PluginEditor()
 {
     timer.stopTimer();
+    // A file job still running lands before the browser goes.
+    (void)worker.finish();
     // A key still down is released, so no note sticks when the editor closes.
     keyState.allNotesOff(0);
     keyState.removeListener(this);
@@ -478,7 +517,23 @@ PluginEditor::~PluginEditor()
 
 anoesis::gui::Refreshed PluginEditor::tick()
 {
+    // A file job finished: its result on the message thread first.
+    (void)worker.poll();
     const auto r = refresher.tick();
+    if (const auto learnt = menusOf.poll())
+    {
+        display.notify(learnt->text, learnt->warning);
+    }
+    (void)line.update();
+    if (auto* shownPage = browserPage())
+    {
+        (void)shownPage->update();
+    }
+    if (auto* shownSettings = settingsPage())
+    {
+        (void)shownSettings->update();
+    }
+    markControls();
     // Part select, the deck's tab and the step page, from any way in.
     const auto v = processorView();
     if (v.part != shownView.part || v.page != shownView.page || v.stepPage != shownView.stepPage)
@@ -526,7 +581,7 @@ juce::Component* PluginEditor::find(std::string_view id) const
 
 void PluginEditor::touched(anoesis::gui::Control& c)
 {
-    line.watch(c.table(), c.index());
+    display.watch(c.table(), c.index());
 }
 
 void PluginEditor::show(const layout::View& v)
@@ -546,8 +601,6 @@ void PluginEditor::show(const layout::View& v)
 void PluginEditor::layOut(bool keyboardShown)
 {
     keysShown = keyboardShown;
-    keysButton.setButtonText(keyboardShown ? "Hide keys" : "Show keys");
-    keysButton.setToggleState(keyboardShown, juce::dontSendNotification);
     show(shownView);
     const auto& l = layout::editorLayout();
     zoom.setDesignSize({l.size.x, l.size.y - (keyboardShown ? 0 : l.keysHeight)});
@@ -572,10 +625,241 @@ void PluginEditor::fitDesign()
     plugin->setEditorScale(zoom.fit(getLocalBounds()));
 }
 
-juce::PopupMenu PluginEditor::sizeMenu()
+anoesis::gui::Menu PluginEditor::sizeMenu()
 {
-    return anoesis::gui::sizeMenu(
-        zoom.range(), zoom.scale(), [this](float s) { setScale(s); }, [this] { (void)plugin->saveScaleAsDefault(); });
+    anoesis::gui::Menu m;
+    for (const auto step : zoom.range().steps)
+    {
+        m.push_back(anoesis::gui::ticked(anoesis::gui::scaleText(step), juce::exactlyEqual(zoom.scale(), step),
+                                         [this, step] { setScale(step); }));
+    }
+    m.push_back(anoesis::gui::separator());
+    m.push_back(anoesis::gui::action("Set as Default", [this] { (void)plugin->saveScaleAsDefault(); }));
+    return m;
+}
+
+anoesis::gui::Menu PluginEditor::mainMenu()
+{
+    auto showKeys = anoesis::gui::ticked("Show Keyboard", keysShown, [this] { showKeyboard(!keysShown); });
+    return brutalis::mainMenu(browsing, menusOf, sizeMenu(), std::move(showKeys), [this] { openSettings(true); });
+}
+
+void PluginEditor::showKeyboard(bool shown)
+{
+    plugin->showKeyboard(shown);
+    layOut(shown);
+}
+
+// ---------------------------------------------------------------------------
+// The browser, the menus and the settings page (M1.11 task 5)
+
+void PluginEditor::setMenuSink(MenuSink s)
+{
+    sink = std::move(s);
+}
+
+void PluginEditor::showMenu(anoesis::gui::Menu m, juce::Component& at, int columns)
+{
+    if (sink && !m.empty())
+    {
+        sink(std::move(m), at, columns);
+    }
+}
+
+std::string PluginEditor::lockPanelOf(const layout::PanelBox& box) const
+{
+    // The panels of the rows and menus it frames that the view shows, the
+    // first; an on box drawn over a tab is the tab's, not the frame's.
+    const auto known = lockPanels();
+    for (const auto& p : placed)
+    {
+        const auto& place = *p.place;
+        if (place.overlay || !box.bounds.contains(place.bounds) || !layout::shows(place.need, shownView))
+        {
+            continue;
+        }
+        const auto panel = panelOf(place.id);
+        if (std::ranges::find(known, panel) != known.end())
+        {
+            return panel;
+        }
+    }
+    return {};
+}
+
+anoesis::gui::Panel* PluginEditor::panelFor(std::string_view lockPanel) const
+{
+    for (const auto& [box, panel] : framed)
+    {
+        for (const auto& p : placed)
+        {
+            const auto& place = *p.place;
+            if (!place.overlay && box->bounds.contains(place.bounds) && panelOf(place.id) == lockPanel)
+            {
+                return panel;
+            }
+        }
+    }
+    return nullptr;
+}
+
+void PluginEditor::connectMenus()
+{
+    for (std::size_t r = 0; r < controls.size(); ++r)
+    {
+        controls[r]->onMenu = [this, r](anoesis::gui::Control& c)
+        {
+            showMenu(menusOf.row(r), c, 1);
+        };
+    }
+    for (std::size_t m = 0; m < menuControls.size(); ++m)
+    {
+        menuControls[m]->onMenu = [this, m](anoesis::gui::Control& c)
+        {
+            showMenu(menusOf.cell(m), c, 1);
+        };
+    }
+    cellControls[static_cast<std::size_t>(EditorCell::ampLink)]->onMenu = [this](anoesis::gui::Control& c)
+    {
+        showMenu(menusOf.cell(linkCell), c, 1);
+    };
+    cellControls[static_cast<std::size_t>(EditorCell::part)]->onMenu = [this](anoesis::gui::Control& c)
+    {
+        showMenu(menusOf.part(), c, 1);
+    };
+    for (const auto& [box, panel] : framed)
+    {
+        panel->onMenu = [this, frame = box, shown = panel]
+        {
+            const auto name = lockPanelOf(*frame);
+            if (!name.empty())
+            {
+                showMenu(menusOf.panel(name), *shown, 1);
+            }
+        };
+    }
+}
+
+void PluginEditor::markControls()
+{
+    const auto locks = plugin->locks();
+    const auto armed = plugin->settingsStore().midiMap().armedTarget();
+    for (std::size_t r = 0; r < controls.size(); ++r)
+    {
+        (void)controls[r]->setLocked(locks.row(r));
+        (void)controls[r]->setLearning(std::cmp_equal(armed, r));
+    }
+    for (std::size_t m = 0; m < menuControls.size(); ++m)
+    {
+        (void)menuControls[m]->setLocked(locks.cell(m));
+    }
+    (void)cellControls[static_cast<std::size_t>(EditorCell::ampLink)]->setLocked(locks.cell(linkCell));
+}
+
+juce::Rectangle<int> PluginEditor::pageArea() const
+{
+    const auto& l = layout::editorLayout();
+    const int top = l.wordmark.getBottom() + 6;
+    const int bottom = l.size.y - (keysShown ? l.keysHeight : 0) - 6;
+    return {6, top, l.size.x - 12, bottom - top};
+}
+
+void PluginEditor::hideBrowser()
+{
+    // Hidden, not deleted: Close is the page's own button.
+    if (page != nullptr)
+    {
+        page->setVisible(false);
+    }
+    line.setBrowsing(false);
+}
+
+void PluginEditor::hideSettings()
+{
+    if (settingsView != nullptr)
+    {
+        settingsView->setVisible(false);
+    }
+}
+
+void PluginEditor::openBrowser(bool open)
+{
+    if (!open)
+    {
+        hideBrowser();
+        return;
+    }
+    hideSettings();
+    if (page == nullptr)
+    {
+        page = std::make_unique<BrowserPage>(browsing, look);
+        page->onClose = [this]
+        {
+            hideBrowser();
+        };
+        page->tabMenu = [this]
+        {
+            return menusOf.learnable(midi::Target::bank);
+        };
+        page->onMenu = [this](anoesis::gui::Menu m, juce::Component& at, int columns)
+        {
+            showMenu(std::move(m), at, columns);
+        };
+        designView.addChildComponent(*page);
+    }
+    page->setBounds(pageArea());
+    page->showSubBank(browsing.read().subBank);
+    page->setVisible(true);
+    page->toFront(false);
+    line.setBrowsing(true);
+}
+
+void PluginEditor::openSettings(bool open)
+{
+    if (!open)
+    {
+        hideSettings();
+        return;
+    }
+    hideBrowser();
+    if (settingsView == nullptr)
+    {
+        settingsView = std::make_unique<SettingsPage>(*plugin, *asker, look);
+        settingsView->onDone = [this]
+        {
+            hideSettings();
+        };
+        designView.addChildComponent(*settingsView);
+    }
+    settingsView->setBounds(pageArea());
+    (void)settingsView->update();
+    settingsView->setVisible(true);
+    settingsView->toFront(false);
+}
+
+bool PluginEditor::wantsFiles(const juce::StringArray& files) const
+{
+    return Browser::wants(files);
+}
+
+void PluginEditor::dropFiles(const juce::StringArray& files)
+{
+    browsing.drop(files);
+}
+
+bool PluginEditor::finishFileWork()
+{
+    return worker.finish();
+}
+
+bool PluginEditor::Design::isInterestedInFileDrag(const juce::StringArray& files)
+{
+    return editor->wantsFiles(files);
+}
+
+void PluginEditor::Design::filesDropped(const juce::StringArray& files, int /*x*/, int /*y*/)
+{
+    editor->dropFiles(files);
 }
 
 void PluginEditor::paint(juce::Graphics& g)
@@ -639,6 +923,15 @@ void PluginEditor::layOutDesign()
     for (const auto& [box, panel] : framed)
     {
         panel->setBounds(box->bounds);
+    }
+    renamer.setBounds(line.tile(BrowserLine::Part::name).getBounds() + line.getPosition());
+    if (page != nullptr)
+    {
+        page->setBounds(pageArea());
+    }
+    if (settingsView != nullptr)
+    {
+        settingsView->setBounds(pageArea());
     }
     // 36 white keys across the strip.
     keyboard.setKeyWidth(static_cast<float>(keyboard.getWidth()) / 36.0f);

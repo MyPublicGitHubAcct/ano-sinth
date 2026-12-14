@@ -18,6 +18,16 @@ bool isCcNumber(int cc) noexcept
     return cc >= 0 && cc < CcMap::ccCount;
 }
 
+std::uint64_t field16(std::int32_t v) noexcept
+{
+    return static_cast<std::uint64_t>(static_cast<std::uint16_t>(static_cast<std::int16_t>(v)));
+}
+
+std::int32_t signed16(std::uint64_t word, unsigned shift) noexcept
+{
+    return static_cast<std::int16_t>(static_cast<std::uint16_t>((word >> shift) & 0xFFFFU));
+}
+
 } // namespace
 
 CcMap::CcMap() noexcept
@@ -110,9 +120,37 @@ bool CcMap::learn(int cc) noexcept
     {
         return false;
     }
+    const std::int32_t before = target(cc);
     assign(cc, t);
+    const auto previous = lastLearn();
+    lastLearned.store(packLearn({
+                          .count = previous.count + 1U,
+                          .cc = cc,
+                          .target = t,
+                          .displaced = before == t ? none : before,
+                      }),
+                      std::memory_order_release);
     learned.store(true, std::memory_order_release);
     return true;
+}
+
+std::uint64_t CcMap::packLearn(const Learn& l) noexcept
+{
+    const auto cc = static_cast<std::uint64_t>(static_cast<std::uint8_t>(l.cc));
+    return ((static_cast<std::uint64_t>(l.count) & 0xFFFFU) << 48U) | (cc << 40U) | (field16(l.target) << 16U) |
+           field16(l.displaced);
+}
+
+CcMap::Learn CcMap::lastLearn() const noexcept
+{
+    const auto w = lastLearned.load(std::memory_order_acquire);
+    const auto cc = static_cast<std::uint8_t>((w >> 40U) & 0xFFU);
+    return {
+        .count = static_cast<std::uint32_t>(w >> 48U),
+        .cc = cc == 0xFFU ? -1 : static_cast<int>(cc),
+        .target = signed16(w, 16U),
+        .displaced = signed16(w, 0U),
+    };
 }
 
 std::string CcMap::toText(const std::function<std::string(std::int32_t)>& nameOf) const

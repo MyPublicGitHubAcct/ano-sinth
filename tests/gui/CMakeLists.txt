@@ -17,6 +17,9 @@ target_sources(anoesis_gui_tests PRIVATE
     # M1.11 task 4, stage 2: what the synth's layout needed of the library
     # (docs/gui/layout.md#as-built).
     layout_controls_test.cpp
+    # M1.11 task 5, stage 2: the menus, the file questions, the worker, the
+    # tile and the marks the browser needed (docs/gui/browser.md#as-built).
+    browser_parts_test.cpp
     # M1.11 task 3, stage 1: resizing and high DPI on a toy design
     # (docs/gui/resizing.md). The probe plugin and host in resize/ are a
     # project of their own, built by their script, not part of this build.

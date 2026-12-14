@@ -7,7 +7,7 @@ M1.11 task 5: how Brutalis's editor shows and changes the program, the bank and 
 - **The prototype:** two browsers, two settings forms and three lock marks over the real processor, on task 4's editor.
 - **What it measured**, **the recommendations** for the project owner, and what stage 2 needs.
 
-**Status:** stage 1 done (2026-12-14): the evidence gathered, the candidates measured and rendered for the owner ([the comparison](https://claude.ai/artifact/2vsRvHrUp2xHPFAaHJLueH), private; the images are not in the repo). The project owner chose B, the page, for the browser and every other recommendation on 2026-12-14 ([the decision](#the-project-owners-decision-2026-12-14)).
+**Status:** stage 1 done (2026-12-14): the evidence gathered, the candidates measured and rendered for the owner ([the comparison](https://claude.ai/artifact/2vsRvHrUp2xHPFAaHJLueH), private; the images are not in the repo). The project owner chose B, the page, for the browser and every other recommendation on 2026-12-14 ([the decision](#the-project-owners-decision-2026-12-14)). Stage 2 built it the same day, so task 5 is done ([as built](#as-built)), and with it M1.11.
 
 ## Theory
 
@@ -298,10 +298,107 @@ The project owner chose B over the recommended A for the browser, and every othe
 - **`plugin/`:** the browser line and page (B), in the header from Sync to the right edge, with Size and Keys moved into MENU, and the page's rows and tabs given screen-reader handlers; the menus; the settings as chosen; the drop target on the editor; the notices; the line's tooltip and screen-reader text.
 - **Tests:** the prototype's 15 cases against the editor as built, and the existing editor tests (the sound to the bit, the screen reader over every control, the resize) with the new header.
 
+## As built
+
+Stage 2 (2026-12-14) built the decision. The tests were drafted beside the code, in the scratchpad, before either entered the tree, and not run against stubs first, as earlier tasks did. Instead, 23 deliberate breaks were each built alone after the build passed, and all 23 now fail at least one test. Two needed a second try: the learn's displaced target, first written so that it left a variable unused, which `-Werror` refuses, was rewritten as an inverted condition; and a bank load not bumping the save's epoch passed at first, because the test's late save was overtaken by a whole save, which bumps the epoch itself. A new check overtakes a save with a lone bank load, and with the factory bank. The worker's poll not waiting for its job failed one check and then hung the test, which CTest's timeout fails:
+- **in `libs/gui`:**
+  - a lock not kept;
+  - the ring drawn for the padlock;
+  - a panel's right-click on its title ignored;
+  - a touch leaving the notice;
+  - a cut with no ellipsis;
+  - no tooltip;
+  - the worker's poll not waiting for the job;
+  - a heading chosen from a menu;
+  - a tile's press and menu swapped.
+- **in `libs/interop`:**
+  - the learn's displaced target lost;
+  - a learn not counted;
+  - a refused file's slot given for its place in the list.
+- **in the processor:**
+  - a bank load not overtaking a save in flight;
+  - the factory bank not marked as the factory's;
+  - an export's number in two digits;
+  - a slot's metadata empty;
+  - a bank's skipped settings not counted.
+- **in the editor:**
+  - a displaced CC's notice not a warning;
+  - no padlock at the tick;
+  - the browser page opening over the settings page;
+  - a factor applied at each step of its drag;
+  - no tooltip window on the editor;
+  - no MENU.
+
+**What the build found.**
+- **The tests' first run found four wrong assumptions, none in the code:**
+  - CC 21 is Osc B1 Phase's default CC, so the learn test's "no warning" learned a knob's default. CC 0 is bank select, which the program reader takes first. The test now learns the first free CC from MIDI's undefined 102–119.
+  - An export of the factory bank writes its examples beside the renamed slot, so "005 Five" isn't the last file of an import. The test finds its place in the folder's natural order.
+  - Sync is the "tempo" lock panel's only control, and it sits in the header, outside any frame. It has no ▼; its own right-click locks it, and that lock is the panel's.
+  - Moving Size and Keys into MENU took two items off the panels, so the editor holds 250 items, 150 at home.
+- **The panel's ▼ was handled but never drawn.** The test that compares a panel's image with and without its menu caught it.
+- **A tooltip needs a window to show in.** JUCE shows a component's tooltip only through a `TooltipWindow`, and a plugin's editor gets none unless it makes one; the decided "whole report in the tooltip" would have shown nothing in a host. Reading the claim back for this write-up found it: the editor now owns one, and a test checks it is there.
+- **`juce::SettableTooltipClient::getTooltip()` isn't `const`**, so the editor gives a non-const `displayLine()` beside the const one.
+- **Unity builds and ADL:** the prototype's `bankNotice` and the plugin's both take the processor's `BankReport`, so an unqualified call in the prototype became ambiguous once the plugin's header was in scope. The prototype now qualifies it.
+- **clang-tidy:** opening one page closed the other through the other's `open…(false)`, a recursion it refuses. Each page now has its own `hide…()`, and each `open…(true)` hides the other. A lambda capturing a `const std::vector<juce::File>` by copy may throw in its closure's move, so the preset loader shares the list through a `shared_ptr`.
+
+**What changed from the plan.**
+- **The settings page is the prototype's, at the page's room;** the files' column offers the content folder (Choose Folder..., Default Folder) and the default bank (Set Current Bank, Factory) as buttons, where the prototype's MENU candidate had menus.
+- **The background job is one `Worker`, not a queue.** A second file action while one runs says "Busy: the last file action hasn't finished" and does nothing. The prototype measured one action at a time, and a queue would let a load overtake a save the user asked for first.
+- **A bank's save is three calls,** so its file is written on the worker: `bankToSave()` (the current slot's edit kept, the bank copied), the static `writeBank()`, and `bankWritten()`, which makes the file the bank's only if no bank was loaded, restored or saved since (an epoch the processor bumps at each). `saveBank()` is the three in a row.
+- **A bank's load reads on the worker into the process's bank cache** (`readBank()`), then `loadBank()` on the message thread finds it read. Presets are read and decoded on the worker (`readPresetFiles()`, `decodePresets()`) and placed on the message thread (`placePresets()`).
+- **`loadFactoryBank()` returns nothing:** the factory bank is in the binary and always loads; the notice is "Loaded bank Factory".
+
+**In `libs/gui`**, knowing nothing about Brutalis:
+- [menu.hpp](../../libs/gui/anoesis_gui/menus/menu.hpp): menus as data.
+  - `MenuEntry`: its text, a right-hand text, enabled, ticked, a separator or a heading, its action, and a submenu held by `shared_ptr` (so an entry can hold entries).
+  - Makers: `action`, `ticked`, `inactive`, `separator`, `heading`, `submenu`.
+  - `popup()` builds JUCE's `PopupMenu`, each entry at its ID; `find()` and `choose()` walk a path of texts; `texts()` and `actions()` list a level for tests.
+  - `showMenu(menu, target, minColumns)` shows it asynchronously, the entries kept alive by the callback, with a deletion check on the target.
+- [asker.hpp](../../libs/gui/anoesis_gui/files/asker.hpp): `Asker`, the file questions (files to open, a file to save, a folder), each answered by a callback; `ChooserAsker` asks through `FileChooser::launchAsync()`.
+- [worker.hpp](../../libs/gui/anoesis_gui/files/worker.hpp): `Worker`, one background job on its own `std::thread`. A job returns its message-thread part, which runs at `poll()` once the job is done; `finish()` waits for it; the destructor joins.
+- [tile.hpp](../../libs/gui/anoesis_gui/controls/tile.hpp): `Tile`, a drawn area that a click presses and a right-click opens a menu on, read by a screen reader as a button with press and show-menu actions.
+- [control.hpp](../../libs/gui/anoesis_gui/controls/control.hpp): `setLocked()` draws a padlock (8 × 10 px, the theme's heading ink) at the control's top right, and `setLearning()` a dashed ring in the warning colour, both over the control in `paintOverChildren()`.
+- [displays.hpp](../../libs/gui/anoesis_gui/displays/displays.hpp):
+  - `Panel::onMenu`: while set, a ▼ at the title's right (`menuArea()`) opens it, as does a right-click on the title.
+  - `DisplayLine::notify(text, warning)`: a notice in the line's right part until the next touch (`watch()`) or notice; a warning marked "!" in the warning colour. `cut()` fits it with an ellipsis, and the whole notice is the tooltip and the screen reader's description.
+- [headless.hpp](../../libs/gui/anoesis_gui/testing/headless.hpp): `ScriptedAsker`, a test's answers, given at once, with what was asked.
+
+**In `libs/interop`:**
+- [cc_map.hpp](../../libs/interop/anoesis_interop/midi/cc_map.hpp): `lastLearn()`, the last learn completed: its count, its CC, its target and the target the CC drove before. The audio thread packs the four into one 64-bit atomic in `learn()`, so the editor reads them together without a lock. The count wraps at 65,536, which a reader comparing counts doesn't mind; targets fit 16 bits.
+- [preset_bank.hpp](../../libs/interop/anoesis_interop/presets/preset_bank.hpp): `FilesLoad::refusedFiles`, each refused file's place in the list; `decodePresets()` and `placePresets()`, `loadPresets()` in two halves.
+
+**In the processor** ([plugin_processor.hpp](../../plugin/source/plugin_processor.hpp)), recommendation 11's calls:
+- `programMeta(slot)`, a slot's metadata without a copy of the bank;
+- `savePresetFile(file)`, the patch playing with its slot's metadata;
+- `readPresetFiles()`, `placePresets()`, `presetFilesIn(folder)` (natural order) and `importPresets(folder)`;
+- `exportPresets(bank, folder)`, each slot that isn't the init preset as "NNN Name.brutalis";
+- `loadFactoryBank()`;
+- `readBank()`, `bankToSave()`, `writeBank()` and `bankWritten()`;
+- `BankReport`'s `newerPresets`, `newer` and `skipped`.
+
+**In `plugin/`**:
+- [browser.hpp](../../plugin/source/browser.hpp):
+  - The notices as text: `programTitle()` ("137: Name"), `slotList()`, `presetNotice()`, `filesNotice()` (naming the first refused file), `bankNotice()` and `savedNotice()`.
+  - `Browser`, the browser's model over the processor: the popup of 128 (`programs()`), the preset and bank menus, selecting, next and previous, renaming, drops (`wants()`, `drop()`: a bank wins, presets in natural order), and every file action through the asker and the worker, each saying a notice.
+  - `BrowserLine`: the arrows, the rename dot, "137: Name" with the edited mark, and Browse, each a `Tile`. A click on the name opens the popup of 128 asking for four columns; a right-click on the name or an arrow opens its MIDI learn menu.
+  - `RenameBox`: a `Label` over the name, Enter applying, Esc and a click elsewhere cancelling (JUCE's default applies on a click elsewhere).
+  - `BrowserPage`: four sub-bank tabs (a right-click learns bank select), the sub-bank's 128 in four columns of 32 (number, name, category, author; the current one lit), and the preset actions as buttons with Close. A row's click loads it and leaves the page open.
+- [editor_menus.hpp](../../plugin/source/editor_menus.hpp): `ControlMenus`, each control's, cell's, panel's and Part select's menu (Lock and Unlock, naming the group that holds a control; MIDI Learn, Cancel Learn and Forget CC n; Copy, Paste, Init, Copy To a twin, and Lock Panel on a panel), the Locks menu, and the learn's notice from `lastLearn()` ("CC 74 now moves Filter A Cutoff; Filter Control Cutoff no longer follows it (its default CC)", a warning when it displaces). `mainMenu()` is MENU: Preset, Bank, Locks, Size, Show Keyboard and Settings....
+- [settings_page.hpp](../../plugin/source/settings_page.hpp): `SettingsTable`, the settings as a control table (a factor applied at its gesture's end, so a drag rebuilds the engine once), and `SettingsPage` in four columns headed by scope: this instance (tuning, drift, the two factors, Save as Default), MIDI (four switches, Reset Learned CCs), files (the content folder, the default bank), the display (cutoff in Hz); Done closes it.
+- [plugin_editor.hpp](../../plugin/source/plugin_editor.hpp): the header's browser line and MENU in place of Size and Keys; the browser page and the settings page hidden, not deleted, when closed (Close and Done are their own buttons); a file drop on the editor; at each tick the worker's poll, the learn's notice, the line, the open page, and each control's padlock and ring. The editor waits for the worker in its destructor, and owns the `TooltipWindow` its tooltips show in. An `Asker` can be given for tests; the editor's own asks through JUCE's choosers.
+- [editor_layout.hpp](../../plugin/source/editor_layout.hpp): `browserLineId` (440 px after Sync) and `menuId` (56 px at the right edge), the display line between them.
+
+**Tests:**
+- [browser_parts_test.cpp](../../tests/gui/browser_parts_test.cpp), 7 cases on the toy table: menus as data and JUCE's popup, the worker, the scripted asker, the tile, the marks' pixels, the panel's ▼ and the display line's notice.
+- [browser_test.cpp](../../tests/plugin/browser_test.cpp), 25 cases on the real processor and editor: the prototype's cases against the built browser, the editor driven by clicks (MENU, the line, the page, every control's and panel's menu, the marks at the tick, a long notice and its tooltip, drops), and the processor's new calls.
+- Two cases in `libs/interop`'s tests: the learn record, and decode-then-place equal to one load.
+- The editor's and the layout's tests updated: Size and Show Keyboard through MENU, 250 items, the line and MENU placed.
+- 1,625 tests pass on macOS in debug.
+
 ## What this pushes on
 
 - **The inventory:** UI25–UI31 for the demo (M1.13). BK2, PA7 and LK2 are now asked of the line and the marks.
-- **M1.12:** the popup of 128 and MENU in a real window in each host, at 100 % and 150 %, and a file dropped from each OS's file manager.
+- **M1.12:** the popup of 128 and MENU in a real window in each host, at 100 % and 150 %, and a file dropped from each OS's file manager. As built, the tests answer every file question through `ScriptedAsker`, so `ChooserAsker` (JUCE's asynchronous choosers) is still to be opened in each host. That includes closing the editor while a chooser is open: the editor owns the asker, which owns JUCE's chooser, so the chooser goes with the editor, and its callback must not run after. The notice's tooltip shows through the editor's own `TooltipWindow`, which is still to be seen in each host.
 - **M1.13:** the comparison of the line with Sylenth1's LCD top, by listening and by using it.
 
 ## References

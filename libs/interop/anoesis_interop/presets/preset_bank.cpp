@@ -268,16 +268,38 @@ bool naturalLess(std::string_view a, std::string_view b)
 FilesLoad loadPresets(const PresetLayout& layout, Bank& b, std::size_t first,
                       std::span<const std::span<const char>> files, std::span<const PresetMigration> migrations)
 {
+    // Those past the last slot aren't read.
+    const auto room = first < b.presets.size() ? b.presets.size() - first : std::size_t{0};
+    const auto read = std::min(room, files.size());
+    auto out = placePresets(b, first, decodePresets(layout, files.first(read), migrations));
+    out.dropped += files.size() - read;
+    return out;
+}
+
+std::vector<PresetLoad> decodePresets(const PresetLayout& layout, std::span<const std::span<const char>> files,
+                                      std::span<const PresetMigration> migrations)
+{
+    std::vector<PresetLoad> out;
+    out.reserve(files.size());
+    for (const auto& bytes : files)
+    {
+        out.push_back(decodePreset(layout, bytes, migrations));
+    }
+    return out;
+}
+
+FilesLoad placePresets(Bank& b, std::size_t first, std::vector<PresetLoad> loads)
+{
     FilesLoad out;
     std::size_t slot = first;
-    for (const auto& bytes : files)
+    for (std::size_t i = 0; i < loads.size(); ++i)
     {
         if (slot >= b.presets.size())
         {
             ++out.dropped;
             continue;
         }
-        auto loaded = decodePreset(layout, bytes, migrations);
+        auto& loaded = loads[i];
         if (loaded.preset.has_value())
         {
             b.presets[slot] = std::move(loaded.preset).value_or(Preset{});
@@ -286,6 +308,7 @@ FilesLoad loadPresets(const PresetLayout& layout, Bank& b, std::size_t first,
         else
         {
             out.refused.push_back(std::move(loaded));
+            out.refusedFiles.push_back(i);
         }
         ++slot;
     }
