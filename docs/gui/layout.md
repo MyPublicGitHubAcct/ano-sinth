@@ -7,7 +7,7 @@ M1.11 task 4: where every control of Brutalis's editor sits, what is always show
 - **The prototype:** three original arrangements of the real components over the real processor, on task 3's frame.
 - **What it measured**, **the recommendations** for the project owner, and what stage 2 needs.
 
-**Status:** stage 1 done (2026-12-13): the evidence gathered, three candidates measured and rendered for the owner ([the comparison](https://claude.ai/artifact/7DFU68UaCwAEBDTPuPXKAW), private; the images are not in the repo). Awaiting the project owner's decision.
+**Status:** stage 1 done (2026-12-13): the evidence gathered, three candidates measured and rendered for the owner ([the comparison](https://claude.ai/artifact/7DFU68UaCwAEBDTPuPXKAW), private; the images are not in the repo). The project owner chose every recommendation on 2026-12-14 ([the decision](#the-project-owners-decision-2026-12-14)).
 
 ## Theory
 
@@ -203,6 +203,14 @@ Under the cutoff law (`FilterControlLaw`: 4.5675 Hz × 2^S, S the sum of the two
 - 1, the arrangement: A, B or C ([the comparison](https://claude.ai/artifact/7DFU68UaCwAEBDTPuPXKAW) shows each one's views);
 - 3, the smaller knob and the two compact slot forms;
 - 7, cutoff in Hz: each knob's own term, the static cutoff, or not kept.
+
+## The project owner's decision (2026-12-14)
+
+The project owner chose every recommendation (Decisions log), the three choices included:
+- **The arrangement (1): A. Part view.** Part select shows one part; the Filter Control, the modulation, the mixer, Voice and the header are always shown; the arpeggiator and the seven effects are a deck of eight tabs, each tab with its effect's on box.
+- **The controls' sizes (3): knobs at 46 × 64** (a 32 px dial), and **two compact forms** in `libs/gui` for the slots: a dial alone (28 px) and a menu box without a caption (94 × 26), their values on the display line.
+- **Cutoff in Hz (7): kept, as a per-user setting, off by default**, each Cutoff knob showing its own term, 4.5675 Hz × 2^knob. Task 5 puts the switch on its settings page.
+- Each panel (2), the display line (4), `ui.page` (5), the keyboard and the wheels (6), the split (8), the tests (9) and the demo (10) as recommended.
 
 ## What stage 2 needs
 
