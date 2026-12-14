@@ -143,6 +143,12 @@ public:
     /// Writes it now. False if the file couldn't be written.
     bool saveDefaultScale(float scale);
 
+    /// Whether the cutoff knobs show their term in Hz (M1.11 task 4,
+    /// docs/gui/layout.md#as-built); off for a new user.
+    [[nodiscard]] bool cutoffInHz() const;
+    /// Writes it now. False if the file couldn't be written.
+    bool setCutoffInHz(bool on);
+
     [[nodiscard]] const juce::File& file() const noexcept
     {
         return settings.file();
@@ -163,6 +169,7 @@ public:
     static constexpr std::string_view contentFolderKey = "content_folder";
     static constexpr std::string_view defaultBankKey = "default_bank";
     static constexpr std::string_view defaultScaleKey = "default_scale";
+    static constexpr std::string_view cutoffInHzKey = "cutoff_in_hz";
 
 private:
     void readMidi();

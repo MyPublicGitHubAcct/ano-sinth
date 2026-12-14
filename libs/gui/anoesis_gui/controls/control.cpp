@@ -63,6 +63,8 @@ juce::AccessibilityRole roleOf(Control::Role r)
     case Control::Role::fader:
     case Control::Role::stepper:
         return juce::AccessibilityRole::slider;
+    case Control::Role::selector:
+        return juce::AccessibilityRole::group;
     case Control::Role::toggle:
         return juce::AccessibilityRole::toggleButton;
     case Control::Role::menu:
@@ -131,6 +133,12 @@ void Control::setCaption(juce::String text)
     repaint();
 }
 
+void Control::setForm(Form f)
+{
+    drawn = f;
+    repaint();
+}
+
 void Control::showFocus(bool on)
 {
     focusShown = on;
@@ -138,6 +146,10 @@ void Control::showFocus(bool on)
 
 void Control::mouseDown(const juce::MouseEvent& e)
 {
+    if (onTouch)
+    {
+        onTouch(*this);
+    }
     gesturer.press(e.position, e.mods, centre());
     if (gesturer.menuRequested() && onMenu)
     {
@@ -201,6 +213,10 @@ std::unique_ptr<juce::AccessibilityHandler> Control::createAccessibilityHandler(
     if (kind == Role::menu)
     {
         actions.addAction(juce::AccessibilityActionType::showMenu, press);
+        actions.addAction(juce::AccessibilityActionType::press, press);
+    }
+    if (kind == Role::selector)
+    {
         actions.addAction(juce::AccessibilityActionType::press, press);
     }
     return std::make_unique<ControlHandler>(*this, std::move(actions));

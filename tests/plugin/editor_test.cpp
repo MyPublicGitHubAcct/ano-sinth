@@ -9,6 +9,7 @@
 // as decided in task 2 (docs/gui/design.md#as-built).
 
 #include "brutalis_theme.hpp"
+#include "editor_layout.hpp"
 #include "instance_settings.hpp"
 #include "plugin_editor.hpp"
 #include "plugin_processor.hpp"
@@ -259,17 +260,21 @@ TEST_CASE("Editor: the processor makes Brutalis's editor, a control for every ro
     CHECK(editor->getWidth() > 0);
     CHECK(editor->getHeight() > 0);
 
-    // Every row reachable: its control, bound to it, inside the editor, of
-    // the row's kind.
+    // Every row reachable: its control, bound to it, at its place in the
+    // layout (task 4), shown if the view shows it, of the row's kind.
     using Role = anoesis::gui::Control::Role;
     const auto& rows = brutalis::parameterTable().rows;
+    const auto& layout = brutalis::layout::editorLayout();
     REQUIRE(editor->controlCount() == rows.size());
     for (std::size_t r = 0; r < rows.size(); ++r)
     {
         CAPTURE(rows[r].id);
         auto& c = editor->control(r);
         CHECK(c.index() == r);
-        CHECK(c.isVisible());
+        const auto* place = brutalis::layout::find(layout, rows[r].id);
+        REQUIRE(place != nullptr);
+        CHECK(c.getBounds() == place->bounds);
+        CHECK(c.isVisible() == brutalis::layout::shows(place->need, editor->view()));
         CHECK(editor->getLocalBounds().contains(editor->getLocalArea(&c, c.getLocalBounds())));
         switch (rows[r].kind)
         {
@@ -1063,6 +1068,7 @@ TEST_CASE("Editor: the scale's names are in the tracked lists", "[plugin][editor
     // one removed or renamed: names are permanent once released.
     const std::set<std::pair<std::string, std::string>> names{
         {"setting", std::string{brutalis::SettingsStore::defaultScaleKey}},
+        {"setting", std::string{brutalis::SettingsStore::cutoffInHzKey}},
     };
     CHECK(list == names);
 }

@@ -3,10 +3,13 @@
 
 #pragma once
 
+#include "../controls/control_table.hpp"
+#include "../refresh/refresher.hpp"
 #include "../theme/theme.hpp"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -46,6 +49,43 @@ public:
 private:
     const Theme* look;
     Page current;
+};
+
+/// The display line (M1.11 task 4, docs/gui/layout.md#as-built): the
+/// program on the left; the control last touched, its full name and its
+/// value, on the right, read from its table at each update(). The table
+/// must outlive the watch.
+class DisplayLine final : public LiveComponent
+{
+public:
+    explicit DisplayLine(const Theme& theme);
+
+    void setLeft(juce::String text);
+    [[nodiscard]] const juce::String& left() const noexcept
+    {
+        return leftText;
+    }
+    /// Shows control `index` of `table` from the next update().
+    void watch(const ControlTable& table, std::size_t index);
+    /// Reads the watched control's name and value; true if either changed.
+    bool update() override;
+    [[nodiscard]] const juce::String& name() const noexcept
+    {
+        return shownName;
+    }
+    [[nodiscard]] const juce::String& value() const noexcept
+    {
+        return shownValue;
+    }
+    void paint(juce::Graphics& g) override;
+
+private:
+    const Theme* look;
+    juce::String leftText;
+    const ControlTable* watched = nullptr;
+    std::size_t watchedIndex = 0;
+    juce::String shownName;
+    juce::String shownValue;
 };
 
 /// Two levels (0-1 linear, shown from -60 to +6 dB) and their over lamps.

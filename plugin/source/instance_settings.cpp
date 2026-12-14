@@ -144,6 +144,22 @@ bool SettingsStore::saveDefaultScale(float scale)
     return settings.save();
 }
 
+bool SettingsStore::cutoffInHz() const
+{
+    return settings.number(cutoffInHzKey).value_or(0.0) >= 0.5;
+}
+
+bool SettingsStore::setCutoffInHz(bool on)
+{
+    if (cutoffInHz() == on)
+    {
+        return true;
+    }
+    settings.setNumber(versionKey, 1.0);
+    settings.setNumber(cutoffInHzKey, on ? 1.0 : 0.0);
+    return settings.save();
+}
+
 void SettingsStore::reload()
 {
     settings.reload();

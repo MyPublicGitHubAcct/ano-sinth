@@ -7,7 +7,7 @@ GUI work (M1.11) is the editor Brutalis is played and edited through: a componen
 
 This guide is the GUI-specific part of the process. Read [the common process](component-process.md) and [the interop guide](interop.md) first (the library/plugin split, front ends on the previous task's plugin, threads named for every operation); this guide doesn't repeat them.
 
-Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)), by task 2's stages 1 and 2 ([design.md](../gui/design.md)) by task 3's stages 1 and 2 ([resizing.md](../gui/resizing.md)) and by task 4's stage 1 ([layout.md](../gui/layout.md)). Each later task adds to it.
+Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)), by task 2's stages 1 and 2 ([design.md](../gui/design.md)) by task 3's stages 1 and 2 ([resizing.md](../gui/resizing.md)) and by task 4's stages 1 and 2 ([layout.md](../gui/layout.md)). Each later task adds to it.
 
 ## What is different about GUI work
 
@@ -91,6 +91,13 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 - **What `libs/gui` gives** (task 1, [editor.md](../gui/editor.md#as-built)): `ControlTable`, the indexed model a control is bound through, with each row's full name and a parse of typed text; `LiveComponent`, a component whose `update()` reads what it shows and says whether it changed; `Refresher`, the editor's tick, which repaints up to 16 changed components each and past that their union once; and `headless::`, the harness (`render`, `dragBy`, `click`, `wheel`, `doubleClick`).
 - **And since task 2** ([design.md](../gui/design.md#as-built)): `Theme`, the palette, sizes, shapes and typefaces a product passes in, with `contrastFailures()`; `ThemeLook`, the `LookAndFeel` for what JUCE draws (menus, buttons, labels); `Interaction`, the numbers of the decided mouse rules, and `Gesturer`, the rules themselves; `Control` and its five kinds (`Knob`, `Fader`, `Stepper`, `Toggle`, `MenuButton`), each readable by a screen reader; and the displays: `LcdPanel`, `Meter`, `Wheel`, `Panel`, and `paintKey()` for a keyboard drawn by the product.
 - **And since task 3** ([resizing.md](../gui/resizing.md#as-built)): `Zoom`, which holds an editor's one design at 100 % and draws it under a transform, a chosen scale met exactly and any other size fitted; `ScaleConstrainer`, the limits and the design's aspect for JUCE's corner and a host; `ScaleRange`, the scales allowed (75–200 %, steps of 25 %) and its clamp; `sizeMenu()`, the steps and "Set as default"; and `ThemeLook`'s corner. Nothing below the editor knows the zoom, so a new component needs nothing for it.
+- **And since task 4** ([layout.md](../gui/layout.md#as-built)):
+  - a control's `Form`: `compact` draws a knob's dial alone or a menu's box alone, filling the bounds;
+  - `onTouch`, called on every press;
+  - `ControlTable::heading()`: each new heading starts a column of a menu;
+  - `Selector`: a few entries side by side, as segments or tabs, with room for a control drawn over each tab;
+  - `DisplayLine`: the touched control's name and value, read at each tick.
+- **A layout as data:** the product's places, each with its bounds, caption, form and the view it needs, built once. The editor composes the components from it in its order, and a view's change shows and hides them at the tick. The tests measure the data (reach, overlaps, clicks) and the editor against it, so the two can't drift apart.
 - **A new component that shows something live** derives from `LiveComponent`, reads its value only in `update()`, never repaints itself there, and is added to the editor's `Refresher`. It listens to nothing.
 - **Its tests draw it headless** with `headless::render()` (the software renderer, the same on every platform) and check what the image contains: `colourAt()` where something must be drawn, `differingPixels()` between two states. They drive it with `headless::dragBy()` and `doubleClick()`, on a toy model of their own.
 - **The editor's tests on the processor**: the sound to the bit with the editor open and ticked; every row reachable; a host's change shown at the next tick; the gestures in order; anything the editor sends to the block compared, to the bit, with a host sending the same; editors opened and closed while playing, under `tsan`.
@@ -121,6 +128,8 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 - **Ctrl means two things.** JUCE's `isPopupMenu()` is a right-click *or* a Ctrl-click on macOS; `isCommandDown()` is Cmd on macOS and Ctrl elsewhere. A rule written as "Ctrl-click" is the context menu on a Mac (task 2).
 - **A wheel's notch differs by platform:** 0.234 on Windows, 0.039 on macOS (task 2). Count notches; scale only a trackpad's smooth deltas.
 - **Full names don't fit panels.** A row's name is its full name; a panel's caption is short. A screen reader needs the full one (task 2, table 7).
+- **An empty caption is a caption.** When a layout gives a control no caption, set it empty; falling back to the table's name squeezes a full name into a column (task 4). A screen reader reads the title, not the caption.
+- **Look at the editor as built, not only its tests.** A hidden report that writes its views as images outside the repo found what no test did (task 4).
 - **A colour against two backgrounds.** A held key must stand out from white keys and black keys at once, so its luminance has a window (about 0.16–0.24 for 3:1 each way). Check such pairs before drawing (task 2).
 - **The editor may not transform itself.** JUCE asserts in `editorResized()` unless the editor's transform is the host's; a zoom goes on a child (task 3).
 - **A host may not resize the editor at all.** A JUCE AU takes no size from its host; only the editor's corner or its own `setSize()` resize it. The Standalone reads `isResizable()` once, when its window is made (task 3).
@@ -154,6 +163,8 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 | **A hypothesis the source contradicts** | Task 1 wrote that the manual describes no keyboard (UI1); its p. 29 describes a 5-octave keyboard with pitch and mod wheels. PLAN.md's scope repeated the reason (task 4). | Reading the manual's whole text for the layout. | Read the source whole before writing "it says nothing"; correct the inventory, the write-up and the plan in one change, and keep the old hypothesis visible as corrected. |
 | **A PDF fetched as text** | A web fetch of the manual came back as undecoded bytes, and the agent reading it reported nothing (task 4). | The empty report. | Save the PDF and run `pdftotext -layout` on it locally; search the text. |
 | **One readout placed twice** | Candidate C placed the meter and Voices in its header and again in its mixer row (task 4). | The reach test: every item exactly once. | Panel functions that place only their own items; shared ones placed by the arrangement. |
+| **An iterator over a temporary menu** | `PopupMenu::MenuItemIterator` keeps a pointer to its menu; `MenuItemIterator it(button.menu())` walks a menu already destroyed, so a ticked item was never found (task 4). | The test of the ticked item failed against the real code. | Walk a named copy: `const auto m = button.menu(); MenuItemIterator it(m);`. |
+| **A fallback that hides an intent** | The editor left a control's caption as the table's name when its place gave none, so each step's Velocity showed "Arp Step 1 Velocity" squeezed under its column (task 4). | The images of the editor as built. | Set every caption from its place, empty included, and test every place's caption. |
 | **No modal loop in the test runner** | `MessageManager::runDispatchLoopUntil()` exists only with `JUCE_MODAL_LOOPS_PERMITTED`, off in our targets (task 1). | The report didn't compile. | On macOS, run the main run loop (`CFRunLoopRunInMode`), which JUCE's queue, timers and drawing use; the probe turns the option on for itself. |
 
 ## Checklist (stage 1)

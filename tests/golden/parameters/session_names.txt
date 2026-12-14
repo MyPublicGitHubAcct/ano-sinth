@@ -38,3 +38,4 @@ program bank_file
 program number
 program factory_bank
 interface ui.scale
+interface ui.page

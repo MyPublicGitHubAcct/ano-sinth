@@ -5,6 +5,7 @@
 
 #include "brutalis_theme.hpp"
 #include "parameter_table.hpp"
+#include "parameter_text.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -17,6 +18,17 @@ namespace brutalis
 
 // ---------------------------------------------------------------------------
 // EditorControls
+
+namespace
+{
+
+/// A knob whose term the user may see in Hz (docs/gui/layout.md#as-built).
+bool isCutoffKnob(std::string_view id)
+{
+    return id == "filter.a.cutoff" || id == "filter.b.cutoff" || id == "filter_control.cutoff";
+}
+
+} // namespace
 
 EditorControls::EditorControls(PluginProcessor& p) : processor(&p) {}
 
@@ -49,6 +61,13 @@ int EditorControls::steps(std::size_t i) const noexcept
 
 juce::String EditorControls::text(std::size_t i, float value) const
 {
+    // Cutoff in Hz (the user's setting, task 4): the knob's own term. The
+    // host's text is the parameter's, unchanged.
+    if (isCutoffKnob(parameterTable().rows[i].id) && processor->cutoffInHz())
+    {
+        const auto knob = anoesis::interop::denormalise(processor->parameter(i).spec(), value);
+        return {cutoffHzText(knob)};
+    }
     return processor->parameter(i).getText(value, 64);
 }
 
@@ -200,19 +219,6 @@ int modOf(float position) noexcept
 namespace
 {
 
-constexpr int columns = 22;
-constexpr int cellWidth = 56;
-constexpr int cellHeight = 76;
-constexpr int readoutWidth = 130;
-constexpr int readoutHeight = 196;
-constexpr int keysHeight = 96;
-constexpr int wheelWidth = 28;
-
-int controlRows(std::size_t count)
-{
-    return static_cast<int>((count + columns - 1) / columns);
-}
-
 std::unique_ptr<anoesis::gui::Control> controlFor(EditorControls& table, std::size_t row,
                                                   const anoesis::gui::Theme& theme)
 {
@@ -231,6 +237,53 @@ std::unique_ptr<anoesis::gui::Control> controlFor(EditorControls& table, std::si
     return std::make_unique<anoesis::gui::Knob>(table, row, theme, settings);
 }
 
+/// The keyboard strip's items, hidden with it.
+bool inKeyStrip(std::string_view id)
+{
+    return id == layout::keyboardId || id == layout::bendId || id == layout::modWheelId;
+}
+
+/// The menu a session name is, if it is one.
+std::optional<std::size_t> menuOf(std::string_view id)
+{
+    for (std::size_t m = 0; m < destinationMenus + miscMenus; ++m)
+    {
+        const auto name =
+            m < destinationMenus ? session::destinationName(m) : session::miscSourceName(m - destinationMenus);
+        if (name == id)
+        {
+            return m;
+        }
+    }
+    return std::nullopt;
+}
+
+/// The cell a session name is, if the editor shows it as a control.
+std::optional<EditorCell> cellOf(std::string_view id)
+{
+    if (id == session::soloName)
+    {
+        return EditorCell::solo;
+    }
+    if (id == session::linkName)
+    {
+        return EditorCell::ampLink;
+    }
+    if (id == session::partName)
+    {
+        return EditorCell::part;
+    }
+    if (id == session::pageName)
+    {
+        return EditorCell::stepPage;
+    }
+    if (id == session::deckPageName)
+    {
+        return EditorCell::deckPage;
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 PluginEditor::PluginEditor(PluginProcessor& p)
@@ -239,7 +292,10 @@ PluginEditor::PluginEditor(PluginProcessor& p)
       look(brutalisTheme()),
       lookAndFeel(look),
       table(p),
+      menus(p),
+      cells(p),
       meter(p, look),
+      line(look),
       keyboard(keyState, look),
       bend(look, "Pitch", true),
       mod(look, "Mod", false),
@@ -248,23 +304,55 @@ PluginEditor::PluginEditor(PluginProcessor& p)
 {
     setLookAndFeel(&lookAndFeel);
     addAndMakeVisible(designView);
+    const auto& l = layout::editorLayout();
+
+    // The panels first, behind what they frame.
+    panels.reserve(l.panels.size());
+    for (const auto& box : l.panels)
+    {
+        panels.push_back(std::make_unique<anoesis::gui::Panel>(look, box.title));
+        designView.addAndMakeVisible(*panels.back());
+        framed.emplace_back(&box, panels.back().get());
+    }
 
     controls.reserve(table.size());
     for (std::size_t row = 0; row < table.size(); ++row)
     {
         controls.push_back(controlFor(table, row, look));
-        designView.addAndMakeVisible(*controls.back());
-        refresher.add(*controls.back());
     }
-    designView.addAndMakeVisible(meter);
-    refresher.add(meter);
+    const anoesis::gui::Interaction interaction;
+    menuControls.reserve(menus.size());
+    for (std::size_t m = 0; m < menus.size(); ++m)
+    {
+        menuControls.push_back(std::make_unique<anoesis::gui::MenuButton>(menus, m, look, interaction));
+    }
+    cellControls.reserve(cells.size());
+    for (std::size_t c = 0; c < cells.size(); ++c)
+    {
+        const auto cell = static_cast<EditorCell>(c);
+        if (cell == EditorCell::solo || cell == EditorCell::ampLink)
+        {
+            cellControls.push_back(std::make_unique<anoesis::gui::Toggle>(cells, c, look, interaction));
+            continue;
+        }
+        const auto style = cell == EditorCell::deckPage ? anoesis::gui::Selector::Style::tabs
+                                                        : anoesis::gui::Selector::Style::segments;
+        auto selector = std::make_unique<anoesis::gui::Selector>(cells, c, look, interaction, style);
+        if (cell == EditorCell::deckPage)
+        {
+            selector->setLeading(l.tabLeading);
+        }
+        cellControls.push_back(std::move(selector));
+    }
 
+    // The readouts' component, the keyboard and the buttons.
+    keyboard.setWantsKeyboardFocus(false);
+    // Five octaves and a C, as the manual's keyboard (p. 29).
+    keyboard.setAvailableRange(layout::lowestKey, layout::highestKey);
+    keyboard.setScrollButtonsVisible(false);
     // The keyboard plays through the processor's queue; it shows only its
     // own keys, not a host's (docs/gui/editor.md, recommendation 6).
-    keyboard.setWantsKeyboardFocus(false);
     keyState.addListener(this);
-    designView.addChildComponent(keyboard);
-
     bend.onMove = [this](float position)
     {
         plugin->wheelState().setBend(bendOf(position));
@@ -273,31 +361,110 @@ PluginEditor::PluginEditor(PluginProcessor& p)
     {
         plugin->wheelState().setMod(modOf(position));
     };
-    designView.addChildComponent(bend);
-    designView.addChildComponent(mod);
-
     keysButton.setClickingTogglesState(false);
     keysButton.onClick = [this]
     {
         plugin->showKeyboard(!plugin->keyboardShown());
         layOut(plugin->keyboardShown());
     };
-    designView.addAndMakeVisible(keysButton);
-
     sizesButton.setButtonText("Size");
     sizesButton.onClick = [this]
     {
         sizeMenu().showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&sizesButton).withDeletionCheck(*this));
     };
-    designView.addAndMakeVisible(sizesButton);
+
+    // Every place in the layout's order, so what comes later is drawn over
+    // what came before (an on box over its tab's room).
+    placed.reserve(l.places.size());
+    for (const auto& place : l.places)
+    {
+        auto* c = componentFor(place);
+        if (c == nullptr)
+        {
+            continue;
+        }
+        placed.push_back({.component = c, .place = &place});
+        if (place.id == layout::voicesId)
+        {
+            continue; // drawn by the meter's component
+        }
+        designView.addChildComponent(*c);
+        if (auto* live = dynamic_cast<anoesis::gui::Control*>(c))
+        {
+            // The place's caption, none if it has none (a screen reader
+            // reads the table's name, the title, whatever it is).
+            live->setCaption(place.caption);
+            if (place.compact)
+            {
+                live->setForm(anoesis::gui::Control::Form::compact);
+            }
+            live->onTouch = [this](anoesis::gui::Control& touchedControl)
+            {
+                touched(touchedControl);
+            };
+            refresher.add(*live);
+        }
+    }
+    refresher.add(meter);
+    refresher.add(line);
+    line.setLeft(juce::String(plugin->currentProgram() + 1).paddedLeft('0', 3) + "  " +
+                 juce::String(plugin->programName(plugin->currentProgram())));
 
     // Resizable from here, as the Standalone reads it once: JUCE's corner in
     // every format (an AU's only drag), a host's edges where it has them,
     // each through the zoom's constrainer.
     setConstrainer(&zoom.constrainer());
     setResizable(true, true);
+    shownView = processorView();
     layOut(plugin->keyboardShown());
     timer.startTimerHz(refreshHz);
+}
+
+juce::Component* PluginEditor::componentFor(const layout::Place& place)
+{
+    const std::string_view id = place.id;
+    if (const auto row = rowIndex(id))
+    {
+        return controls[*row].get();
+    }
+    if (const auto m = menuOf(id))
+    {
+        auto& c = *menuControls[*m];
+        return &c;
+    }
+    if (const auto cell = cellOf(id))
+    {
+        return cellControls[static_cast<std::size_t>(*cell)].get();
+    }
+    if (id == session::keyboardName)
+    {
+        return &keysButton;
+    }
+    if (id == session::scaleName)
+    {
+        return &sizesButton;
+    }
+    if (id == layout::meterId || id == layout::voicesId)
+    {
+        return &meter;
+    }
+    if (id == layout::keyboardId)
+    {
+        return &keyboard;
+    }
+    if (id == layout::bendId)
+    {
+        return &bend;
+    }
+    if (id == layout::modWheelId)
+    {
+        return &mod;
+    }
+    if (id == layout::displayId)
+    {
+        return &line;
+    }
+    return nullptr;
 }
 
 PluginEditor::~PluginEditor()
@@ -312,6 +479,12 @@ PluginEditor::~PluginEditor()
 anoesis::gui::Refreshed PluginEditor::tick()
 {
     const auto r = refresher.tick();
+    // Part select, the deck's tab and the step page, from any way in.
+    const auto v = processorView();
+    if (v.part != shownView.part || v.page != shownView.page || v.stepPage != shownView.stepPage)
+    {
+        show(v);
+    }
     // A session loaded, or another editor's button: the keyboard follows.
     if (plugin->keyboardShown() != keysShown)
     {
@@ -325,21 +498,59 @@ anoesis::gui::Refreshed PluginEditor::tick()
     return r;
 }
 
+layout::View PluginEditor::processorView() const noexcept
+{
+    return {
+        .part = static_cast<int>(plugin->selectedPart()),
+        .page = static_cast<int>(plugin->deckPage()),
+        .stepPage = static_cast<int>(plugin->stepPage()),
+    };
+}
+
 anoesis::gui::Control& PluginEditor::control(std::size_t row) const
 {
     return *controls[row];
 }
 
+juce::Component* PluginEditor::find(std::string_view id) const
+{
+    for (const auto& p : placed)
+    {
+        if (p.place->id == id)
+        {
+            return p.component;
+        }
+    }
+    return nullptr;
+}
+
+void PluginEditor::touched(anoesis::gui::Control& c)
+{
+    line.watch(c.table(), c.index());
+}
+
+void PluginEditor::show(const layout::View& v)
+{
+    shownView = v;
+    for (const auto& p : placed)
+    {
+        const bool strip = inKeyStrip(p.place->id);
+        p.component->setVisible(layout::shows(p.place->need, v) && (!strip || keysShown));
+    }
+    for (const auto& [box, panel] : framed)
+    {
+        panel->setVisible(layout::shows(box->need, v));
+    }
+}
+
 void PluginEditor::layOut(bool keyboardShown)
 {
     keysShown = keyboardShown;
-    keyboard.setVisible(keyboardShown);
-    bend.setVisible(keyboardShown);
-    mod.setVisible(keyboardShown);
     keysButton.setButtonText(keyboardShown ? "Hide keys" : "Show keys");
     keysButton.setToggleState(keyboardShown, juce::dontSendNotification);
-    const int top = std::max(controlRows(controls.size()) * cellHeight, readoutHeight);
-    zoom.setDesignSize({(columns * cellWidth) + readoutWidth, top + (keyboardShown ? keysHeight : 0)});
+    show(shownView);
+    const auto& l = layout::editorLayout();
+    zoom.setDesignSize({l.size.x, l.size.y - (keyboardShown ? 0 : l.keysHeight)});
     layOutDesign();
     setScale(plugin->editorScale());
 }
@@ -370,7 +581,7 @@ juce::PopupMenu PluginEditor::sizeMenu()
 void PluginEditor::paint(juce::Graphics& g)
 {
     // Under the design; a band of a pixel at most where a size rounds.
-    g.fillAll(look.colour.panel);
+    g.fillAll(look.colour.background);
 }
 
 void PluginEditor::resized()
@@ -390,50 +601,48 @@ void PluginEditor::Design::resized()
 
 void PluginEditor::paintDesign(juce::Graphics& g)
 {
-    g.fillAll(look.colour.panel);
+    const auto& l = layout::editorLayout();
+    g.fillAll(look.colour.background);
+    g.setColour(look.colour.heading);
+    g.setFont(look.headingFont().withHeight(18.0f));
+    g.drawText("BRUTALIS", l.wordmark, juce::Justification::centredLeft, false);
     if (keysShown)
     {
-        g.setColour(look.colour.background);
-        g.fillRect(designView.getLocalBounds().removeFromBottom(keysHeight));
+        if (const auto* keys = layout::find(l, layout::keyboardId))
+        {
+            g.setColour(look.colour.panel);
+            g.fillRect(keys->bounds.withX(0).withWidth(designView.getWidth()).expanded(0, 2));
+        }
     }
 }
 
 void PluginEditor::layOutDesign()
 {
-    for (std::size_t i = 0; i < controls.size(); ++i)
+    const auto& l = layout::editorLayout();
+    for (const auto& p : placed)
     {
-        const int c = static_cast<int>(i % columns);
-        const int r = static_cast<int>(i / columns);
-        const juce::Rectangle<int> cell(c * cellWidth, r * cellHeight, cellWidth, cellHeight);
-        auto& control = *controls[i];
-        // A knob fills its cell; the others keep their height, centred in it.
-        int h = 44;
-        if (control.role() == anoesis::gui::Control::Role::knob)
+        if (p.place->id == layout::voicesId)
         {
-            h = cellHeight;
+            continue;
         }
-        else if (control.role() == anoesis::gui::Control::Role::toggle)
+        auto b = p.place->bounds;
+        if (p.place->id == layout::meterId)
         {
-            h = 26;
+            // One component shows both readouts.
+            if (const auto* voices = layout::find(l, layout::voicesId))
+            {
+                b = b.getUnion(voices->bounds);
+            }
         }
-        control.setBounds(cell.withSizeKeepingCentre(cellWidth, h));
+        p.component->setBounds(b);
     }
-    auto side = juce::Rectangle<int>(columns * cellWidth, 0, readoutWidth, readoutHeight).reduced(5);
-    keysButton.setBounds(side.removeFromBottom(24));
-    side.removeFromBottom(6);
-    sizesButton.setBounds(side.removeFromBottom(24));
-    side.removeFromBottom(8);
-    meter.setBounds(side);
-
-    if (keysShown)
+    for (const auto& [box, panel] : framed)
     {
-        auto strip = designView.getLocalBounds().removeFromBottom(keysHeight).reduced(6);
-        bend.setBounds(strip.removeFromLeft(wheelWidth));
-        strip.removeFromLeft(6);
-        mod.setBounds(strip.removeFromLeft(wheelWidth));
-        strip.removeFromLeft(10);
-        keyboard.setBounds(strip);
+        panel->setBounds(box->bounds);
     }
+    // 36 white keys across the strip.
+    keyboard.setKeyWidth(static_cast<float>(keyboard.getWidth()) / 36.0f);
+    keyboard.setLowestVisibleKey(layout::lowestKey);
 }
 
 void PluginEditor::handleNoteOn(juce::MidiKeyboardState* /*source*/, int channel, int note, float velocity)

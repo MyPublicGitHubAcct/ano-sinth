@@ -46,6 +46,13 @@ public:
     /// The value a typed text means (a screen reader's), or none for text the
     /// control can't read.
     [[nodiscard]] virtual std::optional<float> parse(std::size_t i, const juce::String& text) const = 0;
+    /// The heading a stepped control's step comes under in its menu (M1.11
+    /// task 4): each new heading starts a column. Empty for none, as every
+    /// step of a table that doesn't override it.
+    [[nodiscard]] virtual juce::String heading(std::size_t /*i*/, int /*step*/) const
+    {
+        return {};
+    }
     /// A gesture: begin(), any number of set(), end(). Every edit is one.
     virtual void begin(std::size_t i) = 0;
     virtual void set(std::size_t i, float value) = 0;

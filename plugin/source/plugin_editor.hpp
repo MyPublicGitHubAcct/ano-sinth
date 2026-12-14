@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "editor_layout.hpp"
+#include "editor_tables.hpp"
 #include "plugin_processor.hpp"
 
 #include <anoesis_gui/anoesis_gui.hpp>
@@ -13,6 +15,8 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace brutalis
@@ -89,16 +93,22 @@ private:
 /// The mod wheel's position as CC 1, 0 to 127.
 [[nodiscard]] int modOf(float position) noexcept;
 
-/// Brutalis's editor (M1.11 tasks 1 to 3; docs/gui/editor.md#as-built,
-/// docs/gui/design.md#as-built, docs/gui/resizing.md#as-built): a control per
+/// Brutalis's editor (M1.11 tasks 1 to 4; docs/gui/editor.md#as-built,
+/// docs/gui/design.md#as-built, docs/gui/resizing.md#as-built,
+/// docs/gui/layout.md#as-built): the layout decided in task 4 (A. Part view,
+/// layout::editorLayout()) composed of libs/gui's components: a control per
 /// row in Brutalis's theme (a knob for a continuous row, a switch, a stepper,
-/// a menu for a choice), the readouts, and a keyboard with pitch and mod
-/// wheels that a button hides; a placeholder layout until task 4. Every one
-/// is in the design, the editor's one child, laid out once at 100 % and
-/// drawn under the zoom: the editor's corner, a host's window and the size
-/// menu set the scale, which the session keeps. It registers nothing with the
-/// processor and keeps no state the processor needs: everything it shows it
-/// reads on its tick, at 30 Hz, and every edit is a processor call.
+/// a menu for a choice; a slot's amount a dial alone), the 20 modulation
+/// menus, Solo, the link, Part select, the step page and the deck's tabs on
+/// the processor's cells, the readouts, the display line, and a keyboard with
+/// pitch and mod wheels that a button hides. Part select shows one part; the
+/// deck shows the arpeggiator or an effect; each follows the processor's
+/// cells at the tick. Every one is in the design, the editor's one child,
+/// laid out once at 100 % and drawn under the zoom: the editor's corner, a
+/// host's window and the size menu set the scale, which the session keeps.
+/// It registers nothing with the processor and keeps no state the processor
+/// needs: everything it shows it reads on its tick, at 30 Hz, and every edit
+/// is a processor call.
 class PluginEditor final : public juce::AudioProcessorEditor, private juce::MidiKeyboardState::Listener
 {
 public:
@@ -111,7 +121,8 @@ public:
     PluginEditor& operator=(PluginEditor&&) = delete;
     ~PluginEditor() override;
 
-    /// One refresh, as the timer calls it: every control, the readouts,
+    /// One refresh, as the timer calls it: every control, the readouts, the
+    /// display line, the view (the part, the deck's page, the step page),
     /// whether the keyboard is shown, and the session's scale.
     anoesis::gui::Refreshed tick();
 
@@ -124,6 +135,19 @@ public:
     [[nodiscard]] std::size_t controlCount() const noexcept
     {
         return controls.size();
+    }
+    /// The component placed for a layout's item (a row's ID, a menu's or a
+    /// cell's session name, or one of layout's IDs); null for none.
+    [[nodiscard]] juce::Component* find(std::string_view id) const;
+    /// The view shown: the part, the deck's page, the step page (the
+    /// processor's, at the last tick).
+    [[nodiscard]] const layout::View& view() const noexcept
+    {
+        return shownView;
+    }
+    [[nodiscard]] const anoesis::gui::DisplayLine& displayLine() const noexcept
+    {
+        return line;
     }
     [[nodiscard]] const ReadoutDisplay& readouts() const noexcept
     {
@@ -193,6 +217,13 @@ private:
         PluginEditor* editor;
     };
 
+    /// A component at a place of the layout.
+    struct Placed
+    {
+        juce::Component* component = nullptr;
+        const layout::Place* place = nullptr;
+    };
+
     void paintDesign(juce::Graphics& g);
     void layOutDesign();
     /// The design fitted to the editor's bounds, and the session told the
@@ -203,6 +234,14 @@ private:
     /// Shows or hides the keyboard and the wheels, and sizes the design and
     /// the editor at the session's scale.
     void layOut(bool keyboardShown);
+    /// Shows what the view shows, hides the rest.
+    void show(const layout::View& v);
+    /// The processor's view now.
+    [[nodiscard]] layout::View processorView() const noexcept;
+    /// The component for a place, made if it is the editor's to own.
+    juce::Component* componentFor(const layout::Place& place);
+    /// Shows the control on the display line, as a press touches it.
+    void touched(anoesis::gui::Control& c);
 
     PluginProcessor* plugin;
     anoesis::gui::Theme look; ///< first: every component holds it
@@ -210,14 +249,23 @@ private:
     Design designView{*this};
     anoesis::gui::Zoom zoom{designView, editorScales()};
     EditorControls table;
-    std::vector<std::unique_ptr<anoesis::gui::Control>> controls;
+    ModMenus menus;
+    EditorCells cells;
+    std::vector<std::unique_ptr<anoesis::gui::Control>> controls;     ///< by row
+    std::vector<std::unique_ptr<anoesis::gui::Control>> menuControls; ///< by menu
+    std::vector<std::unique_ptr<anoesis::gui::Control>> cellControls; ///< by EditorCell
+    std::vector<std::unique_ptr<anoesis::gui::Panel>> panels;
     ReadoutDisplay meter;
+    anoesis::gui::DisplayLine line;
     juce::MidiKeyboardState keyState;
     ThemedKeyboard keyboard;
     anoesis::gui::Wheel bend;
     anoesis::gui::Wheel mod;
     juce::TextButton keysButton;
     juce::TextButton sizesButton;
+    std::vector<Placed> placed;
+    std::vector<std::pair<const layout::PanelBox*, anoesis::gui::Panel*>> framed;
+    layout::View shownView;
     bool keysShown = true;
     anoesis::gui::Refresher refresher;
     bool refusing = false; ///< inside a refused press's own note-off

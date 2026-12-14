@@ -65,6 +65,11 @@ Knob::Knob(ControlTable& table, std::size_t index, const Theme& theme, const Int
 juce::Rectangle<float> Knob::dialArea() const
 {
     const auto b = getLocalBounds().toFloat();
+    if (form() == Form::compact)
+    {
+        // The dial alone, as large as the bounds allow.
+        return b.withSizeKeepingCentre(std::min(b.getWidth(), b.getHeight()), std::min(b.getWidth(), b.getHeight()));
+    }
     const float side = std::max(std::min(b.getWidth(), b.getHeight() - 32.0f), 8.0f);
     return juce::Rectangle<float>(side, side).withCentre({b.getCentreX(), 16.0f + (side * 0.5f)});
 }
@@ -85,8 +90,12 @@ void Knob::paint(juce::Graphics& g)
     const float arcFrom = isBipolar(table(), index()) ? 0.0f : sweepStart;
     const float lo = std::min(arcFrom, angle);
     const float hi = std::max(arcFrom, angle);
+    const bool full = form() == Form::full;
 
-    drawCaption(g, b.withHeight(15.0f));
+    if (full)
+    {
+        drawCaption(g, b.withHeight(15.0f));
+    }
 
     switch (t.knob)
     {
@@ -148,7 +157,10 @@ void Knob::paint(juce::Graphics& g)
     }
     }
 
-    drawValue(g, b.withTop(b.getBottom() - 15.0f));
+    if (full)
+    {
+        drawValue(g, b.withTop(b.getBottom() - 15.0f));
+    }
     paintFocus(g, b);
 }
 
@@ -375,8 +387,20 @@ juce::PopupMenu MenuButton::menu() const
     juce::PopupMenu m;
     const int steps = stepCount(table(), index());
     const int now = nearestStep(shown(), steps);
+    juce::String under;
     for (int s = 0; s < steps; ++s)
     {
+        const auto heading = table().heading(index(), s);
+        if (heading.isNotEmpty() && heading != under)
+        {
+            // Each heading after the first starts a column.
+            if (under.isNotEmpty())
+            {
+                m.addColumnBreak();
+            }
+            m.addSectionHeader(heading);
+            under = heading;
+        }
         m.addItem(s + 1, table().text(index(), stepValue(s, steps)), true, s == now);
     }
     return m;
@@ -409,8 +433,13 @@ void MenuButton::paint(juce::Graphics& g)
     const auto& t = theme();
     const auto& c = t.colour;
     const auto b = getLocalBounds().toFloat();
-    drawCaption(g, b.withHeight(15.0f));
-    const auto box = b.withTrimmedTop(18.0f).reduced(1.0f, 0.0f);
+    const bool full = form() == Form::full;
+    if (full)
+    {
+        drawCaption(g, b.withHeight(15.0f));
+    }
+    // Compact: the box alone, from the top.
+    const auto box = (full ? b.withTrimmedTop(18.0f) : b).reduced(1.0f, 0.0f);
     const bool slab = t.knob == KnobShape::slab;
     g.setColour(slab ? c.knobBody : c.knobBody.interpolatedWith(c.panel, 0.4f));
     g.fillRoundedRectangle(box, t.size.corner * 0.5f);
@@ -427,6 +456,110 @@ void MenuButton::paint(juce::Graphics& g)
     g.setFont(t.valueFont());
     g.drawFittedText(table().text(index(), shown()), inner.toNearestInt(), juce::Justification::centredLeft, 1, 0.75f);
     paintFocus(g, b);
+}
+
+// ---------------------------------------------------------------------------
+// Selector
+
+Selector::Selector(ControlTable& table, std::size_t index, const Theme& theme, const Interaction& settings, Style style)
+    : Control(table, index, theme, settings, Role::selector), look(style)
+{
+    setSize(120, 24);
+}
+
+void Selector::setLeading(int px)
+{
+    leading = std::max(px, 0);
+    repaint();
+}
+
+int Selector::chosen() const noexcept
+{
+    return nearestStep(shown(), stepCount(table(), index()));
+}
+
+juce::Rectangle<int> Selector::entryArea(int entry) const
+{
+    const int n = stepCount(table(), index());
+    const int w = getWidth() / n;
+    const auto cell = juce::Rectangle<int>(entry * w, 0, w, getHeight());
+    return cell.withTrimmedLeft(std::min(leading, w));
+}
+
+void Selector::mouseDrag(const juce::MouseEvent& /*e*/)
+{
+    // A selector chooses by a click alone.
+}
+
+void Selector::clicked(const juce::MouseEvent& e)
+{
+    const int n = stepCount(table(), index());
+    for (int i = 0; i < n; ++i)
+    {
+        // Pressed and released on the same entry: a press dragged away
+        // chooses nothing.
+        const auto area = entryArea(i).toFloat();
+        if (area.contains(e.mouseDownPosition))
+        {
+            if (!area.contains(e.position))
+            {
+                return;
+            }
+            if (i != nearestStep(table().value(index()), n))
+            {
+                gestures().setInOneGesture(stepValue(i, n));
+            }
+            return;
+        }
+    }
+}
+
+void Selector::activate()
+{
+    const int n = stepCount(table(), index());
+    const int next = (nearestStep(table().value(index()), n) + 1) % n;
+    gestures().setInOneGesture(stepValue(next, n));
+}
+
+void Selector::paint(juce::Graphics& g)
+{
+    const auto& t = theme();
+    const auto& c = t.colour;
+    const int n = stepCount(table(), index());
+    const int now = chosen();
+    if (look == Style::segments)
+    {
+        const auto frame = getLocalBounds().toFloat().reduced(0.5f);
+        g.setColour(c.panelEdge);
+        g.drawRoundedRectangle(frame, t.size.corner * 0.5f, t.size.rule);
+    }
+    for (int i = 0; i < n; ++i)
+    {
+        const auto area = entryArea(i);
+        const bool on = i == now;
+        const auto text = t.caption(table().text(index(), stepValue(i, n)));
+        if (look == Style::segments)
+        {
+            if (on)
+            {
+                g.setColour(c.accent);
+                g.fillRoundedRectangle(area.toFloat().reduced(2.0f), t.size.corner * 0.4f);
+            }
+            g.setColour(on ? c.onAccent : c.label);
+            g.setFont(t.captionFont());
+            g.drawFittedText(text, area.reduced(2, 0), juce::Justification::centred, 1, 0.8f);
+            continue;
+        }
+        g.setColour(on ? c.heading : c.label);
+        g.setFont(t.headingFont());
+        g.drawFittedText(text, area.reduced(2, 0), juce::Justification::centredLeft, 1, 0.8f);
+        if (on)
+        {
+            g.setColour(c.accent);
+            g.fillRect(area.withTop(area.getBottom() - 2).withWidth(std::min(area.getWidth(), 40)));
+        }
+    }
+    paintFocus(g, getLocalBounds().toFloat());
 }
 
 } // namespace anoesis::gui

@@ -68,11 +68,50 @@ public:
     /// Opens menu(), which sets the chosen entry through choose().
     void activate() override;
 
-    /// Every step's text, item n + 1 for step n, the shown one ticked.
+    /// Every step's text, item n + 1 for step n, the shown one ticked; a
+    /// step with a new heading (ControlTable::heading) starts a column under
+    /// it.
     [[nodiscard]] juce::PopupMenu menu() const;
     /// A menu's answer: item n + 1 sets step n in one gesture; 0 (dismissed)
     /// nothing.
     void choose(int item);
+};
+
+/// A few entries side by side, the chosen one lit (M1.11 task 4,
+/// docs/gui/layout.md#as-built): a click on another entry chooses it in one
+/// gesture; a drag chooses nothing. Segments (Part select, a step page) fill
+/// the chosen entry with the accent; tabs (a deck's pages) underline it and
+/// may leave room at each entry's left for a control drawn over it. A screen
+/// reader reads a group whose value is the chosen entry's text; its press
+/// chooses the next, wrapping. 120 by 24.
+class Selector final : public Control
+{
+public:
+    enum class Style : std::uint8_t
+    {
+        segments,
+        tabs,
+    };
+
+    Selector(ControlTable& table, std::size_t index, const Theme& theme, const Interaction& settings,
+             Style style = Style::segments);
+    void paint(juce::Graphics& g) override;
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void activate() override;
+
+    /// The room at each entry's left that isn't the entry's (0 by default).
+    void setLeading(int px);
+    /// The entry shown chosen.
+    [[nodiscard]] int chosen() const noexcept;
+    /// Entry i's area: an equal share of the width, less the leading room.
+    [[nodiscard]] juce::Rectangle<int> entryArea(int entry) const;
+
+protected:
+    void clicked(const juce::MouseEvent& e) override;
+
+private:
+    Style look;
+    int leading = 0;
 };
 
 } // namespace anoesis::gui

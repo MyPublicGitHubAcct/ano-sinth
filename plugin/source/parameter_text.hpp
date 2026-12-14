@@ -31,4 +31,10 @@ namespace brutalis
 /// A host's text back to the row's value, or nothing for text it can't read.
 [[nodiscard]] std::optional<float> fromText(const Row& row, std::string_view text, bool note);
 
+/// A cutoff knob's own term in Hz, 4.5675 Hz x 2^knob for a knob of 0 to 10
+/// (M1.11 task 4, docs/gui/layout.md#as-built): below 1 kHz to a tenth, as
+/// "146.2 Hz"; above, in kHz to two decimals, as "4.68 kHz". The editor's
+/// text when the user's cutoff-in-Hz setting is on; never the host's.
+[[nodiscard]] std::string cutoffHzText(float knob);
+
 } // namespace brutalis

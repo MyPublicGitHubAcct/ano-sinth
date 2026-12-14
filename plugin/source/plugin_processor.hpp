@@ -174,6 +174,10 @@ public:
     /// The editor's keyboard and wheels shown or hidden (M1.11 task 2). No
     /// event: the interface's alone.
     void showKeyboard(bool shown) noexcept;
+    /// The editor's deck's page (M1.11 task 4): 0 to deckPageCount - 1, a
+    /// larger one the last. No event: the interface's alone.
+    void showDeckPage(std::size_t page) noexcept;
+    [[nodiscard]] std::size_t deckPage() const noexcept;
     void setDestination(std::size_t slot, anoesis::dsp::modulation::Destination d) noexcept;
     /// A misc pair's source (its two slots).
     void setMiscSource(std::size_t misc, anoesis::dsp::modulation::Source s) noexcept;
@@ -189,6 +193,11 @@ public:
     /// The editor's scale as the user's default for new instances ("Set as
     /// default"). False if the file couldn't be written.
     bool saveScaleAsDefault();
+    /// Whether the cutoff knobs show their term in Hz (M1.11 task 4, the
+    /// user's setting in the settings file; docs/gui/layout.md#as-built).
+    [[nodiscard]] bool cutoffInHz() const;
+    /// Writes it to the settings file. False if it couldn't be written.
+    bool setCutoffInHz(bool on);
     [[nodiscard]] anoesis::dsp::modulation::Destination destination(std::size_t slot) const noexcept;
     [[nodiscard]] anoesis::dsp::modulation::Source miscSource(std::size_t misc) const noexcept;
 

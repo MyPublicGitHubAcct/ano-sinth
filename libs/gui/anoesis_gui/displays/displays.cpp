@@ -365,4 +365,68 @@ void paintKey(juce::Graphics& g, const Theme& theme, juce::Rectangle<float> area
     g.drawRect(area, 1.0f);
 }
 
+// ---------------------------------------------------------------------------
+// DisplayLine
+
+DisplayLine::DisplayLine(const Theme& theme) : look(&theme)
+{
+    setSize(420, 28);
+}
+
+void DisplayLine::setLeft(juce::String text)
+{
+    if (text != leftText)
+    {
+        leftText = std::move(text);
+        repaint();
+    }
+}
+
+void DisplayLine::watch(const ControlTable& table, std::size_t index)
+{
+    watched = &table;
+    watchedIndex = index;
+}
+
+bool DisplayLine::update()
+{
+    if (watched == nullptr)
+    {
+        return false;
+    }
+    const auto n = watched->name(watchedIndex);
+    const auto v = watched->text(watchedIndex, watched->value(watchedIndex));
+    if (n == shownName && v == shownValue)
+    {
+        return false;
+    }
+    shownName = n;
+    shownValue = v;
+    return true;
+}
+
+void DisplayLine::paint(juce::Graphics& g)
+{
+    const auto& t = *look;
+    const auto& c = t.colour;
+    g.setColour(c.lcdBack);
+    g.fillRoundedRectangle(getLocalBounds().toFloat(), t.size.corner * 0.5f);
+    g.setColour(c.panelEdge);
+    g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), t.size.corner * 0.5f, t.size.rule * 0.75f);
+    g.setFont(t.lcdFont());
+    auto text = getLocalBounds().reduced(10, 0);
+    const auto left = text.removeFromLeft(text.getWidth() * 2 / 5);
+    g.setColour(c.lcdText);
+    g.drawFittedText(leftText, left, juce::Justification::centredLeft, 1, 0.8f);
+    if (shownName.isEmpty())
+    {
+        return;
+    }
+    g.setColour(c.lcdDim);
+    g.drawFittedText(shownName, text.removeFromLeft(text.getWidth() * 3 / 5), juce::Justification::centredRight, 1,
+                     0.8f);
+    g.setColour(c.lcdText);
+    g.drawFittedText(shownValue, text, juce::Justification::centredRight, 1, 0.75f);
+}
+
 } // namespace anoesis::gui

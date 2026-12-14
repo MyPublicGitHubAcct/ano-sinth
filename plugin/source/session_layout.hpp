@@ -35,12 +35,16 @@ enum class Cell : std::uint8_t
     miscSource = 23,     ///< 4 cells: a misc slot pair's source menu (a Source as a number)
     keyboardHidden = 27, ///< the editor's keyboard and wheels hidden (1) or shown (0)
     scale = 28,          ///< the editor's zoom, 0.75 to 2 (1 is 100 %)
-    count = 29,
+    deckPage = 29,       ///< the editor's deck: the arpeggiator (0) or an effect's page (1 to 7)
+    count = 30,
 };
 
 inline constexpr std::size_t cellCount = static_cast<std::size_t>(Cell::count);
 inline constexpr std::size_t destinationMenus = 16;
 inline constexpr std::size_t miscMenus = 4;
+/// The editor's deck's pages: the arpeggiator and the seven effects (M1.11
+/// task 4, docs/gui/layout.md#as-built).
+inline constexpr std::size_t deckPageCount = 8;
 /// The misc pairs' first slot: misc menu m feeds slots 8 + 2m and 9 + 2m.
 inline constexpr std::size_t firstMiscSlot = 8;
 /// The most engine events the cells send in one block.
@@ -92,6 +96,9 @@ inline constexpr std::string_view keyboardName = "ui.keyboard_hidden";
 /// The editor's zoom, 1 for 100 % (M1.11 task 3, docs/gui/resizing.md#as-built);
 /// absent in sessions before it, which open at the user's default.
 inline constexpr std::string_view scaleName = "ui.scale";
+/// The editor's deck's page, 0 to 7 (M1.11 task 4, docs/gui/layout.md#as-built);
+/// absent in sessions before it, which show the first.
+inline constexpr std::string_view deckPageName = "ui.page";
 inline constexpr std::string_view tuneName = "settings.master_tune";
 inline constexpr std::string_view driftName = "settings.drift";
 inline constexpr std::string_view realtimeName = "settings.oversampling.realtime";

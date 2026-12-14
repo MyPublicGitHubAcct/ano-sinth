@@ -5,3 +5,4 @@
 # names are in session_names.txt. tests/plugin/editor_test.cpp checks the
 # plugin's names against this list.
 setting default_scale
+setting cutoff_in_hz

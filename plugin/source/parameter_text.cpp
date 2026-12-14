@@ -3,6 +3,8 @@
 
 #include "parameter_text.hpp"
 
+#include <anoesis/dsp/filters/filter_control.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -271,6 +273,18 @@ std::optional<float> fromText(const Row& row, std::string_view text, bool note)
         break;
     }
     return leadingNumber(t);
+}
+
+std::string cutoffHzText(float knob)
+{
+    const auto& law = anoesis::dsp::filterControlLaw;
+    const float hz = law.anchorHz * std::exp2(knob * law.octavesPerUnit);
+    // Below what a tenth rounds to 1000.0: Hz.
+    if (hz < 999.95f)
+    {
+        return fixedText(hz, 1, " Hz");
+    }
+    return fixedText(hz / 1000.0f, 2, " kHz");
 }
 
 } // namespace brutalis

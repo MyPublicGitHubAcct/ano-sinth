@@ -1162,6 +1162,26 @@ void PluginProcessor::showStepPage(std::size_t page) noexcept
     cells.set(cellIndex(Cell::stepPage), static_cast<float>(std::min<std::size_t>(page, 1)));
 }
 
+void PluginProcessor::showDeckPage(std::size_t page) noexcept
+{
+    cells.set(cellIndex(Cell::deckPage), static_cast<float>(std::min(page, deckPageCount - 1)));
+}
+
+std::size_t PluginProcessor::deckPage() const noexcept
+{
+    return static_cast<std::size_t>(cells.get(cellIndex(Cell::deckPage)));
+}
+
+bool PluginProcessor::cutoffInHz() const
+{
+    return store->cutoffInHz();
+}
+
+bool PluginProcessor::setCutoffInHz(bool on)
+{
+    return store->setCutoffInHz(on);
+}
+
 void PluginProcessor::showKeyboard(bool shown) noexcept
 {
     cells.set(cellIndex(Cell::keyboardHidden), shown ? 0.0f : 1.0f);
@@ -1377,6 +1397,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     ui.addNumber(std::string{session::pageName}, static_cast<double>(cells.get(cellIndex(Cell::stepPage))));
     ui.addNumber(std::string{session::keyboardName}, keyboardShown() ? 0.0 : 1.0);
     ui.addNumber(std::string{session::scaleName}, static_cast<double>(editorScale()));
+    ui.addNumber(std::string{session::deckPageName}, static_cast<double>(deckPage()));
 
     const auto s = settings();
     auto& own = state.add(std::string{session::settingsSection});
@@ -1444,6 +1465,8 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
     std::size_t part = 0;
     std::size_t page = 0;
     bool keyboardOn = true;
+    // A session from before the deck's page was kept: the first.
+    std::size_t deck = 0;
     // A session from before the scale was kept: the user's default.
     float scale = store->defaultScale();
     if (const auto* section = state.find(session::interfaceSection))
@@ -1471,6 +1494,12 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
             {
                 scale = static_cast<float>(section->number(e.name).value_or(static_cast<double>(scale)));
             }
+            else if (e.name == session::deckPageName)
+            {
+                // Kept in the deck; a negative or a non-number the first.
+                const auto last = static_cast<float>(deckPageCount - 1);
+                deck = std::isfinite(v) && v > 0.0f ? static_cast<std::size_t>(std::lround(std::min(v, last))) : 0;
+            }
             else
             {
                 ++loadReport.unknown;
@@ -1480,6 +1509,7 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
     setSolo(soloOn);
     selectPart(part);
     showStepPage(page);
+    showDeckPage(deck);
     showKeyboard(keyboardOn);
     setEditorScale(scale);
 

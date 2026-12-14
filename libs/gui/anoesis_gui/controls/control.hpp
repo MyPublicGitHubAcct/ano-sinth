@@ -33,6 +33,15 @@ public:
         stepper,
         toggle,
         menu,
+        selector, ///< a few entries side by side, one chosen by a click
+    };
+    /// How much of it is drawn (M1.11 task 4, docs/gui/layout.md#as-built):
+    /// full, with its caption and value; compact, its working part alone (a
+    /// knob's dial, a menu's box) filling its bounds, for a modulation slot.
+    enum class Form : std::uint8_t
+    {
+        full,
+        compact,
     };
 
     Control(ControlTable& table, std::size_t index, const Theme& theme, const Interaction& settings, Role role);
@@ -70,11 +79,19 @@ public:
         return shortName;
     }
     void setCaption(juce::String text);
+    [[nodiscard]] Form form() const noexcept
+    {
+        return drawn;
+    }
+    void setForm(Form f);
     /// Drawn as focused whatever the window says (an image of the ring).
     void showFocus(bool on);
 
     /// A click that changed nothing: show the value (the LCD, M1.11 task 4).
     std::function<void(Control&)> onShowValue;
+    /// Every press, before anything it changes: the control touched (the
+    /// display line, M1.11 task 4).
+    std::function<void(Control&)> onTouch;
     /// A menu click: a right-click, or Ctrl-click on macOS (M1.11 task 5).
     std::function<void(Control&)> onMenu;
 
@@ -122,6 +139,7 @@ private:
     Role kind;
     Gesturer gesturer;
     juce::String shortName;
+    Form drawn = Form::full;
     bool focusShown = false;
 };
 

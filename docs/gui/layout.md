@@ -7,7 +7,7 @@ M1.11 task 4: where every control of Brutalis's editor sits, what is always show
 - **The prototype:** three original arrangements of the real components over the real processor, on task 3's frame.
 - **What it measured**, **the recommendations** for the project owner, and what stage 2 needs.
 
-**Status:** stage 1 done (2026-12-13): the evidence gathered, three candidates measured and rendered for the owner ([the comparison](https://claude.ai/artifact/7DFU68UaCwAEBDTPuPXKAW), private; the images are not in the repo). The project owner chose every recommendation on 2026-12-14 ([the decision](#the-project-owners-decision-2026-12-14)).
+**Status:** stage 1 done (2026-12-13): the evidence gathered, three candidates measured and rendered for the owner ([the comparison](https://claude.ai/artifact/7DFU68UaCwAEBDTPuPXKAW), private; the images are not in the repo). The project owner chose every recommendation on 2026-12-14 ([the decision](#the-project-owners-decision-2026-12-14)). Stage 2 is done (2026-12-14, [as built](#as-built)): the compact forms, headed menus, the selector and the display line in `libs/gui`; Brutalis's editor laid out as A. Part view, the deck's page kept in the session as `ui.page`, and cutoff in Hz as a per-user setting.
 
 ## Theory
 
@@ -218,9 +218,142 @@ The project owner chose every recommendation (Decisions log), the three choices 
 - **`plugin/`:** `Design` laid out as decided, a control per row with its short caption, the modulation menus and the cells through adapters on the processor, `ui.page`, and the display line; the Hz setting if kept.
 - **Tests,** each first against an inert stub: recommendation 9.
 
+## As built
+
+Stage 2 (2026-12-14) built the decision. The tests were written first and run against inert stubs before the code that passes them:
+- in `libs/gui`: a form that is never kept, a touch never sent, a heading that is always empty, a `Selector` with no entries' areas that chooses nothing, and a `DisplayLine` that shows nothing;
+- in `plugin/`: an empty layout, menu and cell tables that hold nothing, a deck page that is always 0, a cutoff setting that is always off, an empty Hz text, and an editor whose `find()` finds nothing.
+
+What failed:
+- **the library's:** all 6 new cases (65 of their 92 assertions); the other 59 cases still passed;
+- **the plugin's:** all 12 new cases (353 of their 460 assertions), the editor's first case (each row's control at its place), and the session's names case (`ui.page` named but not saved).
+
+The editor-names case passed against the stub, because the key `cutoff_in_hz` is a constant in the header, and a stub can't change it.
+
+Then 32 deliberate breaks were each built alone, and all 32 failed at least one test:
+- **in `libs/gui`** ([controls.cpp](../../libs/gui/anoesis_gui/controls/controls.cpp), [control.cpp](../../libs/gui/anoesis_gui/controls/control.cpp), [displays.cpp](../../libs/gui/anoesis_gui/displays/displays.cpp)):
+  - a form not kept;
+  - a compact knob drawing its caption;
+  - a compact dial the full knob's size;
+  - a compact menu's box below a caption's room;
+  - no column per heading;
+  - no heading;
+  - a press not a touch;
+  - a selector read as a slider;
+  - a click on the chosen entry sending a gesture;
+  - a press dragged off its entry choosing;
+  - a screen reader's press stopping at the last entry;
+  - the leading room ignored;
+  - no underline on the chosen tab;
+  - the display line missing a value's change;
+  - the display line with no face.
+- **in the processor and the settings:**
+  - the deck's page not kept in the deck;
+  - the deck's page not saved;
+  - the deck's page not restored;
+  - an older session keeping the page shown;
+  - cutoff in Hz not written to the file.
+- **in the text:**
+  - cutoff in Hz whatever the setting;
+  - the Hz on every row;
+  - no kHz.
+- **in the editor and its tables:**
+  - the tick not following the view;
+  - a slot's dial in its full form;
+  - the layout's captions not set;
+  - a touch not shown on the line;
+  - the keyboard's ten octaves;
+  - a destination menu without headings;
+  - Part select's B selecting A;
+  - an on box not an overlay;
+  - the readouts' component over the meter alone.
+
+Three breaks first failed to compile (each left a function or a variable unused, which `-Werror` refuses) and were rewritten in forms that build.
+
+**What the build found.**
+- **A control's empty caption meant "keep the table's name",** a rule left from task 2's placeholder. Where the layout gives no caption, each step's Velocity under its Transpose, the editor drew "Arp Step 1 Velocity" squeezed under the column. The images of the editor as built showed it; no test did. The editor now sets every control's caption from its place, empty included, and a test checks every place's caption. A screen reader still reads the table's full name, the title.
+- **`PopupMenu::MenuItemIterator` keeps a pointer to the menu it walks.** Built over a temporary (`MenuItemIterator it(button.menu())`), it reads a destroyed menu, so the tick it looks for is never found. The test now walks a named copy.
+- **The display line's frame covers its corner pixel.** The face is checked inside the frame, left of the text.
+- **`ui.page` is an item of its own.** Stage 1 counted 251 items, 151 of them shown at home. The deck's page is now a cell the editor shows, so the editor holds 252 items, and the deck's tabs make 152 shown at home. Stage 1's candidate test skips the name, because the candidates' decks are their views' own, as measured.
+- **The draft tests had three slips:** slot 5 is LFO 1's second destination, not LFO 2's; deck page 3 is the chorus, not the EQ; and a switch shows a value only after an update reads it.
+
+**What changed from the plan.**
+- **One `Selector`, two styles,** for Part select, the step page and the deck's tabs. A screen reader reads it as a group whose value is the chosen entry's text. Setting the text chooses that entry, and a press chooses the next one, wrapping. This replaces the plan's radio group and tabs: one control per cell keeps the `ControlTable` model (a value, a text, a gesture), where a button per entry would need a child component for each.
+- **The on boxes are the effects' and the arpeggiator's own switches,** placed over the room each tab leaves at its left (`setLeading()`), drawn after the tabs. They are not part of the tab strip. A click in that room is the switch's, never the tab's.
+- **The display line touches on every press** (`onTouch`), not only on a click that changed nothing (`onShowValue`). A drag shows its control, which a compact dial needs. The line reads the touched control's name and value at each tick, so a host's change shows too. Its left side shows the program's number and name until task 5's browser takes it over.
+- **Cutoff in Hz has no switch on the editor yet.** The setting is in the per-user file under `cutoff_in_hz`, which joins [editor_names.txt](../../tests/golden/parameters/editor_names.txt). Task 5's settings page shows it. Only the editor's text changes; the host's text is the parameter's, unchanged.
+
+**In `libs/gui`**, knowing nothing about Brutalis:
+- [control.hpp](../../libs/gui/anoesis_gui/controls/control.hpp):
+  - `Control::Form`: `full` or `compact`, set with `setForm()`.
+  - `onTouch`, called on every press before anything the press changes.
+  - `Role::selector`, read as a group.
+- [control_table.hpp](../../libs/gui/anoesis_gui/controls/control_table.hpp): `heading(i, step)`, empty by default. Each new heading starts a column of the control's menu.
+- [controls.hpp](../../libs/gui/anoesis_gui/controls/controls.hpp):
+  - A compact `Knob` is its dial alone, filling its bounds. A compact `MenuButton` is its box alone, from the top.
+  - `MenuButton::menu()` puts each heading in a section header, with a column break before each heading after the first.
+  - `Selector`, styled as segments (the chosen entry filled with the accent) or tabs (the chosen one underlined), with `entryArea()`, `chosen()` and `setLeading()`. A click chooses only when pressed and released on the same entry that isn't already chosen; a drag chooses nothing.
+- [displays.hpp](../../libs/gui/anoesis_gui/displays/displays.hpp): `DisplayLine`, a `LiveComponent`. It shows the left text, and the watched control's name and value as its `update()` read them.
+
+**In `plugin/`**:
+- [editor_layout.hpp](../../plugin/source/editor_layout.hpp): the layout as data, built once.
+  - Each item's `Place`: its ID, the `Need` it shows at (a part, a deck page, a step page), its bounds at 100 %, its caption, whether it is compact, and whether it is an overlay.
+  - The panels' frames, the deck's page names, the wordmark's area and the keys' height.
+  - `shows()`, `clicksFromHome()` and `find()`.
+  - It is a port of stage 1's A, with the same metrics.
+- [editor_tables.hpp](../../plugin/source/editor_tables.hpp):
+  - `ModMenus`: the 16 destinations and 4 misc sources as a control table. "None" reads "-", and each destination entry is headed by its group: Oscillators, Filters or Misc.
+  - `EditorCells`: Solo, the AmpEnv link, Part select, the step page and the deck's page, each set through the processor.
+- [plugin_editor.hpp](../../plugin/source/plugin_editor.hpp):
+  - The editor composes every place in the layout's order, so an overlay is drawn after what it covers.
+  - `find(id)`, `view()` and `displayLine()`.
+  - At each tick, the view follows the processor's cells, showing what it needs and hiding the rest. The keyboard strip also hides with the keyboard.
+  - The meter's component covers the meter's and the Voices display's places.
+  - The keyboard covers C1–C6 (36–96), each white key 1/36 of the strip, with no scroll buttons.
+  - `EditorControls::text()` gives the Hz text for the three cutoff knobs when the setting is on.
+- [session_layout.hpp](../../plugin/source/session_layout.hpp) and [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp):
+  - `showDeckPage()` and `deckPage()` on a 30th cell, kept in 0–7.
+  - It is saved as `ui.page`, which is added to the tracked names. An older session opens on the first page.
+  - `cutoffInHz()` and `setCutoffInHz()`, which go to the settings store.
+- [parameter_text.hpp](../../plugin/source/parameter_text.hpp): `cutoffHzText()`, 4.5675 Hz × 2^knob. Below 1 kHz it shows a tenth ("146.2 Hz"); above, kHz to two decimals ("4.68 kHz").
+
+**The tests.**
+- [tests/gui/layout_controls_test.cpp](../../tests/gui/layout_controls_test.cpp) (`[gui][layout-controls]`, 6 cases), on the toy table:
+  - a compact knob draws no caption, fills its box and drags as a full one;
+  - a compact menu is its box alone;
+  - headed columns, with each item keeping its number;
+  - a selector as segments: its areas, a click, a click on the chosen entry, a drag, its fill, and the screen reader's group, text and press;
+  - a selector as tabs: the leading room and the underline;
+  - a touch on every press, and the display line following a drag and a host's change.
+- [tests/plugin/layout_test.cpp](../../tests/plugin/layout_test.cpp) (`[plugin][layout]`, 12 cases), on the editor over the processor:
+  - every item placed once, or elsewhere with its reason;
+  - no overlap at any of the 32 views; 1252 × 676, 70 px shorter without the keys;
+  - the clicks: 152 items at none, 100 at one, none at more;
+  - every place's component at its bounds, its caption and form, and shown at exactly the views that need it;
+  - Part select, the deck's tabs and the step page as the processor's cells, followed at the tick;
+  - `ui.page` in the session, and an older session on the first page;
+  - the destination popup in three headed columns, and a misc source in one;
+  - Solo and the link;
+  - the display line after a click, a drag on a compact dial, a host's change and a menu's touch;
+  - the keyboard's 61 keys;
+  - cutoff in Hz, off by default and kept in the per-user file, with the host's text unchanged;
+  - the Hz texts.
+- [tests/plugin/editor_test.cpp](../../tests/plugin/editor_test.cpp): every row's control at its place and shown as its view says. The existing cases all pass on the new layout: the sound to the bit, the screen reader over every control, the resize, the zoom.
+- [tests/plugin/layout_report.cpp](../../tests/plugin/layout_report.cpp)'s hidden `[layout-built-report]` writes the editor's views as images outside the repo and times each view's drawing. In `relwithdebinfo` (software renderer, 100 %, median of 21):
+
+| View | Size | Components shown | Drawn (ms) |
+|---|---|---|---|
+| Home (part A, the arpeggiator, steps 1–8) | 1252 × 676 | 166 | 3.6 |
+| Part B | 1252 × 676 | 166 | 3.5 |
+| The delay's page | 1252 × 676 | 144 | 3.2 |
+| Steps 9–16 | 1252 × 676 | 166 | 3.4 |
+| The keyboard hidden | 1252 × 606 | 163 | 3.1 |
+
+Stage 1's candidate A drew its home view in 3.5 ms with 165 components (table 1); the editor as built matches it.
+
 ## What this pushes on
 
-- **Task 5 (the browser, menus and settings):** the display line's left half for the program, the sub-bank buttons and the arrows; the ▼ menus of each panel (Copy, Paste, Init, Lock), the effects' and arpeggiator's included, from the panel titles; the Hz setting on the settings page, if kept; the Size button's menu moved into the editor's menu.
+- **Task 5 (the browser, menus and settings):** the display line's left half for the program, the sub-bank buttons and the arrows (`DisplayLine::setLeft()` shows the number and name until then); the ▼ menus of each panel (Copy, Paste, Init, Lock), the effects' and arpeggiator's included, from the panel titles; the Hz switch on the settings page, through `setCutoffInHz()`; the Size and keyboard buttons' menus moved into the editor's menu.
 - **The inventory:** UI1 is answered by the manual. PLAN.md's scope line, "Sylenth1 has none in the inventory", is corrected.
 - **M1.12:** a 32 px dial and 11 px values on a 13" laptop at 100 %, checked by hand in a host.
 

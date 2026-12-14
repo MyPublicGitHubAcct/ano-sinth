@@ -74,10 +74,15 @@ TEST_CASE("Layout candidates: what the editor holds", "[plugin][layout-candidate
     CHECK(count(lc::ItemKind::keys) == 3);
 
     // Every name the session keeps outside the rows is on the editor, or
-    // elsewhere with a reason.
+    // elsewhere with a reason. ui.page came with the decision (stage 2); the
+    // candidates' decks are their views' own, as measured.
     const auto away = lc::elsewhere();
     for (const auto& [section, name] : brutalis::session::names())
     {
+        if (name == brutalis::session::deckPageName)
+        {
+            continue;
+        }
         const bool onEditor = std::ranges::any_of(items, [&](const lc::Item& i) { return i.id == name; });
         const bool left = std::ranges::any_of(away, [&](const lc::Elsewhere& e) { return e.id == name; });
         INFO(section << " " << name);

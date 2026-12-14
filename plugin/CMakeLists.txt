@@ -13,6 +13,8 @@ target_sources(brutalis_plugin_common INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/source/amp_link.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/bank_layout.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/brutalis_theme.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/editor_layout.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/editor_tables.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_feed.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_midi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_outputs.cpp

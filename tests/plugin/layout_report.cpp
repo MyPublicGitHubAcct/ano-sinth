@@ -10,11 +10,13 @@
 //   ANOESIS_LAYOUT_OUT=<folder for the images> \
 //   build/relwithdebinfo/tests/plugin/brutalis_plugin_tests_artefacts/RelWithDebInfo/brutalis_plugin_tests
 //   "[layout-report]"
+// Stage 2's editor as built: "[layout-built-report]", the same way.
 
 #include "layout_candidates.hpp"
 
 #include "brutalis_theme.hpp"
 #include "parameter_table.hpp"
+#include "plugin_editor.hpp"
 #include "plugin_processor.hpp"
 
 #include <anoesis_gui/anoesis_gui.hpp>
@@ -25,6 +27,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -104,6 +107,9 @@ float valueRoom(const anoesis::gui::Control& c)
         return c.getHeight() < 40 ? w - 19.0f : w - 23.0f;
     case anoesis::gui::Control::Role::toggle:
         return 0.0f;
+    case anoesis::gui::Control::Role::selector:
+        // One entry's share.
+        return w / static_cast<float>(std::max(c.table().steps(c.index()), 2));
     }
     return w;
 }
@@ -411,6 +417,71 @@ TEST_CASE("The synth's layout candidates report", "[.][layout-report]")
             writeImage(view, out, s.name);
         }
         processor.selectPart(0);
+    }
+    (void)root.deleteRecursively();
+}
+
+TEST_CASE("The synth's layout as built report", "[.][layout-built-report]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const auto root = juce::File::createTempFile("brutalis-layout-built");
+    REQUIRE(root.createDirectory());
+    const auto outDir = juce::SystemStats::getEnvironmentVariable("ANOESIS_LAYOUT_OUT", {});
+    const juce::File out = outDir.isEmpty() ? juce::File() : juce::File(outDir);
+    if (out != juce::File())
+    {
+        (void)out.createDirectory();
+    }
+    {
+        brutalis::SettingsStore store(root.getChildFile("Brutalis.settings"));
+        const brutalis::InstanceSettings settings;
+        brutalis::PluginProcessor processor({.seed = 3, .store = &store, .settings = settings});
+        processor.setRateAndBufferSizeDetails(48000.0, 256);
+        processor.prepareToPlay(48000.0, 256);
+        brutalis::PluginEditor editor(processor);
+        (void)editor.tick();
+
+        struct Shot
+        {
+            std::string name;
+            std::size_t part = 0;
+            std::size_t page = 0;
+            std::size_t stepPage = 0;
+            bool keys = true;
+        };
+        std::vector<Shot> shots;
+        shots.push_back({.name = "built-home"});
+        shots.push_back({.name = "built-part-b", .part = 1});
+        shots.push_back({.name = "built-delay", .page = 6});
+        shots.push_back({.name = "built-steps-9-16", .stepPage = 1});
+        shots.push_back({.name = "built-no-keys", .keys = false});
+
+        std::cout << "\n### The editor as built: each view (drawn in software at 100 %; ms, median of 21)\n\n"
+                  << "| View | Size | Components shown | Drawn |\n|---|---|---|---|\n";
+        for (const auto& shot : shots)
+        {
+            processor.selectPart(shot.part);
+            processor.showDeckPage(shot.page);
+            processor.showStepPage(shot.stepPage);
+            processor.showKeyboard(shot.keys);
+            (void)editor.tick();
+            int shown = 0;
+            for (const auto* c : editor.design().getChildren())
+            {
+                shown += c->isVisible() ? 1 : 0;
+            }
+            std::cout << "| " << shot.name << " | " << editor.getWidth() << " x " << editor.getHeight() << " | "
+                      << shown << " | " << fixed(drawMillis(editor), 1) << " |\n";
+            if (out != juce::File())
+            {
+                const auto image = headless::render(editor, 2.0f);
+                const auto file = out.getChildFile(juce::String(shot.name) + ".png");
+                (void)file.deleteFile();
+                juce::FileOutputStream stream(file);
+                juce::PNGImageFormat png;
+                (void)png.writeImageToStream(image, stream);
+            }
+        }
     }
     (void)root.deleteRecursively();
 }
