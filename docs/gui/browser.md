@@ -7,7 +7,7 @@ M1.11 task 5: how Brutalis's editor shows and changes the program, the bank and 
 - **The prototype:** two browsers, two settings forms and three lock marks over the real processor, on task 4's editor.
 - **What it measured**, **the recommendations** for the project owner, and what stage 2 needs.
 
-**Status:** stage 1 done (2026-12-14): the evidence gathered, the candidates measured and rendered for the owner ([the comparison](https://claude.ai/artifact/2vsRvHrUp2xHPFAaHJLueH), private; the images are not in the repo). Awaiting the project owner's decision.
+**Status:** stage 1 done (2026-12-14): the evidence gathered, the candidates measured and rendered for the owner ([the comparison](https://claude.ai/artifact/2vsRvHrUp2xHPFAaHJLueH), private; the images are not in the repo). The project owner chose B, the page, for the browser and every other recommendation on 2026-12-14 ([the decision](#the-project-owners-decision-2026-12-14)).
 
 ## Theory
 
@@ -277,11 +277,25 @@ The tint changes the whole knob and fades its value (seen in the images). The le
 - 3, the lock mark: padlock, tint or bar;
 - 4, long reports: cut with the whole in a tooltip, or shortened.
 
+## The project owner's decision (2026-12-14)
+
+The project owner chose B over the recommended A for the browser, and every other recommendation, the other three choices included (Decisions log):
+- **The browser (1): B. the page.** The header's line, from Sync to the right edge, holds the arrows, the rename dot, "137: Name" with the edited mark, **Browse**, the display line and MENU. Browse opens a page over the panels, below the header and above the keyboard:
+  - four sub-bank tabs;
+  - the sub-bank's 128 in four columns of 32 (number, name, category and author), the current one lit;
+  - the preset actions as buttons (Load..., Save As..., Copy, Paste, Insert, Delete, Rename..., Init, Randomize, Reset) and Close.
+
+  A click on a row loads that program and leaves the page open, so presets can be played one after another; Close or Browse again closes it. As prototyped, a click on the name still opens its sub-bank's popup of 128, asking JUCE for four columns, so a program of the current sub-bank stays two clicks from the panels. The line has no sub-bank buttons, so MIDI learn of bank select (M1.10 task 3's hand-off) moves to a right-click on the page's tabs. The browser page and the settings page share the room over the panels: opening one closes the other.
+- **The settings (2): A. a page** from MENU ▸ Settings…, its columns headed by scope, as prototyped.
+- **The lock mark (3): a padlock** beside the caption in the ink colour, on every control a lock holds.
+- **Long reports (4): cut with an ellipsis**, the whole report in the line's tooltip and its screen-reader text.
+- The menus (5), the preset and bank menus (6), the rename box (7), drops (8), MIDI learn's states (9), a bank's file work as a background job (10), the processor's new calls (11), the split (12) and the demo (13) as recommended.
+
 ## What stage 2 needs
 
 - **The processor:** recommendation 11, each call tested first against an inert stub.
 - **`libs/gui`:** the menu data and its popup, the asker, and the lock mark and learn ring on a control, each tested on the toy table.
-- **`plugin/`:** the browser as chosen, in the header from Sync to the right edge, with Size and Keys moved into MENU; the menus; the settings as chosen; the drop target on the editor; the notices; the line's tooltip and screen-reader text.
+- **`plugin/`:** the browser line and page (B), in the header from Sync to the right edge, with Size and Keys moved into MENU, and the page's rows and tabs given screen-reader handlers; the menus; the settings as chosen; the drop target on the editor; the notices; the line's tooltip and screen-reader text.
 - **Tests:** the prototype's 15 cases against the editor as built, and the existing editor tests (the sound to the bit, the screen reader over every control, the resize) with the new header.
 
 ## What this pushes on
