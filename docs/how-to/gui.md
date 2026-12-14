@@ -7,7 +7,7 @@ GUI work (M1.11) is the editor Brutalis is played and edited through: a componen
 
 This guide is the GUI-specific part of the process. Read [the common process](component-process.md) and [the interop guide](interop.md) first (the library/plugin split, front ends on the previous task's plugin, threads named for every operation); this guide doesn't repeat them.
 
-Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)) and by task 2's stages 1 and 2 ([design.md](../gui/design.md)). Each later task adds to it.
+Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)), by task 2's stages 1 and 2 ([design.md](../gui/design.md)) and by task 3's stage 1 ([resizing.md](../gui/resizing.md)). Each later task adds to it.
 
 ## What is different about GUI work
 
@@ -24,6 +24,8 @@ Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([edit
 - **The demo, observed by the owner,** recorded as text only: what a drag, a double-click or a menu does, and how the editor looks at rest (UI1–UI4).
 - **JUCE 9.0.5's source:** an editor's lifetime (`juce_AudioProcessor.cpp`), the peer's repaints (`juce_NSViewComponentPeer_mac.mm`), the cached image (`juce_Component.cpp`), the vblank (`juce_VBlankAttachment.cpp`), the keyboard's state (`juce_MidiKeyboardState.cpp`), the WebView (`juce_WebBrowserComponent.h`). Task 1's surprises were all here: every repaint on macOS re-sends every area not yet drawn; CoreGraphics draws the bounding box of what was marked; a child's cached drawing is dropped only by its own `repaint()`; the keyboard state adds its keys only with `injectIndirectEvents` true.
 - **Other products** as design evidence only, named as such in the write-up. Where Sylenth1's sources are silent (the wheel, the keys, Cmd-click), the common convention across products is the working value until the demo is observed (task 2: Serum's and Massive's manuals on the reset and menu clicks).
+- **Each format's wrapper, read before a behaviour is assumed:** `juce_audio_plugin_client_VST3.cpp`, `juce_audio_plugin_client_AU_1.mm` and `juce_StandaloneFilterWindow.h`, and the hosting side in `juce_VST3PluginFormat.cpp` and `juce_AudioUnitPluginFormat.mm`. Task 3 found there that VST3's `checkSizeConstraint()` never calls the constrainer's `checkBounds()` and that a JUCE AU never takes a host's size.
+- **A validator's own source, at its pinned tag,** before a plan counts on it: pluginval 1.0.4 opens editors but never resizes one (task 3).
 - **JUCE's own widget, read before it is used or rejected:** `juce_Slider.cpp` told task 2 that a full drag is 250 px, Shift does nothing for one value, Alt-click resets, the gesture opens on the press, and a wheel notch moves by the platform's delta.
 
 ## Step 2 for the GUI: the prototype
@@ -34,6 +36,7 @@ Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([edit
 - **The look as data.** Each candidate direction is a theme (colours by role, metrics, shapes, typefaces) and every component reads it, so the directions are the same code with different values, and their contrast is checked without drawing (task 2).
 - **The interaction apart from the drawing.** A small class (task 2's `Gesturer`) takes the presses, moves, wheels and keys and sends the gestures, every rule a setting; the tests drive it directly and through one component.
 - **Images for the owner come from a hidden report**, written to a folder an environment variable names, never into the repo; fonts that aren't decided yet are loaded the same way. The images go to a private artifact for the owner to compare.
+- **A probe plugin and host for what a wrapper does** (task 3, `tests/gui/resize/`): a plugin with placeholder codes of its own, built as VST3, AU and Standalone, and a host that loads it through JUCE's own hosting (the AU registered in its process, nothing installed). They share one process, so they talk through its environment: a host's state formats wrap the plugin's own state. The Standalone drives its own editor and prints what happened.
 - **A probe of its own for what the build can't hold.** The build turns `JUCE_WEB_BROWSER` off, and a JUCE option such as `JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS` applies to a whole binary. Task 1's WebView probe is a project of its own under `tests/gui/webview/`, built by its script outside the build, each option its own build.
 
 ## Step 3 for the GUI: the measurements
@@ -50,6 +53,10 @@ Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([edit
 | What does each component cost? | Each component and a whole panel into an image at 1× and 2×, per direction | Task 2, table 2 |
 | What does each action send? | The begin, set and end calls of a click, a double-click, a drag, a sideways drag, a wheel notch and a key, per candidate | Task 2, table 5 |
 | Does the real text fit? | Every row's name and every value text it shows (sampled over 0–1), measured in each candidate's font against the control's width | Task 2, table 7 |
+| Does a zoom draw the design? | The design under a transform at a scale against the design drawn at that density, pixel for pixel; a fresh layout against both | Task 3, tests and tables 1 and 2 |
+| What does a resize do in each format? | The host's size and the editor's after a host's resize and after the plugin asks, per format and sizing, through a probe plugin and host | Task 3, tables 7 and 8 |
+| Is it sharp at fractional scales? | A rule at several positions per scale (rows touched, rows with no full ink, its contrast); text's ink width against the scale | Task 3, tables 4 and 5 |
+| Does it fit the screens? | The largest scale and step at which the editor fits common displays' logical sizes, less the bars | Task 3, table 6 |
 | Native or web? | The time to the first paint, the main thread and the helpers' CPU, memory and helper processes, from `ps`, three fresh runs each | Task 1, table 7 |
 
 ## A worked example: the repaint (M1.11 task 1)
@@ -91,6 +98,8 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 
 - **JUCE's widget or our own** (task 2): a JUCE widget owns its value and reports changes; ours is polled. Take JUCE's where it is a window or a whole widget (the popup menu, the keyboard) and colour it with a LookAndFeel built from the theme; draw our own controls.
 - **When a gesture opens** (task 2): on the press sends empty gestures for a click and a double-click; on the first change sends none.
+- **A transform or a fresh layout** (task 3): a transform draws exactly what a display of that density draws, with no code below the editor; a fresh layout needs the zoom in every pixel size the components draw with, or it departs from the design.
+- **Steps or a fixed aspect for a drag** (task 3): steps hold in the Standalone but disagree with a VST3 host (its `checkSizeConstraint()` sees only the limits and the aspect); a menu of steps beside an aspect-locked drag agrees everywhere.
 - **The system's font or an embedded one** (task 2): the system's differs per platform and may be missing on a Linux runner; an embedded one needs a licence that allows bundling (OFL 1.1) and its licence text beside it.
 
 ## Things to watch out for
@@ -103,6 +112,8 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 - **A wheel's notch differs by platform:** 0.234 on Windows, 0.039 on macOS (task 2). Count notches; scale only a trackpad's smooth deltas.
 - **Full names don't fit panels.** A row's name is its full name; a panel's caption is short. A screen reader needs the full one (task 2, table 7).
 - **A colour against two backgrounds.** A held key must stand out from white keys and black keys at once, so its luminance has a window (about 0.16–0.24 for 3:1 each way). Check such pairs before drawing (task 2).
+- **The editor may not transform itself.** JUCE asserts in `editorResized()` unless the editor's transform is the host's; a zoom goes on a child (task 3).
+- **A host may not resize the editor at all.** A JUCE AU takes no size from its host; only the editor's corner or its own `setSize()` resize it. The Standalone reads `isResizable()` once, when its window is made (task 3).
 - **A JUCE option is per binary.** Measure it in a probe of its own, not in the test runner the rest of the suite shares.
 
 ## Pitfalls
@@ -123,6 +134,9 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 | **One name in two files** | The module is one unity build: each folder's `.cpp` is `#include`d into `anoesis_gui.cpp`, so two anonymous-namespace helpers called `sweepStart` (and `sameBits`) clashed (task 2). | The build. | Share a helper through a `detail` header; give file-local ones names of their own. |
 | **A cached image rounds differently** | A component drawn through `setBufferedToImage` anti-aliases its edges a little differently from one drawn straight; 118 pixels differed between two grids that showed the same values (task 2). | The cached-grid test. | Compare a cached grid with a cached grid. |
 | **`triggerClick()` doesn't click yet** | `Button::triggerClick()` posts a message; without a dispatch loop the button's `onClick` never runs in a test (task 2). | The keyboard button's test saw no change. | Call `onClick()` in a test; click a real window in M1.12. |
+| **A host's state isn't the plugin's** | The probe host read the editor's size from `getStateInformation()` and got nothing: JUCE's VST3 and AU hosts wrap the plugin's own state in theirs (task 3). | Every row read 0 × 0. | Talk through something both sides share (the process's environment), or parse the host format's wrapper. |
+| **A timing of nothing** | The placeholder's `resized()` timed at 0.6 µs for 220 controls: it gives each the same bounds, and JUCE returns at once (task 3). | The number was too small for 220 calls. | Time the work a resize really does: bounds that change. |
+| **JUCE's fixed aspect picks a side** | A corner that moves both edges keeps the side that grew more; 760 × 500 became 1077 × 500, not 760 × 353 (task 3). | The constrainer's test. | Expect JUCE's rule, or constrain from one side. |
 | **No modal loop in the test runner** | `MessageManager::runDispatchLoopUntil()` exists only with `JUCE_MODAL_LOOPS_PERMITTED`, off in our targets (task 1). | The report didn't compile. | On macOS, run the main run loop (`CFRunLoopRunInMode`), which JUCE's queue, timers and drawing use; the probe turns the option on for itself. |
 
 ## Checklist (stage 1)
@@ -135,6 +149,7 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 - [ ] Anything that is a matter of look rendered for the owner, the images kept out of the repo (a hidden report writing to a folder outside it, published as a private artifact).
 - [ ] Every theme's text and state colours measured for contrast (WCAG 2.2 AA), as a test; the real rows' text measured in each candidate's font.
 - [ ] A font's licence read before it is used even for an image; none committed before the decision.
+- [ ] What a wrapper or a validator does read in its source, and measured through a probe where the plan depends on it.
 - [ ] The report's tables; the write-up in its house order; the split between `libs/gui`, `libs/interop` and `plugin/` a recommendation.
 - [ ] PLAN.md's status; the docs index; this guide.
 

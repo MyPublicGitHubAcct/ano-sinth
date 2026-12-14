@@ -1665,7 +1665,7 @@ The editor that Brutalis is played and edited through. A component library in `l
 - **The editor doesn't change the sound:** the plugin's output with the editor open, drawn and idle is its output without one, to the bit.
 - **Every control is reachable:** a test walks the table and finds every row, menu and cell on the editor, or the reason it isn't there.
 - **Original design only** (clean room, D9): no Sylenth1 graphic, skin, layout, colour scheme or font is copied, and none of its files is read. Every font and asset is our own or under a license compatible with the project's, and is recorded in the repo.
-- **The plugin passes pluginval at strictness 10 (which opens and resizes the editor) and `auval -strict`** at the end of every task.
+- **The plugin passes pluginval at strictness 10 (which opens the editor; it doesn't resize it, task 3 found) and `auval -strict`** at the end of every task.
 - **`libs/dsp` doesn't change.**
 
 - [x] **Task 1: The editor, the bindings and the thread boundary.** Stage 1 reads what JUCE 9.0.5 gives an editor (its lifetime and `createEditorAndMakeActive()`, `Timer` and `VBlankAttachment`, how repaints coalesce, what pluginval's editor tests do) and prototypes on M1.10's plugin. Settles:
@@ -1730,6 +1730,13 @@ The editor that Brutalis is played and edited through. A component library in `l
   - Hand-offs it absorbs:
     - *Resizable, high-DPI-aware layout.*
     - *From the inventory §15: v3.000's resizable GUI, high-DPI and Retina support.*
+  - *Status (2026-12-13): stage 1 is done* ([resizing.md](docs/gui/resizing.md); a toy design of libs/gui's components in a frame that scales by a transform or a fresh layout, under free, fixed-aspect or stepped sizing, in [tests/gui/resize_candidates.hpp](tests/gui/resize_candidates.hpp); 6 tests and two hidden reports, one writing crops outside the repo; a probe plugin and host in [tests/gui/resize/](tests/gui/resize/) that resize through JUCE's VST3, AU and Standalone wrappers; the inventory's §13 with UI14–UI19; the crops on [a private page](https://claude.ai/artifact/DE7RawLgpwLyH3vn5xCm9q)). Found:
+    - **Sylenth1 scales one bitmap design whole:** a corner "to any size", a MENU → Size list, and "Set skin as default" saving the size as the user's default (the developer);
+    - **a zoom under a transform draws exactly what a display of that density draws** (0 pixels differ, the toy and Brutalis's editor); a fresh layout costs the same but moves 13–16 % of the pixels away from the design, because libs/gui's drawing holds about 36 fixed pixel sizes;
+    - **the whole 220-control editor draws in 15 ms at 100 % and 19–22 ms at 200–300 %;** text scales in proportion to within 1.7 %; only 125 % costs a 1 px rule its full row, and it keeps 6.9:1;
+    - **JUCE's VST3 wrapper answers `checkSizeConstraint()` with only the limits and the aspect,** so a constrainer that snaps to steps leaves a VST3 host's window larger than the editor unless the editor re-announces its size; **a host can't resize a JUCE AU's editor** at all; the Standalone agrees in every case;
+    - **pluginval 1.0.4 never resizes an editor** (the invariant above is corrected); the placeholder editor fits a 13" laptop only at 75 %.
+  - Recommended: one fixed design under a transform on a child of the editor (a choice); a fixed aspect at any scale for a drag and a size menu of steps, 75–200 % (a choice); the scale in the session and a per-user default by "Set as default"; a drag in the design's pixels (a choice); JUCE's corner in every format; nothing of our own for high DPI; task 4's layout sized to fit 1280 × 800 at 100 %.
 
 - [ ] **Task 4: The synth's layout.** Stage 1 lists every control the editor holds, from the table (the 220 rows, the 20 menus, the 21 cells, the interface state and the readouts), gathers how Sylenth1 groups them as the manual describes it (text only), and prototypes two or three original arrangements on task 3's frame. Settles:
   - **the arrangement:** what is always shown and what is on the LCD's pages; both parts at once, or Part select choosing which is shown; measured: every control reached, the clicks to reach each, the editor's size at 100 %;

@@ -43,6 +43,9 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.11 task 1, stage 2: the editor, the bindings and the thread
     # boundary as decided.
     editor_test.cpp
+    # M1.11 task 3, stage 1: resizing and high DPI on Brutalis
+    # (docs/gui/resizing.md).
+    resize_report.cpp
     # M1.11 task 2, stage 1: the design candidates on Brutalis's rows
     # (docs/gui/design.md).
     design_report.cpp

@@ -11,6 +11,12 @@ target_sources(anoesis_gui_tests PRIVATE
     theme_test.cpp
     interaction_test.cpp
     controls_test.cpp
+    # M1.11 task 3, stage 1: resizing and high DPI on a toy design
+    # (docs/gui/resizing.md). The probe plugin and host in resize/ are a
+    # project of their own, built by their script, not part of this build.
+    resize_candidates.cpp
+    resize_candidates_test.cpp
+    resize_report.cpp
     # M1.11 task 2, stage 1: the visual design's directions, the components,
     # the interaction and accessibility on a toy model (docs/gui/design.md).
     design_candidates.cpp

@@ -1299,6 +1299,7 @@ These are not DSP features, but they are expected UI behavior:
 - Clicking a knob shows its value on the LCD without changing it.
 - *M1.11 task 1 (2026-12-12): what the sources say about the editor's refresh, its cost, its lifetime and an on-screen keyboard is below (UI1–UI4).*
 - *M1.11 task 2 (2026-12-13): what the sources say about the interaction, the skins and the look is below (UI5–UI13).*
+- *M1.11 task 3 (2026-12-13): what the sources say about resizing and high DPI is below (UI14–UI19).*
 
 ### The editor: what is known
 
@@ -1350,6 +1351,33 @@ Settled by observing the demo (M1.13), recorded as text only. UI5–UI13 continu
 | UI11 | A stepped control under a drag (Octave, Voices, a menu's arrow display): pixels per step? | **A fixed distance per step** (ours 16 px). | Drag Octave up slowly; measure the pixels between steps for Octave (9) and Voices (9) and Slope (2). |
 | UI12 | Keyboard: can a control take focus, and do arrow keys move it? | **No** (nothing says so). | Click a knob and press the arrows, Tab and Delete. |
 | UI13 | A skin: what can it change (colours, images, fonts, layout, sizes)? | **Images and colours, not layout.** | Open the demo's skin menu and the skins folder's list of files (names only); switch skins and note what changes. |
+
+### Resizing: what is known
+
+Gathered for M1.11 task 3 (2026-12-13): what Sylenth1's sources say about its resizable, high-DPI GUI. The prototype and the measurements are in [resizing.md](../gui/resizing.md). The changelog is the developer's; the forum lines are attributed. No skin, image or screenshot was opened.
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| Resizing added | v3.000: "Added GUI resizing to any size." and "New high resolution skins for high DPI monitors." | [The changelog](https://lennardigital.com/sylenth1/whatsnew.php) | High. |
+| Later fixes | v3.052 "Now fully compatible with Retina displays"; v3.055 "Fixes skin resizing issues"; v3.063 "Improved image rendering on Retina displays"; v3.072 "Fixes initial scaling issues" and "Added GUI scaling check (Windows)"; v3.073 "Added larger scales to skin sizes menu". | The changelog | High. |
+| Two ways to resize | "Sure, just drag Sylenth1 by the lower right corner to any size you want. Or click MENU -> Size and select your preferred size there." | Lennard (the developer), KVR, [Logic Pro x Sylenth1 resize window](https://www.kvraudio.com/forum/viewtopic.php?t=557500), 16 December 2020 | High for both ways; "any size" doesn't say whether the aspect is kept (UI14). |
+| One design scaled whole | "Not all skins have 200% scale images"; with only a 100 % skin, "resize to 150 or even 200%, then sure it will look blurry. It will look a lot better if the skin was made for 200% scale." | Lennard, KVR, [Sylenth1 v3.050 Beta, page 4](https://www.kvraudio.com/forum/viewtopic.php?t=518048&start=45), 28 February 2019 | High: bitmap skins at 100 % and 200 %, resampled between. |
+| A default size | Asked "Is it possible to set a default size other than 100%?": "Sure, just click MENU -> 'Set skin as default..'. That will set the currently selected skin and size as the default skin and size." | Lennard, the same thread, 5 March 2019 | High that the default is the user's; nothing on whether a project restores its own size (UI17). |
+| Windows hosts' scaling | "Sylenth explicitly claims to support (HiDPI) scaling via the Juce framework … but actually doesn't apply it"; "There is a 'Set as Default Skin/Size' option there too to apply this setting in new instances." | taktik (Renoise's developer), Renoise forum, [SynLen VST GUI is tiny on 4k screen](https://forum.renoise.com/t/windows-synlen-vst-gui-is-tiny-on-4k-screen/59437), February 2020 | Low to medium: one host's report, before v3.072's Windows scaling fixes. |
+| Users on Retina | "when set to the largest GUI size it looks gorgeous on the ol' 5K monitor" (2015); "can't look at this blurry pixelated mess" (2019, before v3.052). | KVR, [Sylenth1 V3.0 beta for Mac OSX, page 3](https://www.kvraudio.com/forum/viewtopic.php?t=445860&start=30); the v3.050 beta thread | Low (users' impressions). |
+
+### Resizing: questions
+
+Settled by observing the demo (M1.13), recorded as text only. UI14–UI19 continue the UI prefix.
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| UI14 | Does the corner keep the aspect, snap to the menu's sizes, or take any width and height? | **The aspect kept, any scale** (bitmaps scaled whole; ours, [resizing.md](../gui/resizing.md) recommendation 2). | Drag the corner only sideways, then only down: does the other side follow? Drag slowly: does the size jump between sizes? |
+| UI15 | Which sizes does MENU → Size list, and what are the smallest and largest a drag gives? | **Unknown**: larger ones since v3.073; the bold ones are the skin's image sets (the developer). | List the menu's entries (and which are bold) for the default skin; drag the corner to its smallest and largest and measure the window. |
+| UI16 | Does a knob's drag need more pixels at a larger size? | **Yes**: one design scaled whole, so the drag is the design's (ours: recommendation 5). | At 100 % and at 200 %, drag Cutoff from 0 until it reaches its top; measure the pixels each time. |
+| UI17 | Does a project restore its own size, or open every instance at the default? | **The default** ("Set skin as default" is the only setting named). | Set 150 %, save a project, set the default to 100 %, reopen the project: the size. |
+| UI18 | Does a host's window edge resize it: a VST3 host (REAPER, Live), and an AU host (Logic)? | **VST3 yes, AU no** (JUCE's wrappers: table 7 of resizing.md, if Sylenth1 uses JUCE as taktik says). | In each host, drag the plugin window's edge rather than the corner: does the GUI follow? |
+| UI19 | At 137 % on a Retina display, is the default skin sharp? | **Soft** (a 200 % image resampled). | Set the corner to an in-between size; compare a knob's edge with 100 % and 200 % (text notes only). |
 
 ## 14. Performance notes from the manual (p. 30)
 
