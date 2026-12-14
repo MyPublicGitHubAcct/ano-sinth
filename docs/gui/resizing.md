@@ -7,7 +7,7 @@ M1.11 task 3: how Brutalis's editor meets a size. It covers whether one fixed de
 - **The prototype:** a toy editor of libs/gui's own components in a frame that scales by a transform or by a fresh layout, under free, fixed-aspect or stepped sizing; Brutalis's editor measured at each scale; a probe plugin and host that resize through each format's wrapper.
 - **What it measured**, **the recommendations** for the project owner, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-13): the evidence gathered, the candidates measured, the crops rendered for the owner ([the comparison](https://claude.ai/artifact/DE7RawLgpwLyH3vn5xCm9q), private; the images are not in the repo). Awaiting the project owner's decision.
+**Status:** stage 1 done (2026-12-13): the evidence gathered, the candidates measured, the crops rendered for the owner ([the comparison](https://claude.ai/artifact/DE7RawLgpwLyH3vn5xCm9q), private; the images are not in the repo). The project owner chose every recommendation the same day ([the decision](#the-project-owners-decision-2026-12-13)).
 
 ## Theory
 
@@ -241,6 +241,15 @@ The window and the editor agreed after every step, under both scalings: the Stan
 - 2, a fixed aspect with a menu of steps, steps for every drag, or free;
 - 3, the limits;
 - 5, a drag in the design's pixels or the screen's.
+
+## The project owner's decision (2026-12-13)
+
+The project owner chose every recommendation (Decisions log), the four choices included:
+- **How the editor scales (1): one fixed design under a transform** on a child of the editor; nothing below the editor knows the zoom.
+- **What sizes a drag may give (2): a fixed aspect** at any scale in the limits, **and a size menu of steps**, 75 %, 100 %, 125 %, 150 %, 175 % and 200 %.
+- **The limits (3): 75 % to 200 %**, with task 4's layout sized to fit 1280 × 800 at 100 %.
+- **A drag's distance at a zoom (5): the design's pixels.**
+- Where the size is kept (4), high DPI (6), the corner and the menu (7), the tests (8) and the demo (9) as recommended.
 
 ## What stage 2 needs
 
