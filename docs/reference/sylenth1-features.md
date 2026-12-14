@@ -1301,6 +1301,7 @@ These are not DSP features, but they are expected UI behavior:
 - *M1.11 task 2 (2026-12-13): what the sources say about the interaction, the skins and the look is below (UI5–UI13).*
 - *M1.11 task 3 (2026-12-13): what the sources say about resizing and high DPI is below (UI14–UI19).*
 - *M1.11 task 4 (2026-12-13): what the manual says about how the interface is grouped and where its controls sit is below (UI20–UI24). It answers UI1: Sylenth1 has a 5-octave on-screen keyboard and pitch and mod wheels (pp. 8, 29).*
+- *M1.11 task 5 (2026-12-14): what the manual and the changelog say about the program line, MENU, the right-click menus, drag-and-drop and the options is below (UI25–UI31).*
 
 ### The editor: what is known
 
@@ -1405,6 +1406,35 @@ Settled by observing the demo (M1.13), recorded as text only. UI20–UI24 contin
 | UI22 | The keyboard: which five octaves, can it shift, and does a click's height give the velocity? | **C1–C6, no shift, velocity by height** (the Ideabox post: "velocity sensitive"; JUCE's keyboard does the same). | Click its lowest and highest keys with a MIDI monitor after the demo (or watch the arpeggiator's display); click a key near its top and near its bottom and compare the velocity. |
 | UI23 | Does Part select change anything besides the part shown and what Solo plays (Copy To, MIDI learn, the keyboard)? | **No.** | With Part B shown, play the keyboard with Solo off; use Copy To and MIDI learn; check both parts. |
 | UI24 | Does a knob show its value anywhere but the LCD (on itself, in a tooltip)? | **The LCD only** (p. 10). | Hover over and drag a knob; watch the knob, a tooltip and the LCD. |
+
+### The browser, menus and settings: what is known
+
+Gathered for M1.11 task 5 (2026-12-14): what Sylenth1's manual and changelog say about the program line, MENU, the right-click menus, drag-and-drop and where the options are set. The prototype and the measurements are in [browser.md](../gui/browser.md). The manual's text was read; no figure was described and no screenshot opened.
+
+| Topic | What the source says | Source | Confidence |
+|---|---|---|---|
+| The program line | "The currently selected sub-bank and program are shown on top of Sylenth's LCD display"; the Program Select arrows; "clicking on the program name … a popup menu containing 128 program numbers. You can switch sub-banks by clicking their number to the left of the program name." | Manual p. 11 | High. What a sub-bank click does is BK2; the arrows' ends BK3. |
+| MENU | "You can load, save and edit presets and soundbanks using the MENU button on the LCD display." The Preset menu: Save As.., Load.. ("You can select multiple files at once"), Copy, Paste, Insert, Delete, Clear, Randomize, Reset. "the Bank -> Load../Save As.. options". MENU → Open Data Folder (§17). | Manual pp. 12–13; Lennard, KVR (§17) | High for the Preset and Bank entries; the rest of MENU is UI25. |
+| Rename | "clicking the small dot on the left side of the preset name. To cancel editing, press the Esc key or click anywhere outside the edit box. To apply the changes press Enter." | Manual p. 12 | High. The longest name is UI27. |
+| A knob's right-click menu | "You can also very easily assign CCs to knobs by clicking them with the right mousebutton. A menu will pop up where you can Learn or Forget a MIDI controller." "The knob will instantly be linked to the controller." v3.008: learn by Ctrl-click. v3.031: "lock function in right-mousebutton menu"; v3.053: "locking options for all parameters and parts". | Manual pp. 10–11; the changelog | High that Learn, Forget and Lock share the menu; how the armed state looks is UI28. |
+| The Bank menu | v3.024 "alphanumeric sorting in soundbanks menu"; v3.031 the loaded bank "ticked"; v3.032 "menu option to set custom soundbank folder"; v3.077 "Bank > Set as Default". | [Changelog](https://lennardigital.com/sylenth1/whatsnew.php) | High |
+| Drag-and-drop | v3.028, v3.029: "File drag and drop for fxb and fxp files added"; v3.072 and v3.073: more preset formats. | The same | High that files can be dropped; where, and several at once, is UI31. |
+| The options | `Settings.xml` holds the oversampling factors, tuning, drift, the MIDI switches and `displayCutoffInHz`; changes need a restart; the developer planned "a settings page to the graphical interface" (2019). v3.050 adds "oversampling options" and a "master tuning control"; v3.077 the pickup and bank-select "options". | §17, [The state outside presets](#the-state-outside-presets-what-is-known); the changelog | High for the file; which options MENU sets itself is UI30. |
+| What nothing says | MENU's whole structure; what the popup shows besides numbers and names; an edited mark (PA7); how a lock or an armed learn looks (LK2, UI28); where a load's error shows; where a file may be dropped; whether a learn that takes a knob's default CC says so. | — | — |
+
+### The browser, menus and settings: questions
+
+Settled by observing the demo (M1.13), recorded as text only. UI25–UI31 continue the UI prefix.
+
+| # | Question | Working hypothesis | Measurement that settles it |
+|---|---|---|---|
+| UI25 | What does MENU hold besides Preset and Bank (options, Open Data Folder, skins, size, about), and in what order? | **Preset ▸, Bank ▸, then the options and Open Data Folder.** *Ours: Preset, Bank, Locks, Size, Show Keyboard, Settings ([browser.md](../gui/browser.md), recommendation 5).* | Open MENU and every submenu; write down each entry in order (text only). |
+| UI26 | What does the popup of 128 show (numbers and names only?), in how many columns, and does it scroll? | **Number and name, in columns that fit the screen.** *Ours: four columns, categories at the right (recommendation 1).* | Click the program name at the demo's smallest and largest sizes; count the columns; scroll? |
+| UI27 | The rename box: the longest name, and what an empty name or Enter with no change does. | **The fxp's 28 bytes; an empty name is kept as empty.** *Ours: 64 characters (M1.10).* | Rename with 40 characters; Enter; read the LCD. Then clear the name and press Enter. |
+| UI28 | How does an armed MIDI learn look, can it be cancelled, and does a learn that takes another knob's default CC say so? | **The menu entry ticked until a CC comes; choosing it again cancels; nothing is said.** *Ours: a dashed ring, Cancel Learn, and a warning on the line (recommendation 9).* | Choose Midi Learn on Cutoff A; look at the knob and reopen its menu; then learn CC 74 (Filter Ctrl Cutoff's default) and watch the LCD. |
+| UI29 | Where does a load's failure show (a missing bank, a damaged file, a file that isn't a preset)? | **A dialog for a bank; nothing for a preset.** *Ours: the display line, never a dialog (recommendation 4).* | Load a text file renamed `.fxp`, then `.fxb`; rename the default bank's file and open a new instance. |
+| UI30 | Which options does MENU set itself (oversampling, tuning, drift, the MIDI switches, cutoff in Hz), and which only `Settings.xml`? | **Oversampling and the MIDI switches in MENU; tuning and drift only in the file** (UI21 asks the same of the Hz option). *Ours: a settings page from MENU (recommendation 2).* | Look through MENU's submenus for each; change one there and read `Settings.xml`. |
+| UI31 | Where on the editor can a file be dropped, and what do several presets, or a bank with presets, do? | **Anywhere; consecutive slots from the current (BK6); the bank alone.** *Ours: so (recommendation 8).* | Drop an `.fxp` on a knob, the LCD and the keyboard; drop three `.fxp` at slot 510; drop an `.fxb` with an `.fxp`. |
 
 ## 14. Performance notes from the manual (p. 30)
 

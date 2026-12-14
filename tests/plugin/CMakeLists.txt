@@ -46,6 +46,11 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.11 task 4, stage 2: the synth's layout as decided
     # (docs/gui/layout.md#as-built).
     layout_test.cpp
+    # M1.11 task 5, stage 1: the browser, the menus and the settings page on
+    # Brutalis (docs/gui/browser.md).
+    browser_candidates.cpp
+    browser_candidates_test.cpp
+    browser_report.cpp
     # M1.11 task 4, stage 1: the synth's layout on Brutalis
     # (docs/gui/layout.md).
     layout_candidates.cpp
