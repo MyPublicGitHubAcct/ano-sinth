@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <optional>
 
 namespace anoesis::interop
 {
@@ -49,6 +50,11 @@ public:
     bool isDiscrete() const override;
     bool isBoolean() const override;
     juce::String getText(float normalisedValue, int maximumStringLength) const override;
+    /// The host value a text means; none for text the row's own parsing
+    /// can't read (a kind's own parsing reads anything). getValueForText()
+    /// is this, or the value it holds (M1.11 task 2: a screen reader's typed
+    /// text, docs/gui/design.md#as-built).
+    [[nodiscard]] std::optional<float> valueForText(const juce::String& text) const;
     float getValueForText(const juce::String& text) const override;
 
 private:

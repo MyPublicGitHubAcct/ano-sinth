@@ -67,7 +67,7 @@ std::vector<std::pair<std::string, std::string>> names()
         all.emplace_back(menusSection, miscSourceName(m));
     }
     all.emplace_back(menusSection, linkName);
-    for (const auto n : {soloName, partName, pageName})
+    for (const auto n : {soloName, partName, pageName, keyboardName})
     {
         all.emplace_back(interfaceSection, n);
     }

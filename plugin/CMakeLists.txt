@@ -12,6 +12,7 @@ add_library(brutalis_plugin_common INTERFACE)
 target_sources(brutalis_plugin_common INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/source/amp_link.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/bank_layout.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/brutalis_theme.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_feed.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_midi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/engine_outputs.cpp
@@ -37,7 +38,8 @@ target_link_libraries(brutalis_plugin_common INTERFACE
     anoesis::anoesis_gui
     anoesis::anoesis_interop
     juce::juce_audio_utils
-    brutalis_factory_data)
+    brutalis_factory_data
+    brutalis_fonts)
 
 # The factory banks (M1.10 task 5; docs/interop/init-patch.md#as-built): each
 # released version's tracked file, embedded whole. A session names its
@@ -46,6 +48,17 @@ juce_add_binary_data(brutalis_factory_data
     HEADER_NAME brutalis_factory_data.h
     NAMESPACE brutalis_factory
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/factory/factory_1.brutalisbank)
+
+# The editor's fonts (D9, C. Drafting; docs/gui/design.md#as-built): IBM Plex
+# Sans Condensed and IBM Plex Mono, OFL 1.1, unmodified. Their licence, source
+# and hashes are in fonts/OFL.txt and fonts/README.md.
+juce_add_binary_data(brutalis_fonts
+    HEADER_NAME brutalis_fonts.h
+    NAMESPACE brutalis_fonts
+    SOURCES
+        ${CMAKE_CURRENT_SOURCE_DIR}/fonts/IBMPlexSansCondensed-Medium.ttf
+        ${CMAKE_CURRENT_SOURCE_DIR}/fonts/IBMPlexSansCondensed-SemiBold.ttf
+        ${CMAKE_CURRENT_SOURCE_DIR}/fonts/IBMPlexMono-Regular.ttf)
 
 # The AU's factory: JUCE names it after this prefix ("<prefix>Factory") in the
 # Info.plist, and the AU shim exports it (below). The offset hosts call it.

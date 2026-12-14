@@ -66,4 +66,6 @@ failure stops the rest. Details: [docs/development/ci.md](docs/development/ci.md
 MIT; see [LICENSE](LICENSE). The JUCE and Catch2 submodules keep their own
 licenses. Plugin binaries contain JUCE, so distributing them also requires
 complying with JUCE's terms: the AGPLv3 for the combined work, or a commercial
-JUCE license.
+JUCE license. The fonts embedded in the plugin (IBM Plex Sans Condensed and
+IBM Plex Mono, in [plugin/fonts](plugin/fonts)) are under the SIL Open Font
+License 1.1; see [plugin/fonts/OFL.txt](plugin/fonts/OFL.txt).

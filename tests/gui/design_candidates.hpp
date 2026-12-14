@@ -71,9 +71,9 @@ public:
     void end(std::size_t i) override;
 
     /// The control's name, for its caption and a screen reader.
-    [[nodiscard]] juce::String name(std::size_t i) const;
+    [[nodiscard]] juce::String name(std::size_t i) const override;
     /// The value a typed text means, if it means one.
-    [[nodiscard]] std::optional<float> parse(std::size_t i, const juce::String& text) const;
+    [[nodiscard]] std::optional<float> parse(std::size_t i, const juce::String& text) const override;
 
     void setFromHost(std::size_t i, float v);
     std::vector<Call> log;

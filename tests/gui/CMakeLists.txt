@@ -6,6 +6,11 @@ target_sources(anoesis_gui_tests PRIVATE
     # M1.11 task 1, stage 2: the control model, the knob, the limited
     # refresh and the headless harness as decided.
     refresh_test.cpp
+    # M1.11 task 2, stage 2: the theme, the interaction, the controls and
+    # the displays as decided (docs/gui/design.md#as-built).
+    theme_test.cpp
+    interaction_test.cpp
+    controls_test.cpp
     # M1.11 task 2, stage 1: the visual design's directions, the components,
     # the interaction and accessibility on a toy model (docs/gui/design.md).
     design_candidates.cpp

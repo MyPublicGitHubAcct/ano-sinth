@@ -87,6 +87,18 @@ void dragBy(juce::Component& c, juce::Point<float> from, float dy, int moves, ju
     c.mouseUp(mouseEvent(c, {from.x, from.y + dy}, mods, from, 1, moves > 0));
 }
 
+void click(juce::Component& c, juce::Point<float> at, juce::ModifierKeys mods)
+{
+    const auto held = mods.isAnyMouseButtonDown() ? mods : mods.withFlags(juce::ModifierKeys::leftButtonModifier);
+    c.mouseDown(mouseEvent(c, at, held, at, 1, false));
+    c.mouseUp(mouseEvent(c, at, mods.withoutMouseButtons(), at, 1, false));
+}
+
+void wheel(juce::Component& c, juce::Point<float> at, const juce::MouseWheelDetails& details)
+{
+    c.mouseWheelMove(mouseEvent(c, at, {}, at, 0, false), details);
+}
+
 void doubleClick(juce::Component& c, juce::Point<float> at)
 {
     const auto held = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier);

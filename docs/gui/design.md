@@ -7,7 +7,7 @@ M1.11 task 2: what Brutalis looks like (D9), the components the editor is built 
 - **The prototype:** three original directions as themes, the components drawn from a theme, the interaction as settings, the accessibility handlers, on a toy model; the text of Brutalis's 220 rows measured in each direction's type.
 - **What it measured**, **the recommendations** for the project owner, and what this pushes on.
 
-**Status:** stage 1 done (2026-12-13): the evidence gathered, the candidates measured, the three directions rendered for the owner ([the canvas](https://claude.ai/artifact/3P3o7vH5KCx5dC45BuutPD), private; the images are not in the repo). Decided (2026-12-13): **C. Drafting**, and every other recommendation ([the decision](#the-project-owners-decision-2026-12-13)).
+**Status:** stage 1 done (2026-12-13): the evidence gathered, the candidates measured, the three directions rendered for the owner ([the canvas](https://claude.ai/artifact/3P3o7vH5KCx5dC45BuutPD), private; the images are not in the repo). Decided (2026-12-13): **C. Drafting**, and every other recommendation ([the decision](#the-project-owners-decision-2026-12-13)). Stage 2 done (2026-12-13): built as decided ([as built](#as-built)).
 
 ## Theory
 
@@ -251,12 +251,106 @@ The project owner chose (Decisions log):
 - **`plugin/`:** Brutalis's theme and its fonts (binary data, licences); the adapter's `name()` from the parameter table and `parse()` from the parameter's `getValueForText()`; the keyboard drawn by the theme; the hide button and its session cell.
 - **Tests,** each first against an inert stub: the cases in 9.
 
+## As built
+
+Stage 2 (2026-12-13) built the decision. The tests were written first. Each was then run against an inert stub: a theme whose colours are black and whose contrast is 1, a `ThemeLook` that sets nothing, a `Gesturer` that ignores every event, controls that draw, read and say nothing, displays that never change, an adapter with no names and no parsing, a processor that keeps no keyboard state and wheels that send 0, and a `valueForText()` that reads nothing. What failed:
+- **the library's:** 27 cases: 21 of the 22 new ones and all 6 of task 1's refresh cases, now on the designed `Knob`. The one that passed, "the decided numbers", checks `Interaction`'s values, which live in the header; a stub can't change them.
+- **the plugin's:** the 5 new editor cases and 3 changed ones (a host's change at the next tick, the linked envelope's drag, the wheels at the block's start).
+- **the interop's:** the new case and the text-parsing case built on it.
+
+The stubs ran after the code was written, not before it. They were written first, but the run waited until the real code built, so its counts are by case.
+
+Then 35 deliberate breaks were each built alone, and all 35 failed at least one test:
+- **in the interaction** ([interaction.cpp](../../libs/gui/anoesis_gui/controls/interaction.cpp)):
+  - the gesture opened on the press;
+  - no re-anchor when Shift changes mid-drag;
+  - Shift not fine;
+  - Cmd-click not a reset;
+  - Ctrl-click on macOS not the menu;
+  - a stepped drag by the continuous distance;
+  - Alt not rotary;
+  - a click not shown;
+  - the wheel by the platform's delta;
+  - a trackpad's carry kept after a step;
+  - Shift-arrow not fine.
+- **in the controls:**
+  - a menu click not passed on;
+  - unreadable text setting 0;
+  - a menu not read-only;
+  - a toggle not checkable;
+  - no focus ring;
+  - a toggle that only switches on;
+  - a stepper's arrows reversed;
+  - a menu's item one off;
+  - a bipolar knob's arc drawn from the start.
+- **in the theme and displays:**
+  - the contrast check inverted;
+  - luminance with green's weight for blue;
+  - the popup's highlight not the accent;
+  - a pitch wheel that doesn't spring back;
+  - a meter always changed;
+  - a stale cached image kept.
+- **in `plugin/`:**
+  - the bend's centre 8191;
+  - the keyboard's state not saved;
+  - the keyboard's state not loaded;
+  - the editor not following the session;
+  - the adapter's name the parameter ID;
+  - a choice shown as a stepper;
+  - the mono face the sans;
+  - the hide button not hiding the wheels.
+- **in `libs/interop`:** unreadable text read as the current value.
+
+**One break first went uncaught and closed a test gap: a trackpad's carry kept after a step.** The test stopped at the step, so the carry left behind never mattered. It now sends one more half step and checks that nothing is sent. Three breaks first failed to compile (a variable left unused, an unused function), so they were rewritten in forms that build.
+
+**What the build found.**
+- **The module is one unity build.** Each folder's `.cpp` is included into `anoesis_gui.cpp`, so anonymous-namespace helpers with the same name in two files clash. `sweepStart` and `sweepEnd` moved to [sweep.hpp](../../libs/gui/anoesis_gui/controls/sweep.hpp) (`detail::`); the displays' `sameBits` became `sameLevel`.
+- **A cached image rounds differently.** A grid of knobs drawn through `setBufferedToImage` differed from one drawn straight in 118 anti-aliased edge pixels, with the same values. The refresh test now compares a cached grid with a cached grid.
+- **`Button::triggerClick()` posts a message,** so without a dispatch loop `onClick` never runs. The tests call `onClick()`; M1.12 clicks a real window.
+- **A JUCE assertion in the smoke test.** "Processor provides an editor" deleted its editor without `editorBeingDeleted()` (task 1's pitfall). It now calls it, and the assertion no longer prints.
+
+**What changed from the plan.**
+- **The interaction's rules are code; only its numbers are settings.** `Interaction` holds the pixels, ratios and steps. `Gesturer` carries the decided rules (the gesture on the first change, Cmd-click, the menu click, Shift's re-anchor, Alt by angle), so a product can't configure away a decision.
+- **A control reports a click and a menu click through hooks** (`onShowValue`, `onMenu`). It doesn't show the value itself: where it shows is the layout's (task 4), and what the menu holds is task 5's.
+- **A stepper steps by its arrows:** a click on its upper half goes up a step, the lower half down. A toggle flips on a click, or on a 16 px drag like any stepped control.
+- **The keyboard is drawn in `plugin/`.** `ThemedKeyboard` derives from JUCE's `MidiKeyboardComponent` and draws each key with `paintKey()` from `libs/gui`, so `libs/gui` needs no `juce_audio_utils`.
+- **The wheels are our own** (`Wheel`), not `juce::Slider`s. `bendOf()` maps a position to the bend exactly: 0 to 0, ½ to 8192, 1 to 16383.
+- **The editor's layout is still a placeholder:** 22 columns of 56×76 cells, a 130 px readout column and a 96 px keyboard strip (task 4 lays out the synth).
+- **Three font files,** about 350 KB: Plex Sans Condensed Medium (captions) and SemiBold (headings), and Plex Mono Regular (values and the LCD). Plex Mono Medium wasn't needed.
+- **`valueForText()` in `libs/interop`.** A row's parse that fails gives none. `getValueForText()`, the host's call, keeps the current value, so typed nonsense changes nothing.
+
+**In `libs/gui`**, knowing nothing about Brutalis ([anoesis_gui.hpp](../../libs/gui/anoesis_gui/anoesis_gui.hpp)):
+- [theme.hpp](../../libs/gui/anoesis_gui/theme/theme.hpp): `Palette` (26 colours), `Metrics`, `KnobShape` (slab, cap, line), `SwitchShape` (block, LED, box), `Typefaces` (caption, strong, mono); `Theme`, with its fonts at its sizes (the system's when a typeface is missing); `luminance()`, `contrast()`, the 14 `contrastPairs()` and `contrastFailures()`.
+- [theme_look.hpp](../../libs/gui/anoesis_gui/theme/theme_look.hpp): `ThemeLook`, the `LookAndFeel_V4` for what JUCE draws (the popup menu with its section headers, buttons, labels, text editors, scroll bars).
+- [control_table.hpp](../../libs/gui/anoesis_gui/controls/control_table.hpp): `ControlTable` gains `name(i)`, the row's full name, and `parse(i, text)`, none when the text can't be read.
+- [interaction.hpp](../../libs/gui/anoesis_gui/controls/interaction.hpp): `Interaction`, the numbers (250 px, 1/10, 16 px a step, 2 % a notch, 0.5 for a trackpad, keys 1 % and 0.1 %); `Gesturer`, the rules as decided, for any control on a `ControlTable` row.
+- [control.hpp](../../libs/gui/anoesis_gui/controls/control.hpp): `Control`, a `LiveComponent` with a `Gesturer`, a caption (the row's name unless set; the title stays the full name), the focus ring, and its accessibility handler: the row's name, its text as the value, the range in steps, read-only for a menu, checkable for a toggle, and the toggle, press and show-menu actions.
+- [controls.hpp](../../libs/gui/anoesis_gui/controls/controls.hpp): `Knob` (64×84; a continuous row whose default is ½ draws its arc from the centre), `Fader` (44×140), `Stepper` (86×44), `Toggle` (76×26) and `MenuButton` (120×44; its `menu()` with the current item ticked, `choose()` in one gesture, JUCE's popup through `ThemeLook`).
+- [displays.hpp](../../libs/gui/anoesis_gui/displays/displays.hpp): `LcdPanel` (a page of a title, name-value lines, a selected line and a footer; repainted only when the page differs), `Meter` (two levels and their overs), `Wheel` (a 68 px drag over its face, a centred one springing back, readable as a percentage), `Panel` (a titled frame and its content area), and `paintKey()`.
+- [headless.hpp](../../libs/gui/anoesis_gui/testing/headless.hpp) gains `click()` (with modifiers) and `wheel()`.
+
+**In `libs/interop`** ([parameter.hpp](../../libs/interop/anoesis_interop/parameters/parameter.hpp)): `Parameter::valueForText()`, as above.
+
+**In `plugin/`**:
+- [plugin/fonts/](../../plugin/fonts/): the three font files, unmodified from Google Fonts' repository, their `OFL.txt`, and a README with their source and SHA-256s; compiled in with `juce_add_binary_data` as `brutalis_fonts`.
+- [brutalis_theme.hpp](../../plugin/source/brutalis_theme.hpp): `brutalisTheme()`, Drafting's palette and metrics, the line knob, the box switch and the embedded faces.
+- [plugin_editor.hpp](../../plugin/source/plugin_editor.hpp): the adapter's `name()` (the parameter table's) and `parse()` (`valueForText()`); a control for each row by its kind (a knob, a toggle, a stepper, a menu button); `ReadoutDisplay` with a `Meter`; `ThemedKeyboard`; the two `Wheel`s with `bendOf()` and `modOf()`; the "Hide keys" button. It sets `ThemeLook` on itself and follows the processor's keyboard state at each tick.
+- [plugin_processor.hpp](../../plugin/source/plugin_processor.hpp) and [session_layout.hpp](../../plugin/source/session_layout.hpp): `showKeyboard()` and `keyboardShown()` on a 28th cell, saved in the session as `ui.keyboard_hidden` (absent means shown), and added to the tracked names.
+
+**The tests.**
+- [tests/gui/theme_test.cpp](../../tests/gui/theme_test.cpp) (`[gui]`, 4 cases): WCAG's ratio for known pairs; the failures are exactly the pairs below their minimum; a theme's fonts at its sizes, or the system's; `ThemeLook`'s menu and button colours and fonts.
+- [tests/gui/interaction_test.cpp](../../tests/gui/interaction_test.cpp) (`[gui]`, 8 cases), on a toy table of its own ([toy_table.hpp](../../tests/gui/toy_table.hpp)): the decided numbers; a drag's values (250 px for the range, Shift re-anchored, Alt by angle); a click sends nothing and asks to show; the reset by double-click or Cmd-click, one gesture each; the menu click (right, and Ctrl on macOS); 16 px a step; the wheel's notch on both platforms' deltas and a trackpad's carry; keys on a focused control.
+- [tests/gui/controls_test.cpp](../../tests/gui/controls_test.cpp) (`[gui]`, 10 cases): each control's mouse, its value as last read, the stepper's arrows, the toggle, the menu's entries, the screen reader's view of each kind, the focus ring, every control drawn in every shape at 1× and 2×, the bipolar arc, and the displays.
+- [tests/gui/refresh_test.cpp](../../tests/gui/refresh_test.cpp): task 1's 6 cases on the designed `Knob`, with the decided numbers (0.02 a move; three steps; a double-click's 3 calls).
+- [tests/plugin/editor_test.cpp](../../tests/plugin/editor_test.cpp) (`[plugin][editor]`, 17 cases): task 1's 12, now with a control of the right kind per row, plus Brutalis's theme (Drafting, AA, the embedded faces), the adapter's names and parsing, the screen reader over every control, the hide button and the session's round trip, and `bendOf()` and `modOf()`.
+- [tests/interop/parameter_binding_test.cpp](../../tests/interop/parameter_binding_test.cpp): text a row can't read is none, and the host's call keeps the value.
+
 ## What this pushes on
 
-- **Task 3 (resizing):** the components are vectors, so every scale draws from the same code; text sizes (10–14 px) at 75 % or below are where a fractional scale will hurt, Concrete's above all.
-- **Task 4 (the layout):** a short caption per control on its panel (table 7); a click's value shown on the LCD; the keyboard's hide button; the held-key colour checked against the chosen keys; the meter and LCD near each other (task 1's bounding box).
-- **Task 5 (the menus):** the context menu on a right-click (Ctrl-click on macOS) holds Learn, Forget, Lock and Unlock (M1.9's); v3.008's "MIDI learn by Ctrl-click" is not copied as a click, since Cmd/Ctrl-click resets.
-- **M1.12 (validation):** VoiceOver over the editor in a host; the editor's CPU with the design in a window.
+- **Task 3 (resizing):** the components are vectors, so every scale draws from the same code; text sizes (10–14 px) at 75 % or below are where a fractional scale will hurt. The editor's size is set in `PluginEditor::layOut()`, which the keyboard's button already calls with a new height.
+- **Task 4 (the layout):** a short caption per control on its panel (table 7; `Control::setCaption()`); a click's value shown on the LCD (`onShowValue`, `LcdPanel::show()`); the keyboard's hide button placed; the held-key colour checked against the chosen keys; the meter and LCD near each other (task 1's bounding box); `Panel`s in place of the placeholder grid; which continuous rows are faders.
+- **Task 5 (the menus):** the context menu on a right-click (Ctrl-click on macOS) holds Learn, Forget, Lock and Unlock (M1.9's), through `Control::onMenu`, which is called on the press; v3.008's "MIDI learn by Ctrl-click" is not copied as a click, since Cmd/Ctrl-click resets.
+- **M1.12 (validation):** VoiceOver over the editor in a host (the tests read the handlers directly, since JUCE gives none without a window); a real click on the keyboard's button (`triggerClick()` is asynchronous); the editor's CPU with the design in a window.
 - **Phase 2 (skins):** a skin is a `Theme` from a file; every skin passes the contrast test before it loads, and carries a format version (Sylenth1's skins do).
 - **Version CI:** the headless tests on Linux with the embedded font, so no system font is needed.
 

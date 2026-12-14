@@ -7,7 +7,7 @@ GUI work (M1.11) is the editor Brutalis is played and edited through: a componen
 
 This guide is the GUI-specific part of the process. Read [the common process](component-process.md) and [the interop guide](interop.md) first (the library/plugin split, front ends on the previous task's plugin, threads named for every operation); this guide doesn't repeat them.
 
-Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)) and by task 2's stage 1 ([design.md](../gui/design.md)). Each later task adds to it.
+Begun 2026-12-12 from M1.11 task 1's stage 1, and added to by its stage 2 ([editor.md](../gui/editor.md)) and by task 2's stages 1 and 2 ([design.md](../gui/design.md)). Each later task adds to it.
 
 ## What is different about GUI work
 
@@ -74,7 +74,8 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 
 ## Step 4 for the GUI: building it
 
-- **What `libs/gui` gives** (task 1, [editor.md](../gui/editor.md#as-built)): `ControlTable`, the indexed model a control is bound through; `LiveComponent`, a component whose `update()` reads what it shows and says whether it changed; `Refresher`, the editor's tick, which repaints up to 16 changed components each and past that their union once; `Knob`, a placeholder; and `headless::`, the harness.
+- **What `libs/gui` gives** (task 1, [editor.md](../gui/editor.md#as-built)): `ControlTable`, the indexed model a control is bound through, with each row's full name and a parse of typed text; `LiveComponent`, a component whose `update()` reads what it shows and says whether it changed; `Refresher`, the editor's tick, which repaints up to 16 changed components each and past that their union once; and `headless::`, the harness (`render`, `dragBy`, `click`, `wheel`, `doubleClick`).
+- **And since task 2** ([design.md](../gui/design.md#as-built)): `Theme`, the palette, sizes, shapes and typefaces a product passes in, with `contrastFailures()`; `ThemeLook`, the `LookAndFeel` for what JUCE draws (menus, buttons, labels); `Interaction`, the numbers of the decided mouse rules, and `Gesturer`, the rules themselves; `Control` and its five kinds (`Knob`, `Fader`, `Stepper`, `Toggle`, `MenuButton`), each readable by a screen reader; and the displays: `LcdPanel`, `Meter`, `Wheel`, `Panel`, and `paintKey()` for a keyboard drawn by the product.
 - **A new component that shows something live** derives from `LiveComponent`, reads its value only in `update()`, never repaints itself there, and is added to the editor's `Refresher`. It listens to nothing.
 - **Its tests draw it headless** with `headless::render()` (the software renderer, the same on every platform) and check what the image contains: `colourAt()` where something must be drawn, `differingPixels()` between two states. They drive it with `headless::dragBy()` and `doubleClick()`, on a toy model of their own.
 - **The editor's tests on the processor**: the sound to the bit with the editor open and ticked; every row reachable; a host's change shown at the next tick; the gestures in order; anything the editor sends to the block compared, to the bit, with a host sending the same; editors opened and closed while playing, under `tsan`.
@@ -119,6 +120,9 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
 | **`processor` is taken** | `AudioProcessorEditor` has a member `processor`, a reference to the `AudioProcessor`; an editor's own pointer of that name fails `-Wshadow-field` (task 1). | The build. | Call it `plugin`. |
 | **No handler without a window** | `Component::getAccessibilityHandler()` returns null when the component has no window, so a headless test of a screen reader's view read nothing (task 2). | The first accessibility test. | Call the component's own `createAccessibilityHandler()` (public, as JUCE declares it), and check a real window in M1.12. |
 | **`juce::String(x, 0)` is every digit** | Zero decimal places means no limit, not none: an envelope time showed "158.489 ms" (task 2). | The rendered panel. | Round to an integer and convert that. |
+| **One name in two files** | The module is one unity build: each folder's `.cpp` is `#include`d into `anoesis_gui.cpp`, so two anonymous-namespace helpers called `sweepStart` (and `sameBits`) clashed (task 2). | The build. | Share a helper through a `detail` header; give file-local ones names of their own. |
+| **A cached image rounds differently** | A component drawn through `setBufferedToImage` anti-aliases its edges a little differently from one drawn straight; 118 pixels differed between two grids that showed the same values (task 2). | The cached-grid test. | Compare a cached grid with a cached grid. |
+| **`triggerClick()` doesn't click yet** | `Button::triggerClick()` posts a message; without a dispatch loop the button's `onClick` never runs in a test (task 2). | The keyboard button's test saw no change. | Call `onClick()` in a test; click a real window in M1.12. |
 | **No modal loop in the test runner** | `MessageManager::runDispatchLoopUntil()` exists only with `JUCE_MODAL_LOOPS_PERMITTED`, off in our targets (task 1). | The report didn't compile. | On macOS, run the main run loop (`CFRunLoopRunInMode`), which JUCE's queue, timers and drawing use; the probe turns the option on for itself. |
 
 ## Checklist (stage 1)

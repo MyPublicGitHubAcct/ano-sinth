@@ -33,6 +33,13 @@ namespace anoesis::gui::headless
 /// (Shift, Alt) held throughout.
 void dragBy(juce::Component& c, juce::Point<float> from, float dy, int moves = 8, juce::ModifierKeys mods = {});
 
+/// A click at a point: a press and a release, `mods` held (a button in it,
+/// such as the right button, replaces the left).
+void click(juce::Component& c, juce::Point<float> at, juce::ModifierKeys mods = {});
+
+/// A wheel's move over the component at a point.
+void wheel(juce::Component& c, juce::Point<float> at, const juce::MouseWheelDetails& details);
+
 /// A double-click at a point: two presses and releases, the second with two
 /// clicks, then the double-click call.
 void doubleClick(juce::Component& c, juce::Point<float> at);

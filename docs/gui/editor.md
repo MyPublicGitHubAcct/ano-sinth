@@ -369,7 +369,7 @@ A first form of the stepped-drag break didn't compile (it left `snapped()` unuse
 **In `libs/gui`**, knowing nothing about Brutalis ([anoesis_gui.hpp](../../libs/gui/anoesis_gui/anoesis_gui.hpp)):
 - [control_table.hpp](../../libs/gui/anoesis_gui/controls/control_table.hpp): `ControlTable`, the indexed model: `size()`, `value(i)`, `defaultValue(i)`, `steps(i)` (0 continuous, 2 a switch), `text(i, v)`, and `begin(i)`, `set(i, v)`, `end(i)`.
 - [refresher.hpp](../../libs/gui/anoesis_gui/refresh/refresher.hpp): `LiveComponent` (a component with `update()`, which reads what it shows and says whether it changed) and `Refresher`, the editor's tick over them. Up to 16 changed components repaint themselves; past that, the parent repaints the union of their areas once, in its own coordinates, however deep they are. A changed component's cached image is dropped. `tick()` returns what changed, what repainted itself and the area.
-- [knob.hpp](../../libs/gui/anoesis_gui/controls/knob.hpp): `Knob`, the placeholder: the prototype's drawing, drag and double-click on a `ControlTable` and an index.
+- `knob.hpp`: `Knob`, the placeholder: the prototype's drawing, drag and double-click on a `ControlTable` and an index. Task 2 replaced it with the designed `Knob` in [controls.hpp](../../libs/gui/anoesis_gui/controls/controls.hpp) ([design.md](design.md#as-built)).
 - [headless.hpp](../../libs/gui/anoesis_gui/testing/headless.hpp): `render()` (the software renderer, at a scale), `colourAt()`, `differingPixels()`, `dragBy()` and `doubleClick()`, for every later task's tests.
 
 **In `libs/interop`** ([key_queue.hpp](../../libs/interop/anoesis_interop/midi/key_queue.hpp)):

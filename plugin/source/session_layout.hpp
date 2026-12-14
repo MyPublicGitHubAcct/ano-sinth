@@ -31,9 +31,10 @@ enum class Cell : std::uint8_t
     drift = 4,
     realtime = 5,
     render = 6,
-    destination = 7, ///< 16 cells: a slot's destination menu (a Destination as a number)
-    miscSource = 23, ///< 4 cells: a misc slot pair's source menu (a Source as a number)
-    count = 27,
+    destination = 7,     ///< 16 cells: a slot's destination menu (a Destination as a number)
+    miscSource = 23,     ///< 4 cells: a misc slot pair's source menu (a Source as a number)
+    keyboardHidden = 27, ///< the editor's keyboard and wheels hidden (1) or shown (0)
+    count = 28,
 };
 
 inline constexpr std::size_t cellCount = static_cast<std::size_t>(Cell::count);
@@ -50,7 +51,7 @@ inline constexpr std::size_t cellEventRoom = 3 + destinationMenus + (2 * miscMen
 }
 
 /// Every cell's value for a new instance: Solo off, part A, the first step
-/// page, `settings`, every menu at None.
+/// page, `settings`, every menu at None, the keyboard shown.
 [[nodiscard]] std::vector<float> initialCells(const InstanceSettings& settings);
 
 /// The session's layout: its root element, version and sections, and the
@@ -83,6 +84,9 @@ inline constexpr std::string_view seedName = "seed";
 inline constexpr std::string_view soloName = "ui.solo";
 inline constexpr std::string_view partName = "ui.part";
 inline constexpr std::string_view pageName = "ui.step_page";
+/// The editor's keyboard and wheels hidden: 1, or 0 for shown (M1.11 task 2,
+/// docs/gui/design.md#as-built); absent in sessions before it, which show it.
+inline constexpr std::string_view keyboardName = "ui.keyboard_hidden";
 inline constexpr std::string_view tuneName = "settings.master_tune";
 inline constexpr std::string_view driftName = "settings.drift";
 inline constexpr std::string_view realtimeName = "settings.oversampling.realtime";

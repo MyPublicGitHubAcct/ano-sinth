@@ -100,11 +100,20 @@ juce::String Parameter::getText(float normalisedValue, int maximumStringLength) 
 
 float Parameter::getValueForText(const juce::String& text) const
 {
+    return valueForText(text).value_or(getValue());
+}
+
+std::optional<float> Parameter::valueForText(const juce::String& text) const
+{
     const auto t = text.trim();
     if (row->parse)
     {
         const auto v = row->parse(t.toStdString(), *others);
-        return v.has_value() ? normalise(*row, *v) : getValue();
+        if (!v.has_value())
+        {
+            return std::nullopt;
+        }
+        return normalise(*row, *v);
     }
     switch (row->kind)
     {

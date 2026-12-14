@@ -18,8 +18,13 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "controls/control.hpp"
 #include "controls/control_table.hpp"
-#include "controls/knob.hpp"
+#include "controls/controls.hpp"
+#include "controls/interaction.hpp"
 #include "core/library.hpp"
+#include "displays/displays.hpp"
 #include "refresh/refresher.hpp"
 #include "testing/headless.hpp"
+#include "theme/theme.hpp"
+#include "theme/theme_look.hpp"

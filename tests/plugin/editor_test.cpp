@@ -4,8 +4,11 @@
 // The editor, the bindings and the thread boundary as decided (M1.11 task 1,
 // stage 2; docs/gui/editor.md#as-built): the editor on the processor, its
 // tick, the linked drag, the readouts, editors opened and closed while
-// playing, and the keyboard's and the wheels' way into the block.
+// playing, and the keyboard's and the wheels' way into the block. Its look,
+// its controls, what a screen reader reads and the keyboard's hidden state
+// as decided in task 2 (docs/gui/design.md#as-built).
 
+#include "brutalis_theme.hpp"
 #include "plugin_editor.hpp"
 #include "plugin_processor.hpp"
 
@@ -233,7 +236,7 @@ private:
 
 } // namespace
 
-TEST_CASE("Editor: the processor makes Brutalis's editor, a knob for every row", "[plugin][editor]")
+TEST_CASE("Editor: the processor makes Brutalis's editor, a control for every row", "[plugin][editor]")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     const Instance inst;
@@ -245,16 +248,33 @@ TEST_CASE("Editor: the processor makes Brutalis's editor, a knob for every row",
     CHECK(editor->getWidth() > 0);
     CHECK(editor->getHeight() > 0);
 
-    // Every row reachable: its knob, bound to it, inside the editor.
-    const auto rows = brutalis::parameterTable().rows.size();
-    REQUIRE(editor->knobCount() == rows);
-    for (std::size_t r = 0; r < rows; ++r)
+    // Every row reachable: its control, bound to it, inside the editor, of
+    // the row's kind.
+    using Role = anoesis::gui::Control::Role;
+    const auto& rows = brutalis::parameterTable().rows;
+    REQUIRE(editor->controlCount() == rows.size());
+    for (std::size_t r = 0; r < rows.size(); ++r)
     {
-        CAPTURE(r);
-        CHECK(editor->knob(r).index() == r);
-        CHECK(editor->knob(r).isVisible());
-        CHECK(editor->getLocalBounds().contains(
-            editor->getLocalArea(&editor->knob(r), editor->knob(r).getLocalBounds())));
+        CAPTURE(rows[r].id);
+        auto& c = editor->control(r);
+        CHECK(c.index() == r);
+        CHECK(c.isVisible());
+        CHECK(editor->getLocalBounds().contains(editor->getLocalArea(&c, c.getLocalBounds())));
+        switch (rows[r].kind)
+        {
+        case brutalis::Kind::continuous:
+            CHECK(c.role() == Role::knob);
+            break;
+        case brutalis::Kind::toggle:
+            CHECK(c.role() == Role::toggle);
+            break;
+        case brutalis::Kind::stepped:
+            CHECK(c.role() == Role::stepper);
+            break;
+        case brutalis::Kind::choice:
+            CHECK(c.role() == Role::menu);
+            break;
+        }
     }
     // As a wrapper closes it.
     inst.plugin().editorBeingDeleted(editor);
@@ -304,7 +324,7 @@ TEST_CASE("Editor: the output with the editor open is the output without one, to
     CHECK(sameBits(a, b));
 }
 
-TEST_CASE("Editor: a host's change shows at the next tick, one knob repainting itself", "[plugin][editor]")
+TEST_CASE("Editor: a host's change shows at the next tick, one control repainting itself", "[plugin][editor]")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     const Instance inst;
@@ -313,31 +333,31 @@ TEST_CASE("Editor: a host's change shows at the next tick, one knob repainting i
 
     const std::size_t cutoff = row("filter.a.cutoff");
     inst.plugin().parameter(cutoff).setValueNotifyingHost(0.3f);
-    CHECK_THAT(editor.knob(cutoff).shown(), !WithinULP(0.3f, 0));
+    CHECK_THAT(editor.control(cutoff).shown(), !WithinULP(0.3f, 0));
     const auto r = editor.tick();
     CHECK(r.changed == 1);
     CHECK(r.repainted == 1);
-    CHECK_THAT(editor.knob(cutoff).shown(), WithinULP(inst.plugin().parameter(cutoff).getValue(), 0));
+    CHECK_THAT(editor.control(cutoff).shown(), WithinULP(inst.plugin().parameter(cutoff).getValue(), 0));
     CHECK(editor.tick().changed == 0);
 
     // Every row moved: one repaint of their union.
-    for (std::size_t i = 0; i < editor.knobCount(); ++i)
+    for (std::size_t i = 0; i < editor.controlCount(); ++i)
     {
         auto& p = inst.plugin().parameter(i);
         p.setValueNotifyingHost(p.getValue() > 0.5f ? 0.0f : 1.0f);
     }
     const auto all = editor.tick();
-    CHECK(all.changed == editor.knobCount());
+    CHECK(all.changed == editor.controlCount());
     CHECK(all.repainted == 0);
     CHECK_FALSE(all.area.isEmpty());
 
-    // Drawn headless, the knob shows its new value.
+    // Drawn headless, the control shows its new value.
     inst.plugin().parameter(cutoff).setValueNotifyingHost(0.0f);
     (void)editor.tick();
-    const auto low = headless::render(editor.knob(cutoff));
+    const auto low = headless::render(editor.control(cutoff));
     inst.plugin().parameter(cutoff).setValueNotifyingHost(1.0f);
     (void)editor.tick();
-    CHECK(headless::differingPixels(low, headless::render(editor.knob(cutoff))) > 50);
+    CHECK(headless::differingPixels(low, headless::render(editor.control(cutoff))) > 50);
 }
 
 TEST_CASE("Editor: a drag on a linked amp envelope knob opens its partner's gesture", "[plugin][editor]")
@@ -351,7 +371,7 @@ TEST_CASE("Editor: a drag on a linked amp envelope knob opens its partner's gest
     const std::size_t a = row("amp_env.a.attack");
     const std::size_t b = row("amp_env.b.attack");
 
-    headless::dragBy(editor.knob(a), {24.0f, 24.0f}, -40.0f, 8);
+    headless::dragBy(editor.control(a), {24.0f, 24.0f}, -40.0f, 8);
     const auto events = log.events();
     const auto count = [&](int e)
     {
@@ -366,7 +386,7 @@ TEST_CASE("Editor: a drag on a linked amp envelope knob opens its partner's gest
     (void)play(inst.plugin(), 1);
     CHECK_THAT(inst.plugin().parameter(b).value(), WithinULP(inst.plugin().parameter(a).value(), 0));
     (void)editor.tick();
-    CHECK_THAT(editor.knob(b).shown(), WithinULP(inst.plugin().parameter(a).getValue(), 0));
+    CHECK_THAT(editor.control(b).shown(), WithinULP(inst.plugin().parameter(a).getValue(), 0));
     inst.plugin().removeListener(&log);
 }
 
@@ -452,8 +472,8 @@ TEST_CASE("Editor: the wheels, moved many times between blocks, are the host's b
     const juce::ScopedJuceInitialiser_GUI juce;
     const auto chord = joined(noteOn(60, 100), noteOn(67, 100));
     juce::MidiBuffer wheels;
-    wheels.addEvent(juce::MidiMessage::pitchWheel(1, 8192 + (10 * 380)), 0);
-    wheels.addEvent(juce::MidiMessage::controllerEvent(1, 1, 90), 0);
+    wheels.addEvent(juce::MidiMessage::pitchWheel(1, brutalis::bendOf(0.9f)), 0);
+    wheels.addEvent(juce::MidiMessage::controllerEvent(1, 1, brutalis::modOf(0.9f)), 0);
     juce::MidiBuffer centre;
     centre.addEvent(juce::MidiMessage::pitchWheel(1, 8192), 0);
 
@@ -476,19 +496,19 @@ TEST_CASE("Editor: the wheels, moved many times between blocks, are the host's b
                                     {
                                         for (int v = 0; v <= 10; ++v)
                                         {
-                                            editor.bendWheel().setValue(8192 + (v * 380), juce::sendNotificationSync);
-                                            editor.modWheel().setValue(v * 9, juce::sendNotificationSync);
+                                            editor.bendWheel().move(0.5f + (0.04f * static_cast<float>(v)));
+                                            editor.modWheel().move(0.09f * static_cast<float>(v));
                                         }
                                     }
                                     if (b == 20)
                                     {
-                                        REQUIRE(editor.bendWheel().onDragEnd != nullptr);
-                                        editor.bendWheel().onDragEnd();
+                                        // Let go: the pitch wheel springs back.
+                                        headless::click(editor.bendWheel(), {14.0f, 30.0f});
                                     }
                                 });
     CHECK(sameBits(expected, got));
-    CHECK(juce::roundToInt(editor.bendWheel().getValue()) == 8192);
-    CHECK(juce::roundToInt(editor.modWheel().getValue()) == 90);
+    CHECK(brutalis::bendOf(editor.bendWheel().position()) == 8192);
+    CHECK(brutalis::modOf(editor.modWheel().position()) == brutalis::modOf(0.9f));
 }
 
 TEST_CASE("Editor: a full queue refuses a key, which isn't shown down; a release waits for room", "[plugin][editor]")
@@ -621,10 +641,14 @@ TEST_CASE("Editor: editors open, edit, play and close while the audio thread pla
         {
             (void)editor->tick();
             (void)second->tick();
-            headless::dragBy(editor->knob(cutoff), {24.0f, 24.0f}, -10.0f, 3);
+            headless::dragBy(editor->control(cutoff), {24.0f, 24.0f}, -10.0f, 3);
             editor->keys().noteOn(1, 60 + t, 0.7f);
-            editor->bendWheel().setValue(8192 + (t * 1000), juce::sendNotificationSync);
-            editor->modWheel().setValue(t * 20, juce::sendNotificationSync);
+            editor->bendWheel().move(0.5f + (0.1f * static_cast<float>(t)));
+            editor->modWheel().move(0.2f * static_cast<float>(t));
+            if (t == 4)
+            {
+                editor->keyboardButton().onClick();
+            }
             editor->keys().noteOff(1, 60 + t, 0.0f);
             inst.plugin().messageTick();
         }
@@ -634,4 +658,138 @@ TEST_CASE("Editor: editors open, edit, play and close while the audio thread pla
     stop.store(true);
     audio.join();
     CHECK(blocks.load() > 0);
+}
+
+TEST_CASE("Editor: Brutalis's theme is Drafting, meets WCAG 2.2 AA, in the embedded IBM Plex", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const auto theme = brutalis::brutalisTheme();
+    for (const auto& p : anoesis::gui::contrastFailures(theme))
+    {
+        FAIL_CHECK(p.what << ": " << anoesis::gui::contrast(p.fore, p.back) << " below " << p.minimum);
+    }
+    CHECK(theme.knob == anoesis::gui::KnobShape::line);
+    CHECK(theme.toggle == anoesis::gui::SwitchShape::box);
+    CHECK(theme.colour.panel == juce::Colour(0xfff5f3ed));
+    CHECK(theme.colour.accent == juce::Colour(0xff1f5bc4));
+    REQUIRE(theme.type.caption != nullptr);
+    REQUIRE(theme.type.strong != nullptr);
+    REQUIRE(theme.type.mono != nullptr);
+    CHECK(theme.type.caption->getName() == "IBM Plex Sans Condensed");
+    CHECK(theme.type.strong->getName() == "IBM Plex Sans Condensed");
+    CHECK(theme.type.mono->getName() == "IBM Plex Mono");
+    CHECK(theme.type.caption->getStyle() == "Medium");
+    CHECK(theme.type.strong->getStyle() == "SemiBold");
+    CHECK(theme.type.mono->getStyle() == "Regular");
+    CHECK(theme.captionFont().getTypefacePtr() == theme.type.caption);
+}
+
+TEST_CASE("Editor: the adapter's names are the rows', its parsing the rows' own", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    const brutalis::EditorControls controls(inst.plugin());
+    const auto& rows = brutalis::parameterTable().rows;
+    for (std::size_t r = 0; r < rows.size(); ++r)
+    {
+        CAPTURE(rows[r].id);
+        CHECK(controls.name(r).toStdString() == rows[r].name);
+        // A value's own text reads back to a value that shows the same text.
+        for (const float v : {0.0f, 0.37f, 1.0f})
+        {
+            const auto text = controls.text(r, v);
+            const auto back = controls.parse(r, text);
+            REQUIRE(back.has_value());
+            CHECK(controls.text(r, back.value_or(-1.0f)) == text);
+        }
+        CHECK_FALSE(controls.parse(r, "not a value").has_value());
+    }
+}
+
+TEST_CASE("Editor: a screen reader reads every control by its row's full name and the host's text", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    const brutalis::PluginEditor editor(inst.plugin());
+    const auto& rows = brutalis::parameterTable().rows;
+    for (std::size_t r = 0; r < rows.size(); ++r)
+    {
+        CAPTURE(rows[r].id);
+        const auto h = editor.control(r).createAccessibilityHandler();
+        REQUIRE(h != nullptr);
+        CHECK(h->getTitle().toStdString() == rows[r].name);
+        REQUIRE(h->getValueInterface() != nullptr);
+        const auto& p = inst.plugin().parameter(r);
+        CHECK(h->getValueInterface()->getCurrentValueAsString() == p.getText(p.getValue(), 64));
+        CHECK(editor.control(r).getWantsKeyboardFocus());
+    }
+
+    // A value typed through the handler is the host's text parsed, in one
+    // gesture.
+    GestureLog log;
+    inst.plugin().addListener(&log);
+    const std::size_t cutoff = row("filter.a.cutoff");
+    const auto h = editor.control(cutoff).createAccessibilityHandler();
+    const auto target = inst.plugin().parameter(cutoff).getText(0.25f, 64);
+    h->getValueInterface()->setValueAsString(target);
+    CHECK(inst.plugin().parameter(cutoff).getText(inst.plugin().parameter(cutoff).getValue(), 64) == target);
+    CHECK(std::ranges::count(log.events(), static_cast<int>(cutoff)) == 1);
+    CHECK(std::ranges::count(log.events(), -static_cast<int>(cutoff) - 1) == 1);
+    inst.plugin().removeListener(&log);
+}
+
+TEST_CASE("Editor: the keyboard and the wheels hide by a button, and the session keeps it", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const Instance inst;
+    CHECK(inst.plugin().keyboardShown());
+    brutalis::PluginEditor editor(inst.plugin());
+    CHECK(editor.keyboardVisible());
+    CHECK(editor.bendWheel().isVisible());
+    const int tall = editor.getHeight();
+
+    editor.keyboardButton().onClick();
+    CHECK_FALSE(inst.plugin().keyboardShown());
+    CHECK_FALSE(editor.keyboardVisible());
+    CHECK_FALSE(editor.bendWheel().isVisible());
+    CHECK_FALSE(editor.modWheel().isVisible());
+    CHECK(editor.getHeight() < tall);
+
+    // Saved with the session; a new instance's editor opens with it hidden.
+    juce::MemoryBlock session;
+    inst.plugin().getStateInformation(session);
+    const Instance other;
+    other.plugin().setStateInformation(session.getData(), static_cast<int>(session.getSize()));
+    CHECK_FALSE(other.plugin().keyboardShown());
+    {
+        const brutalis::PluginEditor reopened(other.plugin());
+        CHECK_FALSE(reopened.keyboardVisible());
+        CHECK(reopened.getHeight() == editor.getHeight());
+    }
+
+    // A session that shows it, loaded behind the open editor: the next tick
+    // follows.
+    juce::MemoryBlock shown;
+    other.plugin().showKeyboard(true);
+    other.plugin().getStateInformation(shown);
+    inst.plugin().setStateInformation(shown.getData(), static_cast<int>(shown.getSize()));
+    CHECK(inst.plugin().keyboardShown());
+    CHECK_FALSE(editor.keyboardVisible());
+    (void)editor.tick();
+    CHECK(editor.keyboardVisible());
+    CHECK(editor.getHeight() == tall);
+}
+
+TEST_CASE("Editor: the wheels' positions as a bend and CC 1, the bend's centre exact", "[plugin][editor]")
+{
+    CHECK(brutalis::bendOf(0.0f) == 0);
+    CHECK(brutalis::bendOf(0.5f) == 8192);
+    CHECK(brutalis::bendOf(1.0f) == 16383);
+    CHECK(brutalis::bendOf(0.25f) == 4096);
+    CHECK(brutalis::bendOf(-1.0f) == 0);
+    CHECK(brutalis::bendOf(2.0f) == 16383);
+    CHECK(brutalis::modOf(0.0f) == 0);
+    CHECK(brutalis::modOf(1.0f) == 127);
+    CHECK(brutalis::modOf(0.5f) == 64);
+    CHECK(brutalis::modOf(1.5f) == 127);
 }

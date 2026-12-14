@@ -3,7 +3,10 @@
 
 // The control model, the knob, the limited refresh and the headless harness
 // as decided (M1.11 task 1, stage 2; docs/gui/editor.md#as-built), on a toy
-// table of the test's own.
+// table of the test's own. The knob is task 2's (docs/gui/design.md#as-built):
+// its drag 250 px for the range, its gesture opened on the first change.
+
+#include "toy_table.hpp"
 
 #include <anoesis_gui/anoesis_gui.hpp>
 
@@ -15,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace gui = anoesis::gui;
@@ -66,6 +70,14 @@ public:
     {
         return juce::String(static_cast<int>(i)) + ":" + juce::String(v, 3);
     }
+    [[nodiscard]] juce::String name(std::size_t i) const override
+    {
+        return "Control " + juce::String(static_cast<int>(i));
+    }
+    [[nodiscard]] std::optional<float> parse(std::size_t /*i*/, const juce::String& /*text*/) const override
+    {
+        return std::nullopt;
+    }
     void begin(std::size_t i) override
     {
         log.push_back({.kind = Call::Kind::begin, .index = i});
@@ -98,14 +110,15 @@ struct Grid
 {
     static constexpr int columns = 4;
 
-    explicit Grid(ToyTable& t, std::size_t nestedFrom = 1000) : refresher(parent)
+    explicit Grid(ToyTable& t, std::size_t nestedFrom = 1000)
+        : theme(anoesis::test::gui_toy::toyTheme()), refresher(parent)
     {
         parent.setSize(columns * 48, 800);
         parent.addAndMakeVisible(panel);
         panel.setBounds(0, 400, columns * 48, 400);
         for (std::size_t i = 0; i < t.size(); ++i)
         {
-            knobs.push_back(std::make_unique<gui::Knob>(t, i));
+            knobs.push_back(std::make_unique<gui::Knob>(t, i, theme, gui::Interaction{}));
             auto& k = *knobs.back();
             const bool nested = i >= nestedFrom;
             const std::size_t at = nested ? i - nestedFrom : i;
@@ -115,6 +128,7 @@ struct Grid
         }
     }
 
+    gui::Theme theme;
     juce::Component parent;
     juce::Component panel;
     std::vector<std::unique_ptr<gui::Knob>> knobs;
@@ -128,7 +142,8 @@ TEST_CASE("A knob shows the value its last update read, and says when it changed
     const juce::ScopedJuceInitialiser_GUI juce;
     ToyTable table(3);
     table.setFromHost(1, 0.4f);
-    gui::Knob knob(table, 1);
+    const auto theme = anoesis::test::gui_toy::toyTheme();
+    gui::Knob knob(table, 1, theme, {});
     CHECK(knob.index() == 1);
     CHECK_THAT(knob.shown(), WithinULP(0.4f, 0));
     CHECK_FALSE(knob.update());
@@ -145,9 +160,10 @@ TEST_CASE("A knob's drag is one gesture, its values the drag's distance on its s
     const juce::ScopedJuceInitialiser_GUI juce;
     ToyTable table(3);
     table.setFromHost(0, 0.5f);
-    gui::Knob continuous(table, 0);
+    const auto theme = anoesis::test::gui_toy::toyTheme();
+    gui::Knob continuous(table, 0, theme, {});
 
-    // Up 40 pixels in 8 moves: 0.2 of the range, 0.025 a move.
+    // Up 40 pixels in 8 moves: 0.16 of the range, 0.02 a move.
     headless::dragBy(continuous, {24.0f, 24.0f}, -40.0f, 8);
     REQUIRE(table.log.size() == 10);
     CHECK(table.log.front().kind == Call::Kind::begin);
@@ -157,9 +173,9 @@ TEST_CASE("A knob's drag is one gesture, its values the drag's distance on its s
         CAPTURE(m);
         CHECK(table.log[m].kind == Call::Kind::set);
         CHECK(table.log[m].index == 0);
-        CHECK_THAT(table.log[m].value, WithinAbs(0.5f + (0.025f * static_cast<float>(m)), 1.0e-6));
+        CHECK_THAT(table.log[m].value, WithinAbs(0.5f + (0.02f * static_cast<float>(m)), 1.0e-6));
     }
-    CHECK_THAT(table.value(0), WithinAbs(0.7f, 1.0e-6));
+    CHECK_THAT(table.value(0), WithinAbs(0.66f, 1.0e-6));
 
     // Past the end it stops at 1; down past 0 it stops at 0.
     table.log.clear();
@@ -168,17 +184,16 @@ TEST_CASE("A knob's drag is one gesture, its values the drag's distance on its s
     headless::dragBy(continuous, {24.0f, 24.0f}, 800.0f, 4);
     CHECK_THAT(table.value(0), WithinULP(0.0f, 0));
 
-    // A stepped control's values are its steps: 5 steps, a quarter apart.
-    gui::Knob stepped(table, 2);
+    // A stepped control's values are its steps, 16 px each: 5 steps, a
+    // quarter apart, each sent once.
+    gui::Knob stepped(table, 2, theme, {});
     table.log.clear();
-    headless::dragBy(stepped, {24.0f, 24.0f}, -60.0f, 6); // 0.3 of the range
-    REQUIRE(table.log.size() == 8);
-    for (std::size_t m = 1; m <= 6; ++m)
-    {
-        const float v = table.log[m].value;
-        CHECK_THAT(v * 4.0f, WithinAbs(std::round(v * 4.0f), 1.0e-6));
-    }
-    CHECK_THAT(table.value(2), WithinULP(0.25f, 0));
+    headless::dragBy(stepped, {24.0f, 24.0f}, -60.0f, 6);
+    REQUIRE(table.log.size() == 5);
+    CHECK_THAT(table.log[1].value, WithinULP(0.25f, 0));
+    CHECK_THAT(table.log[2].value, WithinULP(0.5f, 0));
+    CHECK_THAT(table.log[3].value, WithinULP(0.75f, 0));
+    CHECK_THAT(table.value(2), WithinULP(0.75f, 0));
 }
 
 TEST_CASE("A knob's double-click sets its default in a gesture of its own", "[gui][refresh]")
@@ -186,9 +201,10 @@ TEST_CASE("A knob's double-click sets its default in a gesture of its own", "[gu
     const juce::ScopedJuceInitialiser_GUI juce;
     ToyTable table(3);
     table.setFromHost(1, 0.9f);
-    gui::Knob knob(table, 1);
+    const auto theme = anoesis::test::gui_toy::toyTheme();
+    gui::Knob knob(table, 1, theme, {});
     headless::doubleClick(knob, {24.0f, 24.0f});
-    REQUIRE(table.log.size() >= 3);
+    REQUIRE(table.log.size() == 3);
     const auto n = table.log.size();
     CHECK(table.log[n - 3].kind == Call::Kind::begin);
     CHECK(table.log[n - 2].kind == Call::Kind::set);
@@ -284,11 +300,10 @@ TEST_CASE("A knob drawn headless shows its value; a cached one too after a tick 
     CHECK(headless::differingPixels(high, headless::render(knob)) == 0);
     CHECK(headless::differingPixels(high, headless::render(knob, 2.0f)) > 0); // sizes differ
 
-    // The value arc's colour where it ends at 1 (its radius 17 about the
-    // dial's centre (24, 24), at 45° right of the top), and not at 0, where
-    // the track is.
-    const juce::Point<float> arcEnd{36.5f, 12.5f};
-    const auto amber = juce::Colour(0xffe0a030);
+    // The value arc's colour at 3 o'clock (its radius 14 about the dial's
+    // centre (24, 32)), lit at 1, and not at 0, where the track is.
+    const juce::Point<float> arcEnd{38.0f, 32.0f};
+    const auto amber = grid.theme.colour.accent;
     const auto near = [&](juce::Colour c)
     {
         return std::abs(c.getRed() - amber.getRed()) < 40 && std::abs(c.getGreen() - amber.getGreen()) < 40 &&
@@ -316,7 +331,13 @@ TEST_CASE("A knob drawn headless shows its value; a cached one too after a tick 
     {
         fresh.setFromHost(i, 0.5f);
     }
+    // Drawn through cached images as the grid is: an image composited
+    // rounds an anti-aliased edge as a direct draw doesn't.
     Grid expected(fresh);
+    for (auto& k : expected.knobs)
+    {
+        k->setBufferedToImage(true);
+    }
     CHECK(headless::differingPixels(before, after) > 0);
     CHECK(headless::differingPixels(after, headless::render(expected.parent)) == 0);
 }

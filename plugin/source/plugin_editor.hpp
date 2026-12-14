@@ -12,15 +12,17 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace brutalis
 {
 
 /// Every row of the processor as libs/gui's control table
-/// (docs/gui/editor.md#as-built): the row's atomic, its default, the table's
-/// steps and text, and the processor's drag, so a linked amp envelope knob
-/// opens its partner's gesture with its own.
+/// (docs/gui/editor.md#as-built, docs/gui/design.md#as-built): the row's
+/// atomic, its default, the table's steps, name and text, the row's parsing,
+/// and the processor's drag, so a linked amp envelope knob opens its
+/// partner's gesture with its own.
 class EditorControls final : public anoesis::gui::ControlTable
 {
 public:
@@ -31,6 +33,8 @@ public:
     [[nodiscard]] float defaultValue(std::size_t i) const noexcept override;
     [[nodiscard]] int steps(std::size_t i) const noexcept override;
     [[nodiscard]] juce::String text(std::size_t i, float value) const override;
+    [[nodiscard]] juce::String name(std::size_t i) const override;
+    [[nodiscard]] std::optional<float> parse(std::size_t i, const juce::String& text) const override;
     void begin(std::size_t i) override;
     void set(std::size_t i, float value) override;
     void end(std::size_t i) override;
@@ -44,7 +48,7 @@ private:
 class ReadoutDisplay final : public anoesis::gui::LiveComponent
 {
 public:
-    explicit ReadoutDisplay(const PluginProcessor& p);
+    ReadoutDisplay(const PluginProcessor& p, const anoesis::gui::Theme& theme);
 
     [[nodiscard]] const Readout& shown() const noexcept
     {
@@ -52,17 +56,42 @@ public:
     }
     bool update() override;
     void paint(juce::Graphics& g) override;
+    void resized() override;
 
 private:
     const PluginProcessor* processor;
+    const anoesis::gui::Theme* look;
+    anoesis::gui::Meter meter;
     Readout last;
 };
 
-/// Brutalis's editor (M1.11 task 1, docs/gui/editor.md#as-built): a knob per
-/// row, the readouts, and a keyboard with pitch and mod wheels; a placeholder
-/// layout until tasks 2 and 4. It registers nothing with the processor and
-/// keeps no state the processor needs: everything it shows it reads on its
-/// tick, at 30 Hz, and every edit is a processor call.
+/// JUCE's keyboard with its keys drawn from the theme.
+class ThemedKeyboard final : public juce::MidiKeyboardComponent
+{
+public:
+    ThemedKeyboard(juce::MidiKeyboardState& state, const anoesis::gui::Theme& theme);
+
+    void drawWhiteNote(int note, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver,
+                       juce::Colour lineColour, juce::Colour textColour) override;
+    void drawBlackNote(int note, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver,
+                       juce::Colour noteFillColour) override;
+
+private:
+    const anoesis::gui::Theme* look;
+};
+
+/// The pitch wheel's position as a bend, 0 to 16383, its centre ½ exactly 8192.
+[[nodiscard]] int bendOf(float position) noexcept;
+/// The mod wheel's position as CC 1, 0 to 127.
+[[nodiscard]] int modOf(float position) noexcept;
+
+/// Brutalis's editor (M1.11 tasks 1 and 2; docs/gui/editor.md#as-built,
+/// docs/gui/design.md#as-built): a control per row in Brutalis's theme (a
+/// knob for a continuous row, a switch, a stepper, a menu for a choice), the
+/// readouts, and a keyboard with pitch and mod wheels that a button hides; a
+/// placeholder layout until task 4. It registers nothing with the processor
+/// and keeps no state the processor needs: everything it shows it reads on
+/// its tick, at 30 Hz, and every edit is a processor call.
 class PluginEditor final : public juce::AudioProcessorEditor, private juce::MidiKeyboardState::Listener
 {
 public:
@@ -75,14 +104,19 @@ public:
     PluginEditor& operator=(PluginEditor&&) = delete;
     ~PluginEditor() override;
 
-    /// One refresh, as the timer calls it: every knob and the readouts.
+    /// One refresh, as the timer calls it: every control, the readouts, and
+    /// whether the keyboard is shown.
     anoesis::gui::Refreshed tick();
 
-    /// The row's knob.
-    [[nodiscard]] anoesis::gui::Knob& knob(std::size_t row) const;
-    [[nodiscard]] std::size_t knobCount() const noexcept
+    [[nodiscard]] const anoesis::gui::Theme& theme() const noexcept
     {
-        return knobs.size();
+        return look;
+    }
+    /// The row's control.
+    [[nodiscard]] anoesis::gui::Control& control(std::size_t row) const;
+    [[nodiscard]] std::size_t controlCount() const noexcept
+    {
+        return controls.size();
     }
     [[nodiscard]] const ReadoutDisplay& readouts() const noexcept
     {
@@ -93,13 +127,24 @@ public:
     {
         return keyState;
     }
-    [[nodiscard]] juce::Slider& bendWheel() noexcept
+    [[nodiscard]] anoesis::gui::Wheel& bendWheel() noexcept
     {
         return bend;
     }
-    [[nodiscard]] juce::Slider& modWheel() noexcept
+    [[nodiscard]] anoesis::gui::Wheel& modWheel() noexcept
     {
         return mod;
+    }
+    /// The button that hides and shows the keyboard and the wheels.
+    [[nodiscard]] juce::TextButton& keyboardButton() noexcept
+    {
+        return keysButton;
+    }
+    /// The keyboard and the wheels as laid out (the session's, at the last
+    /// tick).
+    [[nodiscard]] bool keyboardVisible() const noexcept
+    {
+        return keysShown;
     }
 
     void paint(juce::Graphics& g) override;
@@ -108,15 +153,21 @@ public:
 private:
     void handleNoteOn(juce::MidiKeyboardState* source, int channel, int note, float velocity) override;
     void handleNoteOff(juce::MidiKeyboardState* source, int channel, int note, float velocity) override;
+    /// Shows or hides the keyboard and the wheels, and sizes the editor.
+    void layOut(bool keyboardShown);
 
     PluginProcessor* plugin;
-    EditorControls controls;
-    std::vector<std::unique_ptr<anoesis::gui::Knob>> knobs;
+    anoesis::gui::Theme look; ///< first: every component holds it
+    anoesis::gui::ThemeLook lookAndFeel;
+    EditorControls table;
+    std::vector<std::unique_ptr<anoesis::gui::Control>> controls;
     ReadoutDisplay meter;
     juce::MidiKeyboardState keyState;
-    juce::MidiKeyboardComponent keyboard;
-    juce::Slider bend;
-    juce::Slider mod;
+    ThemedKeyboard keyboard;
+    anoesis::gui::Wheel bend;
+    anoesis::gui::Wheel mod;
+    juce::TextButton keysButton;
+    bool keysShown = true;
     anoesis::gui::Refresher refresher;
     bool refusing = false; ///< inside a refused press's own note-off
     juce::TimedCallback timer;

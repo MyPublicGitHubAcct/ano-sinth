@@ -69,4 +69,5 @@ TEST_CASE("processor provides an editor", "[plugin][smoke]")
     const std::unique_ptr<juce::AudioProcessorEditor> editor{processor.createEditorAndMakeActive()};
     REQUIRE(editor != nullptr);
     CHECK(processor.getActiveEditor() == editor.get());
+    processor.editorBeingDeleted(editor.get()); // as a host's wrapper does, or JUCE asserts
 }

@@ -171,12 +171,16 @@ public:
     void selectPart(std::size_t part) noexcept;
     /// The arpeggiator's step page: 0 or 1. No event: the interface's alone.
     void showStepPage(std::size_t page) noexcept;
+    /// The editor's keyboard and wheels shown or hidden (M1.11 task 2). No
+    /// event: the interface's alone.
+    void showKeyboard(bool shown) noexcept;
     void setDestination(std::size_t slot, anoesis::dsp::modulation::Destination d) noexcept;
     /// A misc pair's source (its two slots).
     void setMiscSource(std::size_t misc, anoesis::dsp::modulation::Source s) noexcept;
     [[nodiscard]] bool solo() const noexcept;
     [[nodiscard]] std::size_t selectedPart() const noexcept;
     [[nodiscard]] std::size_t stepPage() const noexcept;
+    [[nodiscard]] bool keyboardShown() const noexcept;
     [[nodiscard]] anoesis::dsp::modulation::Destination destination(std::size_t slot) const noexcept;
     [[nodiscard]] anoesis::dsp::modulation::Source miscSource(std::size_t misc) const noexcept;
 

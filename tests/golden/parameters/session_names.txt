@@ -29,6 +29,7 @@ menus amp_env.link
 interface ui.solo
 interface ui.part
 interface ui.step_page
+interface ui.keyboard_hidden
 settings settings.master_tune
 settings settings.drift
 settings settings.oversampling.realtime

@@ -202,6 +202,41 @@ TEST_CASE("a parameter's text: numbers, On and Off, and a choice's labels", "[in
     }
 }
 
+TEST_CASE("a parameter's text it can't read is none, and the host's call keeps the value", "[interop][parameters]")
+{
+    // A row with its own parsing (M1.11 task 2: a screen reader's typed
+    // value must not move a control on text the row can't read).
+    const std::vector<io::ParameterSpec> specs{
+        {
+            .id = "own",
+            .name = "Own",
+            .maximum = 10.0f,
+            .defaultValue = 5.0f,
+            .parse = [](std::string_view t, const io::RowValues& /*rows*/) -> std::optional<float>
+            {
+                if (t == "half")
+                {
+                    return 5.0f;
+                }
+                return std::nullopt;
+            },
+        },
+        {.id = "knob", .name = "Knob", .maximum = 10.0f, .defaultValue = 5.0f},
+        {.id = "switch", .name = "Switch", .kind = io::ParameterKind::toggle},
+    };
+    bd::ToyProcessor processor;
+    const io::ParameterBinding binding{processor, specs};
+    auto& own = binding.parameter(0);
+    own.setValue(0.2f);
+    CHECK_THAT(own.valueForText(" half ").value_or(-1.0f), WithinULP(0.5f, 0));
+    CHECK_FALSE(own.valueForText("loud").has_value());
+    CHECK_THAT(own.getValueForText("loud"), WithinULP(0.2f, 0));
+    CHECK_THAT(own.getValueForText("half"), WithinULP(0.5f, 0));
+    // A kind's own parsing reads anything, as getValueForText() does.
+    CHECK_THAT(binding.parameter(1).valueForText("7.5").value_or(-1.0f), WithinULP(0.75f, 0));
+    CHECK_THAT(binding.parameter(2).valueForText("on").value_or(-1.0f), WithinULP(1.0f, 0));
+}
+
 TEST_CASE("the binding delivers what the prototype delivered, to the bit", "[interop][parameters]")
 {
     const auto rows = bd::toyTable(rowCount);

@@ -3,7 +3,12 @@
 
 #include "anoesis_gui.hpp"
 
-#include "controls/knob.cpp"
+#include "controls/control.cpp"
+#include "controls/controls.cpp"
+#include "controls/interaction.cpp"
 #include "core/library.cpp"
+#include "displays/displays.cpp"
 #include "refresh/refresher.cpp"
 #include "testing/headless.cpp"
+#include "theme/theme.cpp"
+#include "theme/theme_look.cpp"

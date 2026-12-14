@@ -1160,6 +1160,11 @@ void PluginProcessor::showStepPage(std::size_t page) noexcept
     cells.set(cellIndex(Cell::stepPage), static_cast<float>(std::min<std::size_t>(page, 1)));
 }
 
+void PluginProcessor::showKeyboard(bool shown) noexcept
+{
+    cells.set(cellIndex(Cell::keyboardHidden), shown ? 0.0f : 1.0f);
+}
+
 void PluginProcessor::setDestination(std::size_t slot, anoesis::dsp::modulation::Destination d) noexcept
 {
     if (slot < destinationMenus && static_cast<std::size_t>(d) < menus::destinationKeys.size())
@@ -1189,6 +1194,11 @@ std::size_t PluginProcessor::selectedPart() const noexcept
 std::size_t PluginProcessor::stepPage() const noexcept
 {
     return static_cast<std::size_t>(cells.get(cellIndex(Cell::stepPage)));
+}
+
+bool PluginProcessor::keyboardShown() const noexcept
+{
+    return cells.get(cellIndex(Cell::keyboardHidden)) < 0.5f;
 }
 
 anoesis::dsp::modulation::Destination PluginProcessor::destination(std::size_t slot) const noexcept
@@ -1348,6 +1358,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     ui.addNumber(std::string{session::soloName}, static_cast<double>(cells.get(cellIndex(Cell::solo))));
     ui.addNumber(std::string{session::partName}, static_cast<double>(cells.get(cellIndex(Cell::partSelect))));
     ui.addNumber(std::string{session::pageName}, static_cast<double>(cells.get(cellIndex(Cell::stepPage))));
+    ui.addNumber(std::string{session::keyboardName}, keyboardShown() ? 0.0 : 1.0);
 
     const auto s = settings();
     auto& own = state.add(std::string{session::settingsSection});
@@ -1414,6 +1425,7 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
     bool soloOn = false;
     std::size_t part = 0;
     std::size_t page = 0;
+    bool keyboardOn = true;
     if (const auto* section = state.find(session::interfaceSection))
     {
         for (const auto& e : section->entries)
@@ -1431,6 +1443,10 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
             {
                 page = (v >= 0.5f) ? 1 : 0;
             }
+            else if (e.name == session::keyboardName)
+            {
+                keyboardOn = v < 0.5f;
+            }
             else
             {
                 ++loadReport.unknown;
@@ -1440,6 +1456,7 @@ void PluginProcessor::restore(const anoesis::interop::SessionState& state)
     setSolo(soloOn);
     selectPart(part);
     showStepPage(page);
+    showKeyboard(keyboardOn);
 
     // The session's own settings; one it doesn't hold keeps the instance's.
     auto s = settings();
