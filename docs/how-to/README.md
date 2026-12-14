@@ -12,7 +12,7 @@ The write-ups in [docs/dsp/](../dsp/) record **what** was built and **why**: the
 | [Interop and presets](interop.md) | The layer between the host and the engine (M1.9) and presets (M1.10): the library/plugin split, the host and JUCE as evidence, permanent names on tracked lists, front ends on the previous task's plugin, the measurements that decided each question, the parameter table worked through all five steps, the common decisions, and the pitfalls M1.9 and M1.10 found. | Begun 2026-12-07 from M1.9's seven tasks and M1.10 task 1's stage 1; M1.10 task 2's stage 1 added to it (2026-12-08), task 3's stage 1 (2026-12-11) and task 4's stage 1 (2026-12-11); each task adds to it |
 | [The GUI](gui.md) | The editor and `libs/gui` (M1.11): polling not listening, the window as half the system, headless images and synthetic events beside hidden reports that open a window, probes of their own for what the build can't hold, the repaint worked through, the common decisions, and the pitfalls task 1 found. | Begun 2026-12-12 from M1.11 task 1's stage 1; each task adds to it |
 
-Planned (PLAN.md, Phase 4, How-to guides): oscillators and waveforms (M1.1), envelopes, LFOs and tempo sync (M1.2), filters (M1.3), the voice (M1.4), modulation (M1.5), the arpeggiator and step sequencer (M1.6), and later validation, Phase 2 additions, Phase 3 optimisation and Phase 5's Rack modules.
+Planned (PLAN.md, Phase 4, How-to guides): oscillators and waveforms (M1.1), envelopes, LFOs and tempo sync (M1.2), filters (M1.3), the voice (M1.4), modulation (M1.5), the arpeggiator and step sequencer (M1.6), and later validation (to be begun in M1.12 task 1), Phase 2 additions, Phase 3 optimisation and Phase 5's Rack modules.
 
 ## What every guide covers
 
