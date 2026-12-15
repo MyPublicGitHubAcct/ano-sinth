@@ -7,7 +7,7 @@ M1.12 task 1: what Brutalis tells a host about itself and what it does with what
 - **The prototype:** two probe hosts that read the built plugin through its real VST3 and AU entry points, the tails measured on the engine, and the in-process costs.
 - **What it measured**, **the recommendations** for the project owner, and what stage 2 needs.
 
-**Status:** stage 1 done (2026-12-14): the evidence gathered and the candidates measured. Waiting on the project owner's decision.
+**Status:** stage 1 done (2026-12-14): the evidence gathered and the candidates measured. The project owner chose every recommendation on 2026-12-14, C for the tail and no CPU readout included ([the decision](#the-project-owners-decision-2026-12-14)).
 
 ## Theory
 
@@ -149,9 +149,16 @@ The factor barely moves a tail (at most 5 s of the time to rest, where the overs
 | 7 | **The probes as tests** | Stage 2 turns the probes into checks, CTest tests labelled `contract`: the latency 0, the tail as decided, a stereo output and nothing else, `Instrument|Synth` and `aumu`, the version the project's, and offline renders reaching the render factor (both formats, the switch included). | The contract is what a host sees, so a test should see it as a host does. | Checks in process only (they don't see the wrappers). |
 | 8 | **The demo** | PT1–PT6 for the project owner. | | |
 
+## The project owner's decision (2026-12-14)
+
+The project owner chose every recommendation, both choices included (Decisions log):
+- **The tail (1): C. the current patch's own**, computed when the host asks: the longer part's amp release, plus the reverb's time to −120 dB at its Size and Damp if it is on, plus the delay's at its time and Feedback if it is on, each from a table measured on the engine and rounded up; never 0 while an effect with a tail is on.
+- **The CPU (6): not shown.** The Voices readout stays; the host's own meters show the plugin's CPU.
+- The latency 0 (2), offline rendering (3), the buses (4) and the name, category, type and version (5) as built; the probes as `contract` tests (7); the demo (8).
+
 ## What stage 2 needs
 
-- **The tail (recommendation 1, if C):** the tables of the reverb's time to −120 dB by Size and Damp and the delay's by time and Feedback, measured on the engine with [tail_candidates.hpp](../../tests/render/tail_candidates.hpp) and rounded up; the processor's `getTailLengthSeconds()` from them and the rows' values, test first: never under the measured time to −120 dBFS for every representative patch and variant of table 3, and no more than twice it.
+- **The tail (recommendation 1, C as decided):** the tables of the reverb's time to −120 dB by Size and Damp and the delay's by time and Feedback, measured on the engine with [tail_candidates.hpp](../../tests/render/tail_candidates.hpp) and rounded up; the processor's `getTailLengthSeconds()` from them and the rows' values, test first: never under the measured time to −120 dBFS for every representative patch and variant of table 3, and no more than twice it.
 - **The probes as tests** (recommendation 7), each check made to fail first by a deliberate break: a tail of 0 where one is decided, a mono layout accepted, the render factor ignored.
 - **Docs:** this page's as built; [plugin-validation.md](../development/plugin-validation.md) for the `contract` tests; the validation how-to guide.
 
