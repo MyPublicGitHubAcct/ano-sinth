@@ -7,7 +7,7 @@ M1.12 task 2: what checks the plugin as a host would, and whether a session surv
 - **The prototype:** Steinberg's validator built from the SDK at two release tags and run on the plugin, with and without pluginval; two probe hosts that save and restore the session through the built VST3 and AU; an in-process report; pluginval's run times with other sample rates, block sizes and seeds.
 - **What it measured**, **the recommendations** for the project owner, and what stage 2 needs.
 
-**Status:** stage 1 done (2026-12-14): the evidence gathered and the candidates measured. Waiting for the project owner's decision.
+**Status:** stage 1 done (2026-12-14): the evidence gathered and the candidates measured. The project owner chose every recommendation on 2026-12-14, the three choices included ([the decision](#the-project-owners-decision-2026-12-14)).
 
 ## Theory
 
@@ -242,6 +242,15 @@ A restore rebuilds the engine, so held notes stop and stay silent until the next
 | 10 | **pluginval's logs** | **One file per format, replaced each run** (`--output-filename pluginval-VST3.txt`). | 309 files nobody reads; the last run's log is the one that explains a failure. | Keep every log (as now). |
 | 11 | **What pluginval and auval do with the editor** | **Nothing to change**: pluginval shows it in a real window four times a run and never resizes it; auval finds its class. Task 3 keeps the window checks pluginval doesn't make. | | |
 | 12 | **pluginval's DPI test (task 3's hand-off)** | **Recorded for task 3**: v1.0.4 doesn't have it. Task 3 decides between a pluginval built from source with `EditorTests.cpp`, the 2.0 betas, or a check of its own. | | |
+
+## The project owner's decision (2026-12-14)
+
+The project owner chose every recommendation, the three choices included (Decisions log):
+- **The SDK (1): `v3.8.1_build_84`**, its five tag archives SHA-256 pinned, the validator built at configure time and cached, as pluginval is.
+- **How it runs (2): its own CTest test, `validator:VST3`**, label `pluginval`, with `-e`, the class IDs masked in everything it prints, skipped in sanitizer builds.
+- **The save between a selection and its block (4): fixed.** A save while a selection's load is pending writes the selected slot's patch.
+- **pluginval's seed (8): random, as now.**
+- The validator's notices (3), the bank's snap (5) and a restore on the audio thread (6) recorded, unchanged; the probes as `state` tests and the in-process rows as cases (7); blocks of 1, 37 and 4096 added (9); one log file per format (10); nothing changed for the editor (11); the DPI test handed to task 3 (12).
 
 ## References
 
