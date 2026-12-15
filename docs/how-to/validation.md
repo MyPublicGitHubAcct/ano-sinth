@@ -7,7 +7,7 @@ Validation work (M1.12) checks the plugin where users meet it: through the VST3,
 
 This guide is the validation-specific part of the process. Read [the common process](component-process.md) and [the interop guide](interop.md) first; this guide doesn't repeat them.
 
-Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.md)): stage 1's probes, and stage 2's checks built from them. Task 2 ([validators-and-state.md](../plugin/validators-and-state.md)) added reading a validator's source, the state probes, masking a validator's output, and their pitfalls. Each later task adds to it.
+Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.md)): stage 1's probes, and stage 2's checks built from them. Task 2 ([validators-and-state.md](../plugin/validators-and-state.md)) added reading a validator's source, the state probes, masking a validator's output, and their pitfalls. Task 3 ([platforms-and-window.md](../plugin/platforms-and-window.md)) added reading a version run's failures before it runs, and the editor in a real window. Each later task adds to it.
 
 ## Step 1 for validation: where the evidence is
 
@@ -16,6 +16,8 @@ Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.m
 - **What JUCE's CMake writes** (`JUCEUtils.cmake`, `docs/CMake API.md`): the defaults behind the bundle's `Info.plist` and the VST3's `moduleinfo.json`.
 - **The demo,** in a host, recorded as text: what it reports (its latency in REAPER's FX window, its outputs on the pin connector). The inventory's §18 holds the questions (PT1–PT6).
 - **A validator's source at the tag in use,** not its README: clone it into a scratch folder at the pinned tag and read which test files its build compiles. Task 2 found pluginval v1.0.4's source holds a DPI test, an allocation test and an editor stress test that its CMake leaves out, so the released binary has none of them (`strings` on the binary confirms it).
+- **What another platform's build will need,** before a version run: every tool the configure builds or downloads (pluginval, Steinberg's validator) brings its own dependencies per platform. Read its CMake for each platform's `REQUIRED` packages. Task 3 found the VST3 SDK's hosting examples ask for GTK 3 and gtkmm on Linux, through a flag the validator doesn't need.
+- **What another standard library lacks:** compile the project's own translation units with `-fsyntax-only -Wpre-c++23-compat` (language features), and search the sources for the C++23 library parts the oldest supported library lacks (libstdc++ 12 for D8's GCC 12: `ranges::contains`, `ranges::find_last`, `ranges::to`, `views::zip`, `std::print` and others; GCC's status page lists them).
 - **What a validator prints,** before wiring it in: Steinberg's validator prints each class ID, which JUCE derives from the identity codes. Run it once into a file, search the file for the codes in every form (whole, as hex, split by a GUID's dashes), and only then decide where its output may go.
 
 ## Step 2 for validation: the prototype
@@ -25,6 +27,7 @@ Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.m
 - **A probe never prints the identity:** not the VST3 class ID (JUCE derives it from the codes), not the AU's subtype or manufacturer.
 - **Measure the engine where it lives:** a question about the sound (how long a tail lasts) is measured on the engine with the representative patches ([tail_candidates.hpp](../../tests/render/tail_candidates.hpp)), not through a host.
 - **A state probe follows a host's whole restore:** VST3's component `setState()` and then the controller's `setComponentState()`, with the two connected through `IConnectionPoint` (JUCE's controller finds the processor that way, in-process, without a host context). Read values back through the format (the controller, `AudioUnitGetParameter`), so what the format adds or scales is in the comparison. Task 2's probes: [vst3_state.cpp](../../tests/plugin/hosts/vst3_state.cpp), [au_state.cpp](../../tests/plugin/hosts/au_state.cpp).
+- **The editor in a real window** ([window_report.cpp](../../tests/plugin/window_report.cpp)): the real editor on a fresh processor, added to the desktop as a borderless window as a host's view holds it, the main run loop run (`CFRunLoopRunInMode`, since JUCE's modal loops are compiled out). What only a window has: the accessibility tree from the editor's handler, a click posted by `triggerClick()` or VoiceOver's press, popups, tooltips and choosers as windows. JUCE's popups are desktop components named "menu"; the window server's list (`CGWindowListCopyWindowInfo`) counts the process's own windows, bounds only, without a permission.
 - **Compare sessions by section** when two differ: the patch, the bank's slots, the seed. A byte count says only that they differ; the section says why.
 
 ## Step 3 for validation: the measurements
@@ -37,6 +40,8 @@ Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.m
 
 The question was whether a host's offline render reaches the engine's render oversampling factor (M1.8 task 5). The processor already chose the factor from `isNonRealtime()` at each prepare, tested in process. Reading the wrappers showed four ways in: VST3 `setupProcessing(kOffline)` before activation, VST3 `process()` flagged offline only, a VST3 switch between two activations, and AU's `OfflineRender` before or after initialising. The probes rendered one saved state each way and compared it with the real-time and the set-up-offline renders: every way that sets the plugin up reached the render factor, and the `process()` flag alone didn't (table 2 of [host-contract.md](../plugin/host-contract.md)). The SDK puts the process mode in `setupProcessing()`, so the plugin is right; the AU switch's 1.5 ms under the callback lock was the cost found on the way.
 
+- **Before a version run, fix what reading found.** The run is fail-fast: a failure known in advance stops it and hides everything after.
+
 ## Common decisions
 
 | Decision | The options seen | What decided it |
@@ -46,6 +51,7 @@ The question was whether a host's offline render reaches the engine's render ove
 | Buses | stereo only; also mono; several outputs | M1.12 task 1. |
 | Steinberg's validator | through pluginval (`--vst3validator`); its own test | M1.12 task 2: its output holds the class IDs, which only its own test can mask. |
 | pluginval's seed | random each run; fixed | M1.12 task 2: 307 random runs passed; the seed is in the log, and `--random-seed` replays it. |
+| Window checks | in the gate; their own label; hidden reports | M1.12 task 3: pluginval already opens the editor in a window every gate run; what a check reads when a popup first shows doesn't depend on focus. |
 
 ## Things to watch out for
 
@@ -55,6 +61,8 @@ The question was whether a host's offline render reaches the engine's render ove
 - **A bound needs both edges tested.** "Never under" alone passes for a tail of an hour. Test "no more than twice" as well (with a small absolute allowance for patches that stop at once), or a bound can drift far from the sound without failing.
 - **Long renders and the gate.** The gate runs its tests one at a time. A tail that scales with a knob (the delay's with its time) can be tested at a tenth of it, and the full one run by hand as a hidden case (`[.][tail-bound]`).
 - **Each term of a model needs a case that only it decides.** A bound checked against a few patches passes with a term removed if none of them needs it. M1.12 task 1's reverb-through-the-delay term outlasts both effects alone only when the two fall at one rate, and no patch did until break 8 passed the tests; a patch at that rate was added, and the break then failed.
+- **A test runner can't be the active application on macOS 14 and later.** Activation is cooperative: `makeForegroundProcess()` does nothing, even after `setDockIconVisible(true)`. JUCE closes a popup at its mouse timer's next tick when no component of the process has focus and the mouse isn't over it, and hides a tooltip shown by hand when the mouse isn't over a component. Measure a popup or tip as it first shows; leave its life, and hover, to the hosts by hand.
+- **JUCE's top-level popups don't take their target's LookAndFeel:** only `PopupMenu::setLookAndFeel()`, or JUCE's default. Check a popup's colours in a window, not the LookAndFeel's.
 - **Debug timings mislead:** the debug build prepares in 17–66 ms, relwithdebinfo in 1–3 ms.
 - **A random edit through VST3 must leave out JUCE's MIDI CC parameters.** The controller lists 2,302 parameters, 2,080 of them "MIDI CC n|ch" (`JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS`). A value written to one arrives as a controller message and moves whatever knob the CC map gives it.
 - **A program is selected on the controller.** A VST3 host's program menu sets the controller's program parameter, which calls `setCurrentProgram()`; the same value in `process()` reaches no program (banks.md). The AU's way is `kAudioUnitProperty_PresentPreset`.
@@ -70,6 +78,8 @@ The question was whether a host's offline render reaches the engine's render ove
 | **Probe options as one word** | pluginval ran its defaults when given `--sample-rates …` and `--block-sizes …`: each set of options went in as a single argument. | The run took the default time, and the log's "Testing with" lines showed the default rates. | zsh doesn't split an unquoted variable into words. Pass options as an array, or run the loop under `bash`. Check a run's log for the settings it used. |
 | **AU values aren't host values** | Every stepped row of the corpus read back "wrong" through `AudioUnitGetParameter`. | 158–170 of 220 rows matched; every continuous one did. | JUCE's AU gives a parameter as its host value times its maximum (a step's index for a stepped row). Compare against that product. |
 | **A flaky duplicate** | A duplicate's session differed from the original's "but for the seed" about one run in ten. | Rerunning the state host in a loop, with the two sessions written out when they differed: the first byte to differ was in JUCE's header. | The header holds the XML's length, and a seed with a leading zero is one digit shorter. Compare from `<?xml` on. |
+| **A title bar shrank the editor** | The first window report opened the editor at 95 %, and the popup of 128 at 0.95 scale. | The editor's size, 1,252 × 644, against 676 for the design's height: 32 px short, a title bar's height. | With a fixed aspect, the constrainer fitted the bar and the content into the window. A host's view has no bar: open the editor borderless. |
+| **Popups that weren't there** | MENU's popup at every scale, and the popup of 128 at 100 %, measured "none"; the 128 at 150 % was there. | The lifetime rows: a popup under the mouse stayed, one away from it closed within 200 ms. | JUCE's focus rule (above). Measure as it first shows. |
 | **A flag that isn't a setup** | VST3's `process()` carries an offline flag that JUCE passes on every block; the factor follows only `setupProcessing()`. | The probe's "flagged offline only" render matched the real-time one. | None needed: the SDK sets the mode in `setupProcessing()`. Recorded so no one prepares on the audio thread to "fix" it. |
 
 ## Checklist (stage 1)
@@ -81,6 +91,8 @@ The question was whether a host's offline render reaches the engine's render ove
 - [ ] The demo's questions in the inventory, for the project owner.
 - [ ] A validator's output searched for the identity codes in every form before it goes anywhere.
 - [ ] A state probe: the host's whole restore, values read back through the format, the corpus through each format.
+- [ ] Before a version run: each tool's per-platform dependencies read, the oldest library's missing parts searched for, and what is found fixed first.
+- [ ] In a window: what a host's user meets (the accessibility tree, a posted click, popups, the tooltip, a chooser closed under the editor), each measured as it first shows.
 
 ## Checklist (stage 2)
 

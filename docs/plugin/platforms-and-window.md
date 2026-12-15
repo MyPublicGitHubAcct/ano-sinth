@@ -1,0 +1,297 @@
+# Every format on every platform, and the editor in a real window
+
+M1.12 task 3: what the plugin is on Linux and Windows, which only Version CI builds, and what its editor does in a real window, which the headless harness can't open. This page covers:
+
+- **Theory:** what a version run can find that the local gate can't, and what a window adds to a component.
+- **The evidence:** what has changed since the last version run; the workflow, the VST3 SDK's build and GCC 12's library read for what will fail; pluginval's DPI test at v1.0.4 and in the 2.0 betas; JUCE 9.0.5's popups, tooltips, file choosers and accessibility in a window.
+- **The prototype:** Steinberg's validator rebuilt as Linux needs it; the project's own code compiled for C++23 features GCC 12 lacks; pluginval 2.0.0-beta3 on the plugin; a hidden report that opens the editor in a window on the desktop ([window_report.cpp](../../tests/plugin/window_report.cpp)).
+- **What it measured**, **the recommendations** for the project owner, and what stage 2 needs.
+
+**Status:** stage 1 done (2026-12-15): the evidence gathered and the candidates measured, but for the version run itself, which the project owner starts (below). Waiting for the project owner's decision.
+
+## Theory
+
+### What a version run finds
+
+Every commit passes the local gate on macOS: Apple Clang, libc++, and the macOS SDK. Linux (GCC 12, libstdc++) and Windows (MSVC, its own standard library) build the code only when a version is cut ([ci.md](../development/ci.md)). Between two version runs, three kinds of fault build up unseen:
+
+- **Library features one standard library has and another lacks.** C++23 is the language level everywhere, but each library ships its parts at its own pace. libc++ in Apple Clang 21 has `std::ranges::contains`; libstdc++ gained it in GCC 13, and the minimum Linux (D8) has GCC 12.
+- **Warnings one compiler gives and another doesn't.** Each runs with warnings as errors. MSVC's `/W4` and GCC's `-Wall -Wextra` flag things Clang's set passes, and the reverse.
+- **What a platform's build needs.** A tool built at configure time (pluginval's download, Steinberg's validator) brings its own dependencies, which differ per platform.
+
+The run is fail-fast: Linux first, and the first failure cancels everything after it. A fault known before the run is worth fixing first, or the run stops on it and says nothing of the rest.
+
+### What a window adds
+
+A JUCE component draws and takes mouse events without a window ([editor.md](../gui/editor.md)): the headless harness draws into images and builds mouse events by hand. Some of JUCE exists only with a window (a *peer*):
+
+- **Accessibility.** `Component::getAccessibilityHandler()` returns null unless the component is on a peer, so a screen reader sees nothing of a headless component. The tests built each handler by hand (`createAccessibilityHandler()`). What the screen reader walks, the tree under the window's handler, exists only in a window.
+- **Asynchronous calls.** `Button::triggerClick()` posts a message, and so does a VoiceOver "press", which calls it. A headless test that never runs the message loop never sees the click.
+- **Desktop windows of their own.** A popup menu, a tooltip shown on the desktop and the system's file chooser are windows. JUCE keeps a popup open or closes it from its own timer, by the mouse's position and which application is active.
+
+## The evidence
+
+### Since the last version run
+
+The last Version CI run was the `v0.1.0` tag run on 2026-11-13, and a Linux-only dispatch the day after. Since then: **185 commits**, about **48,000 lines** of code in `libs/` and `plugin/` (23,300 in `libs/dsp`, 15,200 in `plugin/`, 9,900 in `libs/gui` and `libs/interop`) and 352,000 in `tests/` (mostly golden data). At `v0.1.0` the tests were Phase 0's 96; now there are **1,649**, among them every host test (`offsets`, `contract`, `state`), `validator:VST3` and the golden renders. **None of them has run on GCC or MSVC.**
+
+### The workflow ([version-ci.yml](../../.github/workflows/version-ci.yml))
+
+- **Every format is built on every platform already:** `brutalis_formats` is VST3 and Standalone everywhere, plus AU on macOS, as at `v0.1.0`. The Standalone has been built by every leg since; **no test launches it**.
+- **The VST3 hosts build on all three platforms:** `vst3_host.hpp` loads the module with `CFBundle`, `LoadLibraryW` or `dlopen`. The AU hosts are macOS only. So `offsets:VST3`, `contract:VST3` and `state:VST3` will run for the first time on Linux and Windows.
+- **Linux runs everything under `xvfb-run`**, because pluginval opens the editor. The headless tests' claim that they need no display (editor.md, recommendation 9) can't be confirmed under it.
+- **Nothing in the workflow has to change for this task**, unless a decision below changes pluginval.
+
+### Steinberg's validator on Linux
+
+The validator is built at configure time with the SDK's own CMake ([AnoesisVst3Validator.cmake](../../cmake/AnoesisVst3Validator.cmake)), with `SMTG_ENABLE_VST3_HOSTING_EXAMPLES=ON`. In the SDK at `v3.8.1_build_84`, that flag adds `editorhost` and `audiohost` to the configure, and on Linux `editorhost`'s `CMakeLists.txt` says:
+
+```cmake
+find_package(X11 REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(GTK3 REQUIRED gtk+-3.0)
+pkg_check_modules(GTKMM3 REQUIRED gtkmm-3.0)
+```
+
+The Linux job installs neither GTK 3 nor gtkmm, so **the SDK's configure fails on Linux, and with it the project's configure** (`FATAL_ERROR`, "Could not build the VST3 validator"). The `debug` leg stops before compiling anything. The `asan` leg skips the validator. The `validator` target itself is added whatever that flag says (`public.sdk/samples/vst-hosting/validator/CMakeLists.txt` is not behind it), so it isn't needed.
+
+### GCC 12's library
+
+libstdc++ 12 lacks several C++23 library parts that Apple's libc++ has. The project's own sources (not JUCE's) use two of them:
+
+| Where | What | libstdc++ since |
+|---|---|---|
+| [host_contract.cpp:166](../../plugin/source/host_contract.cpp#L166) (task 1) | `std::ranges::contains` | GCC 13 |
+| [filter_report.cpp:647](../../tests/dsp/filters/filter_report.cpp#L647), [oversampler_test.cpp:338](../../tests/dsp/resampling/oversampler_test.cpp#L338) | `std::ranges::find_last_if` | GCC 13 |
+
+Each is a compile error on GCC 12. MSVC has both.
+
+### MSVC's usual traps, searched
+
+- **Functions MSVC deprecates** (`getenv`, `fopen`, `localtime` and the like: C4996, an error under `/WX`): only in the probes built outside the build (the resize and WebView probes, the libm probe), and in `golden.cpp`, which already uses `_dupenv_s` on MSVC.
+- **`std::filesystem::path::c_str()`**, which is `wchar_t` on Windows: not used.
+- **Shadowing, conversions, unused parameters:** the project's Clang flags (`-Wshadow-all`, `-Wconversion`, `-Wsign-conversion`) are at least as strict. What MSVC alone flags (C4127 on a constant condition, C4702 on unreachable code in release) is the run's to show.
+- **A `std::array` iterator that is a pointer only in libc++** (a memory from M1.10): no new case found.
+
+### pluginval's DPI test
+
+The test task 2 handed on is **"Editor DPI Awareness"** in pluginval's `EditorTests.cpp`. It is compiled only on Windows with `JUCE_WIN_PER_MONITOR_DPI_AWARE`. It opens the editor once under `juce::ScopedDPIAwarenessDisabler` and checks nothing else: that the editor opens with the thread's DPI awareness off, as an older host would have it.
+
+- **v1.0.4** (what the build uses) leaves `EditorTests.cpp` out of its build, as task 2 found.
+- **pluginval 2.0** (`develop`, `VERSION` 2.0.0) builds it, with `ExtremeTests.cpp` and a locale test. Its releases are betas: **`v2.0.0-beta1` to `beta3`**, published 2026-10-13 and 14, with macOS, Linux and Windows zips, the macOS app signed by Tracktion. Its tests beyond v1.0.4's: "Allocations during process" (strictness 9), "Process called with a larger than prepared block size" (8, which skips VST3), "Discrete parameter state restoration" (8), "Editor stress" (6), "Non-releasing audio processing" (6), "Editor DPI Awareness" (3, Windows) and the locale check (1).
+- **JUCE's disabler acts only on a thread that is per-monitor aware** (`juce_Windowing_windows.cpp`). A test of our own would have to check that first, or it passes without testing anything.
+
+### JUCE 9.0.5 in a window
+
+- **The accessibility tree.** An `AccessibilityHandler`'s children come from the component's focus traverser, so a component that isn't a focus container reports none, and the editor's handler lists every accessible component under it directly, in reading order: top to bottom, left to right.
+- **Popups.** A top-level popup takes its LookAndFeel from `PopupMenu::setLookAndFeel()` or, if none was set, from JUCE's default (`MenuWindow::findLookAndFeel()`), **not from its target**. libs/gui's `showMenu()` sets none.
+  - A popup's mouse timer (20 Hz) closes it when no component of the process has focus and the mouse isn't over it. "Has focus" first asks `isForegroundOrEmbeddedProcess()`, which on macOS is `[NSApp isActive]`, the embedded half being Windows-only.
+  - A popup is invalid when `componentAttachedTo != options.getTargetComponent()`, and **both are `WeakReference`s**: when the target is deleted, both become null and compare equal. So a popup whose target is deleted is never closed for it. `withDeletionCheck()` only makes the choice return 0.
+- **The tooltip window.** A `TooltipWindow` given a parent is that parent's child, placed and clamped inside it. Its timer hides a tip shown by hand (`displayTip()`) at the next tick unless the mouse is over a JUCE component.
+- **The file chooser.** `~FileChooser` clears its callback first, and only then destroys its native part, which closes the panel (`juce_FileChooser.cpp`, `juce_FileChooser_mac.mm`). The panel's completion block holds a `SafePointer` to the native part. While open, the chooser's native component is modal (`enterModalState(true)`).
+- **The editor's members:** `chooser` (the `ChooserAsker`) is declared before `browsing` (the `Browser`, whose answers capture it), so it is destroyed after it. That is safe only if no answer can run during the teardown.
+- **macOS 14 and later** make activation cooperative: `[NSApp activateIgnoringOtherApps:]` no longer takes activation from the active application. A test runner started from a terminal can't make itself active, even after turning itself into a foreground application (`Process::setDockIconVisible(true)`). A plugin needs none of it, because it shares its host's `NSApp`, which is active while the host is.
+
+## The prototype
+
+- **Steinberg's validator rebuilt** from the five pinned archives (their SHA-256 checked again) with `SMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF`, everything else as the build does it, and run with `-e` on the debug VST3. Only the result line was read; the log, which holds the class IDs, was deleted.
+- **A search for C++23 features** in the project's 368 translation units: each compiled with `-fsyntax-only -Wpre-c++23-compat` from the debug build's compile database, and the sources searched for the C++23 library names libstdc++ 12 lacks.
+- **pluginval 2.0.0-beta3** (macOS zip, SHA-256 `d13c2601…84ac3`) run with the gate's options (strictness 10, blocks 1–4096) on the relwithdebinfo VST3. Only the per-test lines were read, then the logs deleted.
+- **The window report** ([window_report.cpp](../../tests/plugin/window_report.cpp), `brutalis_plugin_tests "[window-report]"`, hidden, macOS only). It opens the real `PluginEditor` on a fresh processor as a borderless window of its own, with the system's chooser as its asker and libs/gui's real popups, and runs the main run loop. Its five cases:
+  1. opening, focus, and the accessibility tree walked from the editor's handler, at 100 % and 150 %;
+  2. MENU pressed through its handler, through `triggerClick()` and by a built click; MENU's popup and the popup of 128 measured on the screen at 100, 150 and 200 %; the editor closed while the popup of 128 is open;
+  3. a `ChooserAsker` destroyed while its panel is open; the editor's Bank > Load... opened and the editor closed while it is open;
+  4. the tooltip window, shown by hand at the display line and the editor's corner, at 100 % and 150 %;
+  5. the editor's CPU in the window for 3 s at rest, playing and automated, at 100 % and 150 %.
+
+  The window server's list (`CGWindowListCopyWindowInfo`, bounds only, no permission needed) counts this process's windows. Cases 2 and 3 also ran under ASan and UBSan, and case 2 in debug.
+
+The first runs used a window with a title bar. With the editor's fixed aspect, the window took the bar's 32 px out of the content and opened the editor at 95 % (1,252 × 644). A host's view has no bar, so the report uses a borderless window.
+
+Every measurement is on this machine (Apple Silicon, macOS 27, one display with a 2,005 × 1,280-point work area), in relwithdebinfo unless the table says otherwise. Times vary by about 10 % from run to run; each table is one run.
+
+## What it measured
+
+### Table 1: the build, read and rebuilt
+
+| | value |
+|---|---|
+| the five SDK archives at `v3.8.1_build_84` | the same SHA-256 as pinned |
+| the validator with the hosting examples off: configure and build | passes, 6 s; `editorhost` and `audiohost` not configured |
+| that validator on the debug VST3, `-e` | 537 tests passed, 0 failed |
+| translation units with a C++23 language feature (`-Wpre-c++23-compat`) | 0 of 368 |
+| C++23 library parts libstdc++ 12 lacks | 2: `ranges::contains` (1 use), `ranges::find_last_if` (2) |
+
+### Table 2: pluginval 2.0.0-beta3, strictness 10
+
+| | value |
+|---|---|
+| result | SUCCESS |
+| time (relwithdebinfo) | 24.4 s (v1.0.4: 17.6–20.0 s, task 2) |
+| "Allocations during process" | ran at 44.1 kHz, blocks 1–4096; passed |
+| "Non-releasing audio processing" | ran, blocks 1–4096; passed |
+| "Editor stress" | the editor with processing released, and at a sample rate and block size of 0; passed |
+| "Discrete parameter state restoration", the locale check | passed |
+| "Process called with a larger than prepared block size" | skipped for VST3 |
+| "Editor DPI Awareness" | not on macOS |
+
+### Table 3: opening and the accessibility tree
+
+| | value |
+|---|---|
+| construct, add to the desktop, show | 59 ms |
+| the message thread's CPU over the first 0.56 s | 90 ms |
+| the editor at 100 % | 1,252 × 676 |
+| the editor's own handler | role unspecified, no title |
+| handlers under it | 174, **every one its direct child** |
+| the reader's order, first 16 | (none), (none), (none), Part Select, (none), Previous program, Next program, Rename, Program, Browse, MENU, Solo, Sync, Osc A1, Osc A1 Retrig, Osc A1 Invert |
+| roles | 87 sliders, 30 combo boxes, 27 toggle buttons, 6 buttons, 3 groups, 1 static text, 20 unspecified |
+| with a value / with a press action | 147 / 66 |
+| rows' controls showing / reached | 120 / 120 |
+| rows' controls hidden (the other part, other pages) and reached | 0 |
+| **with no title** (not ignored, not a group) | **8**: the editor's resize corner, the design, the display line (static text, no value either), the browser line, the readouts, the meter, one panel, the keyboard |
+| Cutoff A's handler | title "Filter A Cutoff", value "5.00" |
+| its screen bounds at 100 % / 150 % | 46 × 64 / 69 × 96: it follows the zoom |
+| handlers at 150 % | 174 |
+
+### Table 4: MENU pressed, and focus
+
+| how | a popup at once | a popup after | items |
+|---|---|---|---|
+| the handler's press (VoiceOver's) | no | 14–35 ms | 9 |
+| `triggerClick()` | no | 8–16 ms | 9 |
+| a click built by hand (the headless tests') | yes | 0 ms | 9 |
+
+| | value |
+|---|---|
+| the test runner the active application, as started | no |
+| after `makeForegroundProcess()` | no |
+| after `setDockIconVisible(true)` and `makeForegroundProcess()` | no |
+| the editor's window focused | yes |
+| the popup of 128 opened under the mouse, the runner not active | gone after 24 ms in one run, open after 1.5 s in another |
+| a popup opened away from the mouse | gone at the timer's next tick (under 200 ms) in every run |
+
+### Table 5: the popups on the screen
+
+Measured as each first shows.
+
+| popup | scale | size on the screen | items | columns | item height (its own) | its scale on the screen | fits the work area |
+|---|---|---|---|---|---|---|---|
+| MENU | 100 % | 156 × 166 | 9 | 1 | 22 | 1.00 | yes |
+| MENU | 150 % | 234 × 249 | 9 | 1 | 22 | 1.50 | yes |
+| MENU | 200 % | 312 × 332 | 9 | 1 | 22 | 2.00 | yes |
+| the 128 programs | 100 % | 544 × 708 | 128 | 4 | 22 | 1.00 | yes |
+| the 128 programs | 150 % | 816 × 1,062 | 128 | 4 | 22 | 1.50 | yes |
+| the 128 programs | 200 % | 1,088 × 1,232 | 128 | 4 | 22 | 2.00 | yes |
+
+| the look | value |
+|---|---|
+| the editor's LookAndFeel | `anoesis::gui::ThemeLook`: popup background `#FFFFFF`, the panel `#F5F3ED` |
+| **every popup's** | **`juce::LookAndFeel_V4`**, background **`#323E44`** |
+
+### Table 6: the editor closed under a popup and a chooser
+
+| case | value |
+|---|---|
+| the editor closed while the popup of 128 is open, the mouse over it | **the popup still open 2 s later**; the program unchanged |
+| the same, the mouse elsewhere (debug, ASan) | gone after 38 and 111 ms, by the focus rule |
+| ASan and UBSan, the popup case | no report |
+
+| chooser case | modal at launch | this process's windows: before / open / after | the panel | modal after | the answer ran |
+|---|---|---|---|---|---|
+| a `ChooserAsker` destroyed while its panel is open | 1 | 0 / 2 / 0 | 1,090 × 448, in this process | 0 | no |
+| the editor's Bank > Load..., the editor closed while it is open | 1 | 1 / 3 / 0 | (the editor the largest) | 0 | no; the session unchanged |
+| the same under ASan and UBSan | 1 | 1 / 3 / 0 | | 0 | no report |
+| while the chooser is open: the editor blocked by its modal state | yes | | | | |
+
+### Table 7: the tooltip window
+
+The display line's notice (128 characters), shown by hand.
+
+| scale | where asked | shown at once / 300 ms later | size | inside the editor |
+|---|---|---|---|---|
+| 100 % | the display line | yes / no | 377 × 32 | yes (1,252 × 676) |
+| 100 % | the editor's bottom right | yes / no | 377 × 32 | yes |
+| 150 % | the display line | yes / no | **377 × 32** | yes (1,878 × 1,014) |
+| 150 % | the editor's bottom right | yes / no | **377 × 32** | yes |
+
+| colour | value |
+|---|---|
+| the tip's background / text | `#181F22` / `#FFFFFF` (JUCE's V4 scheme) |
+| the theme's background / panel / LCD | `#DCDDD8` / `#F5F3ED` / `#FFFFFF` |
+| the tip's text on its background | 16.7 : 1 |
+
+### Table 8: the editor's CPU in a window, 3 s each (% of one core)
+
+| scale | load | message thread | other threads (drawing) |
+|---|---|---|---|
+| 100 % | at rest | 0.7 | 0.4 |
+| 100 % | playing a chord | 1.3 | 0.0 |
+| 100 % | playing, 4 rows automated at 200 Hz | 8.0 | 1.6 |
+| 100 % | playing, every row automated at 200 Hz | 12.2 | 2.7 |
+| 150 % | at rest | 0.7 | 0.5 |
+| 150 % | playing a chord | 1.4 | 0.0 |
+| 150 % | playing, 4 rows automated at 200 Hz | 7.6 | 1.6 |
+| 150 % | playing, every row automated at 200 Hz | 12.0 | 2.9 |
+
+The four automated rows are Cutoff A, Resonance A, Osc A1 Volume and Mix A, all showing. "Every row" moves the hidden part's too, which costs a poll and no drawing.
+
+### Table 9: the report's time
+
+| case | time |
+|---|---|
+| 1. opening and the tree | 1.7 s |
+| 2. MENU and the popups | 13.7 s (the lifetimes 3 s, each popup's wait) |
+| 3. the choosers | 6.1 s (1.5 s with each panel open, 0.8 s after) |
+| 4. the tooltip | 3.1 s |
+| 5. CPU | 30.1 s |
+
+### Findings
+
+- **Linux's version run would stop at configure:** the validator's SDK configure needs GTK 3 and gtkmm on Linux through a flag the validator doesn't need. Off, it builds in 6 s and passes 537 tests here.
+- **GCC 12 would stop on three lines:** one `std::ranges::contains` in the plugin and two `std::ranges::find_last_if` in tests. Clang finds no C++23 language feature in the project's code.
+- **Both are found only at a version run today**, after a month of work. Searching for the library names takes a second.
+- **pluginval 2.0.0-beta3 passes the plugin at strictness 10**, its allocation, stress and state tests included. It is a beta; its DPI test is Windows only.
+- **The popups don't wear the theme:** MENU, every control's menu and the popup of 128 draw in JUCE's stock V4 colours, dark slate on a light design, because a top-level popup's LookAndFeel isn't its target's. The headless tests checked `ThemeLook`'s colours and the menus' entries, never a popup.
+- **The popups' size is right:** each follows the editor's zoom to the hundredth, and the popup of 128 keeps its four columns of 32, fitting this display at 200 %.
+- **A popup outlives the editor that opened it** while the mouse is over it: JUCE 9.0.5 never closes a popup for its target's deletion. Its choice runs nothing (`withDeletionCheck`). It would draw with the editor's LookAndFeel if it had it (the first finding's fix), which dies with the editor.
+- **The accessibility tree is complete and flat:** 174 handlers, every showing control reached with its title and value, none hidden reached, the zoom followed. **Eight have no title**, among them the display line, which is static text with neither title nor value: a screen reader reads nothing of the touched control's name and value, only a notice's description. The editor itself has no title.
+- **VoiceOver's press on MENU works**, through `triggerClick()`, 14–35 ms later.
+- **The file chooser is safe to close the editor under:** the panel closes, the modal state is released, the answer never runs, in relwithdebinfo and under ASan, and the session is unchanged. The editor's member order is safe because JUCE clears the answer before closing the panel.
+- **The tooltip neither wears the theme nor follows the zoom:** V4's dark tip, 377 × 32 at 100 % and at 150 %, while the editor around it grows. It stays inside the editor at either corner.
+- **A window costs little:** 0.7 % of a core at rest, 1.3 % playing, 8 % with four rows automated at 200 Hz, 12 % with every row. The scale changes nothing measurable.
+- **A test runner can't be the active application on this macOS,** so anything JUCE decides by focus or the mouse (a popup's life, a tooltip's, hover) differs run to run in a test. What it decides when a popup or tip first shows (its size, look, place, items) doesn't.
+
+### What wasn't measured
+
+- **The version run itself:** the project owner starts it (the plan). What GCC 12 and MSVC say of the 1,649 tests, the hosts on Linux and Windows, the settings folder and the inter-process lock there, the validator built with MSVC, and the Standalone built there are the run's to show.
+- **Windows and Linux windows:** the report is macOS only (it runs the main run loop). The DPI test, scales of 125 % and 150 % on Windows, and a plug-in window on Windows remain not yet seen (task 4's list).
+- **A tooltip shown by hovering:** it needs the real mouse over the editor. Moving the user's cursor was ruled out, so hover stays with task 4.
+- **VoiceOver itself:** the tree is what it would read; listening to it is task 4's.
+- **Other displays:** one here. browser.md's table 2 computed the popup of 128 on four.
+
+## Recommendations
+
+| # | Question | Recommendation | Why | Alternatives |
+|---|---|---|---|---|
+| 1 | **What the run would fail on first** | **Fix the three before the run:** the SDK configured with `SMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF`; `std::ranges::find(...) != end` for `contains`; a reverse search for `find_last_if`. Each under the tests that already cover it. | The run is fail-fast. With these in, it shows what is unknown instead of what is already known. | Install `libgtk-3-dev` and `libgtkmm-3.0-dev` in the Linux job (two packages for an example the validator doesn't use). Dispatch first and fix what fails. |
+| 2 | **A guard against GCC 12's missing library** *(a choice)* | **A search in `tools/check.sh`** (`tools/check-portability.sh`) for the C++23 library parts libstdc++ 12 lacks, failing on a use in `libs/`, `plugin/` or `tests/`. | It found both cases in a second; otherwise each waits for a version run. | **None:** the version run finds them, as it would have here. |
+| 3 | **The version run** *(a choice)* | After 1, **a dispatch of every job** (`gh workflow run version-ci.yml`) **started by the project owner**; each failure fixed on `main`, test first where a test can reach it, and the failing legs dispatched again until all pass. Then **`project(VERSION 0.2.0)` and the `v0.2.0` tag**, which runs everything once more. | The plan's order: dispatch, then the tag. 0.2.0 marks the synth whole (M1.1–M1.12) on all three platforms. | **The dispatch only, the tag at M1.13's sign-off.** Another number. |
+| 4 | **pluginval's DPI test** *(a choice)* | **pluginval 2.0.0-beta3, pinned by tag and SHA-256** as v1.0.4 is, on every platform, with the gate's options. Its DPI test runs in the Windows leg, and its allocation, stress and state tests everywhere. `BRUTALIS_PLUGINVAL_VERSION` keeps 1.0.4 one setting away. | It passes here, 4–7 s more than v1.0.4. "Allocations during process" checks the real-time invariant through a real host's path, which nothing else does. | **v1.0.4 and a Windows test of our own** that opens the editor under `ScopedDPIAwarenessDisabler` (after checking the thread is per-monitor aware). **v1.0.4, the DPI test recorded as not seen** until pluginval 2.0 is released. |
+| 5 | **The popups' look** | **libs/gui's `showMenu()` gives each popup its target's LookAndFeel** (`PopupMenu::setLookAndFeel()`), so `ThemeLook`'s popup colours reach the screen. A window test checks the popup's background against the theme. | The design's menus have never shown; every popup is JUCE's stock look on a light design. | **The popups inside the editor** (`withParentComponent`): the popup of 128 (708 px) doesn't fit the editor (676 px) at 100 %. **`ThemeLook` as JUCE's default LookAndFeel:** process-wide, and outlives the editor. |
+| 6 | **A popup left open when the editor closes** | **The editor closes Brutalis's popups when it is destroyed** (`PopupMenu::dismissAllActiveMenus()`, which reaches only this binary's JUCE). A window test checks the popup gone at once. | JUCE never closes it for its target's deletion. With 5, it would hold the editor's LookAndFeel, which dies with the editor (JUCE asserts in debug). | **Track each popup's window** (JUCE gives no handle from `showMenuAsync()`). **Leave it** (only 5's assertion would then show). |
+| 7 | **The tooltip** *(a choice)* | **Themed and zoomed:** `ThemeLook` gives `TooltipWindow` the LCD's colours, and the tooltip window becomes the design's child, so the zoom scales it. | Every other part of the editor follows the theme and the zoom; at 150 % the tip is two-thirds the size of the text it explains. | **Themed only.** **As is** (legible, 16.7 : 1). |
+| 8 | **The accessibility tree** | **A title for each of the eight:** the editor ("Brutalis"), the display line with a read-only value (the touched control's name and value, or the notice), the readouts and meter ("Output level", "Voices") with values; the design, the browser line, the resize corner and the keyboard marked ignored. The tree stays flat; a window test checks no untitled handler. | A screen reader reaches every control already. The display line, the one place a value is spoken back, says nothing. | **Panels as titled groups** ("Filter A"): the controls aren't the panels' children, so the design would have to change. Recorded for later. |
+| 9 | **The file chooser** | **Nothing to change.** A window test keeps the case: the editor closed under an open chooser, no answer after. | Safe as built (table 6), under ASan too. | |
+| 10 | **Where the window checks run** *(a choice)* | **A `window` label, run by `tools/check.sh` and CTest as every other test, macOS only:** the tree (table 3), MENU pressed through its handler (table 4), the popups' size and look (table 5, with 5's fix), the editor closed under a popup (with 6's) and under a chooser (table 6), and the tip as it first shows (table 7, with 7's), built from the report: about 8 s, each popup and tip measured as it first shows, the chooser's waits shortened. The CPU stays a hidden report. On Linux and Windows the cases skip. | pluginval already opens the editor in a window four times a gate run, so a window on the desktop during the gate isn't new. What they check doesn't depend on focus or the mouse. | **Their own label, run by `tools/check.sh --window` only.** **Hidden reports only,** by hand. |
+| 11 | **What only focus and the mouse decide** | **Task 4, by hand:** a popup's and a tooltip's life, a tooltip by hovering, VoiceOver listened to, all in hosts. | A test runner can't be the active application on macOS 14 and later; the results vary run to run (table 4). | |
+| 12 | **The Standalone** | **Built by every leg (as now); launched by hand in task 4 on macOS.** Linux and Windows recorded as not yet seen. | No test can launch it without a desktop session and the user's own settings file. | A launch test that runs it with a temporary settings folder for 2 s. |
+
+## References
+
+- Steinberg, [VST 3 SDK](https://github.com/steinbergmedia/vst3sdk) at `v3.8.1_build_84`: `CMakeLists.txt` (`SMTG_ENABLE_VST3_HOSTING_EXAMPLES`), `public.sdk/samples/vst-hosting/editorhost/CMakeLists.txt` (X11, GTK 3, gtkmm on Linux), `public.sdk/samples/vst-hosting/validator/CMakeLists.txt`.
+- Tracktion, [pluginval](https://github.com/Tracktion/pluginval) `develop` (`VERSION` 2.0.0): `source/tests/EditorTests.cpp` (`EditorDPITest`, `EditorStressTest`), `source/tests/ExtremeTests.cpp`, `source/tests/LocaleTest.cpp`, `CMakeLists.txt`; its [releases](https://github.com/Tracktion/pluginval/releases) (`v2.0.0-beta1`–`beta3`, `v1.0.4`).
+- JUCE 9.0.5: `juce_PopupMenu.cpp` (`MenuWindow`, `findLookAndFeel()`, `windowIsStillValid()`, `MouseSourceState::checkButtonState()`, `showWithOptionalCallback()`), `juce_PopupMenu.h` (`Options`' weak references, `withDeletionCheck()`), `juce_TooltipWindow.cpp` (`timerCallback()`, `displayTipInternal()`), `juce_FileChooser.cpp` and `juce_FileChooser_mac.mm` (`~FileChooser`, `Native::~Native`, `launch()`), `juce_Component.cpp` (`getAccessibilityHandler()`), `juce_ButtonAccessibilityHandler.h` (press calls `triggerClick()`), `juce_WindowingHelpers.h` (`isForegroundOrEmbeddedProcess()`), `juce_Threads_mac.mm` and `juce_Process_mac.mm` (`isForegroundProcess()`, `makeForegroundProcess()`, `setDockIconVisible()`), `juce_Windowing_windows.cpp` (`ScopedDPIAwarenessDisabler`), `juce_Displays.h` (`userBounds`).
+- GCC, [libstdc++ C++23 status](https://gcc.gnu.org/onlinedocs/libstdc++/manual/status.html#status.iso.2023) (P2302 `ranges::contains`, P1223 `ranges::find_last`: GCC 13).
+- Apple, `CGWindow.h` (`CGWindowListCopyWindowInfo`); `NSApplication`'s `activateIgnoringOtherApps:` (cooperative activation from macOS 14).
+- This project: [ci.md](../development/ci.md), [plugin-validation.md](../development/plugin-validation.md), [validators-and-state.md](validators-and-state.md), [editor.md](../gui/editor.md), [design.md](../gui/design.md), [resizing.md](../gui/resizing.md), [browser.md](../gui/browser.md), [session-state.md](../interop/session-state.md).

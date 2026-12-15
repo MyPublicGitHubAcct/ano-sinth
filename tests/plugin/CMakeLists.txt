@@ -61,6 +61,9 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.12 task 2: a restore's cost, measured in process
     # (docs/plugin/validators-and-state.md, table 6).
     round_trip_report.cpp
+    # M1.12 task 3, stage 1: the editor in a real window on macOS
+    # (docs/plugin/platforms-and-window.md).
+    window_report.cpp
     # M1.11 task 5, stage 1: the browser, the menus and the settings page on
     # Brutalis (docs/gui/browser.md).
     browser_candidates.cpp
