@@ -44,6 +44,18 @@ add_test(NAME "contract:VST3"
             "${PROJECT_VERSION}")
 set_tests_properties("contract:VST3" PROPERTIES TIMEOUT 120 LABELS "contract")
 
+# The state probes (M1.12 task 2, stage 1; docs/plugin/validators-and-state.md):
+# the session through each format's real entry points. Run by hand.
+add_executable(vst3_state vst3_state.cpp)
+target_compile_features(vst3_state PRIVATE cxx_std_23)
+target_include_directories(vst3_state SYSTEM PRIVATE "${vst3_sdk}")
+anoesis_set_warnings(vst3_state)
+if(APPLE)
+    target_link_libraries(vst3_state PRIVATE "-framework CoreFoundation")
+elseif(UNIX)
+    target_link_libraries(vst3_state PRIVATE ${CMAKE_DL_LIBS})
+endif()
+
 if(APPLE)
     add_executable(au_offsets au_offsets.cpp)
     target_compile_features(au_offsets PRIVATE cxx_std_23)
@@ -65,4 +77,10 @@ if(APPLE)
         COMMAND au_contract "$<GENEX_EVAL:$<TARGET_PROPERTY:brutalis_AU,JUCE_PLUGIN_ARTEFACT_FILE>>"
                 "${BRUTALIS_AU_EXPORT_PREFIX}Factory" "${PROJECT_VERSION}")
     set_tests_properties("contract:AU" PROPERTIES TIMEOUT 120 LABELS "contract")
+
+    # The AU state probe (M1.12 task 2, stage 1). Run by hand.
+    add_executable(au_state au_state.cpp)
+    target_compile_features(au_state PRIVATE cxx_std_23)
+    anoesis_set_warnings(au_state)
+    target_link_libraries(au_state PRIVATE "-framework AudioToolbox" "-framework CoreFoundation")
 endif()

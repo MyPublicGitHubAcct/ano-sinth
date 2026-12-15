@@ -7,7 +7,7 @@ Validation work (M1.12) checks the plugin where users meet it: through the VST3,
 
 This guide is the validation-specific part of the process. Read [the common process](component-process.md) and [the interop guide](interop.md) first; this guide doesn't repeat them.
 
-Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.md)): stage 1's probes, and stage 2's checks built from them. Each later task adds to it.
+Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.md)): stage 1's probes, and stage 2's checks built from them. Task 2 ([validators-and-state.md](../plugin/validators-and-state.md)) added reading a validator's source, the state probes and their pitfalls. Each later task adds to it.
 
 ## Step 1 for validation: where the evidence is
 
@@ -15,6 +15,8 @@ Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.m
 - **JUCE's wrappers** in `external/JUCE/modules/juce_audio_plugin_client`: what each format's call turns into on the processor, on which thread, under which lock. Task 1 found that VST3's `process()` sets the offline flag on the audio thread every block, and that AU's offline switch prepares the processor again under the callback lock: neither shows in the processor's code.
 - **What JUCE's CMake writes** (`JUCEUtils.cmake`, `docs/CMake API.md`): the defaults behind the bundle's `Info.plist` and the VST3's `moduleinfo.json`.
 - **The demo,** in a host, recorded as text: what it reports (its latency in REAPER's FX window, its outputs on the pin connector). The inventory's §18 holds the questions (PT1–PT6).
+- **A validator's source at the tag in use,** not its README: clone it into a scratch folder at the pinned tag and read which test files its build compiles. Task 2 found pluginval v1.0.4's source holds a DPI test, an allocation test and an editor stress test that its CMake leaves out, so the released binary has none of them (`strings` on the binary confirms it).
+- **What a validator prints,** before wiring it in: Steinberg's validator prints each class ID, which JUCE derives from the identity codes. Run it once into a file, search the file for the codes in every form (whole, as hex, split by a GUID's dashes), and only then decide where its output may go.
 
 ## Step 2 for validation: the prototype
 
@@ -22,6 +24,8 @@ Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.m
 - **Renders compared byte for byte** answer "did the setting reach the engine" without reading the engine: an offline render that differs from the real-time one reached the render factor; one that is the same didn't.
 - **A probe never prints the identity:** not the VST3 class ID (JUCE derives it from the codes), not the AU's subtype or manufacturer.
 - **Measure the engine where it lives:** a question about the sound (how long a tail lasts) is measured on the engine with the representative patches ([tail_candidates.hpp](../../tests/render/tail_candidates.hpp)), not through a host.
+- **A state probe follows a host's whole restore:** VST3's component `setState()` and then the controller's `setComponentState()`, with the two connected through `IConnectionPoint` (JUCE's controller finds the processor that way, in-process, without a host context). Read values back through the format (the controller, `AudioUnitGetParameter`), so what the format adds or scales is in the comparison. Task 2's probes: [vst3_state.cpp](../../tests/plugin/hosts/vst3_state.cpp), [au_state.cpp](../../tests/plugin/hosts/au_state.cpp).
+- **Compare sessions by section** when two differ: the patch, the bank's slots, the seed. A byte count says only that they differ; the section says why.
 
 ## Step 3 for validation: the measurements
 
@@ -40,6 +44,8 @@ The question was whether a host's offline render reaches the engine's render ove
 | Latency | report the true delay; report 0 | M1.7 task 8 (CN1): the effects' delay changes with each switch; 0 decided. |
 | Tail | 0; a fixed bound; the patch's own; infinite | M1.12 task 1 measured the tails (nothing to 150 s to −120 dBFS by the patch) and found the formats can't announce a change; the owner's choice. |
 | Buses | stereo only; also mono; several outputs | M1.12 task 1. |
+| Steinberg's validator | through pluginval (`--vst3validator`); its own test | M1.12 task 2: its output holds the class IDs, which only its own test can mask. |
+| pluginval's seed | random each run; fixed | M1.12 task 2: 307 random runs passed; the seed is in the log, and `--random-seed` replays it. |
 
 ## Things to watch out for
 
@@ -48,6 +54,10 @@ The question was whether a host's offline render reaches the engine's render ove
 - **Long renders and the gate.** The gate runs its tests one at a time. A tail that scales with a knob (the delay's with its time) can be tested at a tenth of it, and the full one run by hand as a hidden case (`[.][tail-bound]`).
 - **Each term of a model needs a case that only it decides.** A bound checked against a few patches passes with a term removed if none of them needs it. M1.12 task 1's reverb-through-the-delay term outlasts both effects alone only when the two fall at one rate, and no patch did until break 8 passed the tests; a patch at that rate was added, and the break then failed.
 - **Debug timings mislead:** the debug build prepares in 17–66 ms, relwithdebinfo in 1–3 ms.
+- **A random edit through VST3 must leave out JUCE's MIDI CC parameters.** The controller lists 2,302 parameters, 2,080 of them "MIDI CC n|ch" (`JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS`). A value written to one arrives as a controller message and moves whatever knob the CC map gives it.
+- **A program is selected on the controller.** A VST3 host's program menu sets the controller's program parameter, which calls `setCurrentProgram()`; the same value in `process()` reaches no program (banks.md). The AU's way is `kAudioUnitProperty_PresentPreset`.
+- **Two live instances never share a seed** (a duplicated track gets its own). Close the saving instance before restoring its state into another, or compare without the seed.
+- **A controller read with no message loop running can be stale.** JUCE passes some changes to the controller on the message thread; a probe that runs no loop reads what the controller cached. Compare the sessions themselves for what was saved.
 
 ## Pitfalls
 
@@ -55,6 +65,8 @@ The question was whether a host's offline render reaches the engine's render ove
 |---|---|---|---|
 | **Serial tails added** | The tail first added the reverb's time to the delay's. That never fell short, but it reported more than twice the engine's time for the patches with both on at short settings. | The bound test's "no more than twice" check, on the effects and everything patches. | Model the reverb feeding the delay: the slower decay of the two, plus the overlapping echoes (host-contract.md, as built). |
 | **A term no patch needed** | Removing the reverb-through-the-delay term passed every test: each patch's tail was decided by one effect alone. | A deliberate break (break 8) that passed. | A patch with the reverb's rate set to the delay's per-echo fall (Size 0.83 against 0.1 s at Feedback 100 %), measured 15.25 s against the 14.65 s the break would report. |
+| **Probe options as one word** | pluginval ran its defaults when given `--sample-rates …` and `--block-sizes …`: each set of options went in as a single argument. | The run took the default time, and the log's "Testing with" lines showed the default rates. | zsh doesn't split an unquoted variable into words. Pass options as an array, or run the loop under `bash`. Check a run's log for the settings it used. |
+| **AU values aren't host values** | Every stepped row of the corpus read back "wrong" through `AudioUnitGetParameter`. | 158–170 of 220 rows matched; every continuous one did. | JUCE's AU gives a parameter as its host value times its maximum (a step's index for a stepped row). Compare against that product. |
 | **A flag that isn't a setup** | VST3's `process()` carries an offline flag that JUCE passes on every block; the factor follows only `setupProcessing()`. | The probe's "flagged offline only" render matched the real-time one. | None needed: the SDK sets the mode in `setupProcessing()`. Recorded so no one prepares on the audio thread to "fix" it. |
 
 ## Checklist (stage 1)
@@ -64,6 +76,8 @@ The question was whether a host's offline render reaches the engine's render ove
 - [ ] Every way a host can ask, not only the usual one.
 - [ ] Timings in relwithdebinfo.
 - [ ] The demo's questions in the inventory, for the project owner.
+- [ ] A validator's output searched for the identity codes in every form before it goes anywhere.
+- [ ] A state probe: the host's whole restore, values read back through the format, the corpus through each format.
 
 ## Checklist (stage 2)
 
