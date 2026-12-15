@@ -7,7 +7,7 @@ Validation work (M1.12) checks the plugin where users meet it: through the VST3,
 
 This guide is the validation-specific part of the process. Read [the common process](component-process.md) and [the interop guide](interop.md) first; this guide doesn't repeat them.
 
-Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.md)): stage 1's probes, and stage 2's checks built from them. Task 2 ([validators-and-state.md](../plugin/validators-and-state.md)) added reading a validator's source, the state probes and their pitfalls. Each later task adds to it.
+Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.md)): stage 1's probes, and stage 2's checks built from them. Task 2 ([validators-and-state.md](../plugin/validators-and-state.md)) added reading a validator's source, the state probes, masking a validator's output, and their pitfalls. Each later task adds to it.
 
 ## Step 1 for validation: where the evidence is
 
@@ -49,6 +49,8 @@ The question was whether a host's offline render reaches the engine's render ove
 
 ## Things to watch out for
 
+- **Mask a tool's output before anything prints it, then search what is left.** Steinberg's validator prints class IDs that JUCE builds from the identity codes. M1.12 task 2's test masks every class-ID shape, then every form of each code (a word, hex in either byte order, split by a dash). It then searches the masked text for every form and prints nothing if one is left. Break the mask on purpose once, to see that the search catches it and that no log is written.
+- **Compare a session's XML, not its bytes, when one value's length can change.** JUCE's binary header holds the XML's length, so a seed written one digit shorter (a leading zero) changes the header too. M1.12 task 2's duplicate check failed about one run in ten until it compared from `<?xml` on. Rerun a check that involves a random value many times before trusting it.
 - **A probe's output is a report, not a test.** Stage 2 turns each finding into a check that fails when broken. M1.12 task 1's probes kept their reports and gained the checks, so the evidence and the test are one run (`ctest -L contract --output-on-failure`, or the host run by hand).
 - **A bound needs both edges tested.** "Never under" alone passes for a tail of an hour. Test "no more than twice" as well (with a small absolute allowance for patches that stop at once), or a bound can drift far from the sound without failing.
 - **Long renders and the gate.** The gate runs its tests one at a time. A tail that scales with a knob (the delay's with its time) can be tested at a tenth of it, and the full one run by hand as a hidden case (`[.][tail-bound]`).
@@ -67,6 +69,7 @@ The question was whether a host's offline render reaches the engine's render ove
 | **A term no patch needed** | Removing the reverb-through-the-delay term passed every test: each patch's tail was decided by one effect alone. | A deliberate break (break 8) that passed. | A patch with the reverb's rate set to the delay's per-echo fall (Size 0.83 against 0.1 s at Feedback 100 %), measured 15.25 s against the 14.65 s the break would report. |
 | **Probe options as one word** | pluginval ran its defaults when given `--sample-rates …` and `--block-sizes …`: each set of options went in as a single argument. | The run took the default time, and the log's "Testing with" lines showed the default rates. | zsh doesn't split an unquoted variable into words. Pass options as an array, or run the loop under `bash`. Check a run's log for the settings it used. |
 | **AU values aren't host values** | Every stepped row of the corpus read back "wrong" through `AudioUnitGetParameter`. | 158–170 of 220 rows matched; every continuous one did. | JUCE's AU gives a parameter as its host value times its maximum (a step's index for a stepped row). Compare against that product. |
+| **A flaky duplicate** | A duplicate's session differed from the original's "but for the seed" about one run in ten. | Rerunning the state host in a loop, with the two sessions written out when they differed: the first byte to differ was in JUCE's header. | The header holds the XML's length, and a seed with a leading zero is one digit shorter. Compare from `<?xml` on. |
 | **A flag that isn't a setup** | VST3's `process()` carries an offline flag that JUCE passes on every block; the factor follows only `setupProcessing()`. | The probe's "flagged offline only" render matched the real-time one. | None needed: the SDK sets the mode in `setupProcessing()`. Recorded so no one prepares on the audio thread to "fix" it. |
 
 ## Checklist (stage 1)

@@ -55,8 +55,11 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.12 task 1, stage 1: the plugin's contract with the host, measured in
     # process (docs/plugin/host-contract.md).
     contract_report.cpp
-    # M1.12 task 2, stage 1: the state round trips, measured in process
-    # (docs/plugin/validators-and-state.md).
+    # M1.12 task 2, stage 2: the state round trips as decided
+    # (docs/plugin/validators-and-state.md#as-built).
+    round_trip_test.cpp
+    # M1.12 task 2: a restore's cost, measured in process
+    # (docs/plugin/validators-and-state.md, table 6).
     round_trip_report.cpp
     # M1.11 task 5, stage 1: the browser, the menus and the settings page on
     # Brutalis (docs/gui/browser.md).

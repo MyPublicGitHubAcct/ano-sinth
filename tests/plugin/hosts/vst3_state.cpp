@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Anoesis Audio
 
-// The session through VST3's real entry points (M1.12 task 2, stage 1's
-// probe: docs/plugin/validators-and-state.md): what the component's getState()
-// writes, a state restored into a new instance as a host restores it (the
-// component's setState(), then the controller's setComponentState()) and
-// saved again, a duplicated instance, every session in the corpus restored
+// The session through VST3's real entry points (M1.12 task 2; stage 1's
+// probe, stage 2's checks: docs/plugin/validators-and-state.md#as-built): what
+// the component's getState() writes, a state restored into a new instance as
+// a host restores it (the component's setState(), then the controller's
+// setComponentState()) and saved again, a save between a program's selection
+// and its block, a duplicated instance, every session in the corpus restored
 // and read back through the controller, and a restore while another thread
-// processes or on the processing thread itself. Prints Markdown tables. Run
-// by hand; changes nothing. Never prints the class ID, which JUCE derives
-// from the identity codes.
+// processes or on the processing thread itself. Prints Markdown tables and a
+// line per check; fails if any check does. Changes nothing. Never prints the
+// class ID, which JUCE derives from the identity codes. CTest: "state:VST3".
 //
 // usage: vst3_state <bundle.vst3> <tests/golden/sessions>
 
@@ -46,6 +47,17 @@ namespace
 {
 
 namespace fs = std::filesystem;
+
+/// The checks' results: a line for each, and how many failed.
+struct Checks
+{
+    int failed = 0;
+    void operator()(bool ok, const std::string& what)
+    {
+        std::printf("- %s: %s\n", ok ? "ok" : "FAILED", what.c_str());
+        failed += ok ? 0 : 1;
+    }
+};
 
 /// A component and its controller, connected as a host connects them.
 struct Plugin
@@ -201,7 +213,13 @@ bool isMidiCc(const Param& p)
     return p.title.starts_with("MIDI CC ");
 }
 
-/// Every parameter but the program and JUCE's MIDI CC ones at a random value,
+/// JUCE's own Bypass: a switch in the wrapper, kept in JUCE's private data.
+bool isBypass(const Param& p)
+{
+    return (static_cast<unsigned>(p.flags) & static_cast<unsigned>(ParameterInfo::kIsBypass)) != 0;
+}
+
+/// Every parameter but the program, JUCE's Bypass and its MIDI CC ones at a random value,
 /// through process() as a host's automation sends it, then a program if one
 /// is given. The values sent. The program, being selected after, loads its
 /// preset over them: the session then holds the program's preset and the
@@ -216,7 +234,7 @@ std::map<ParamID, float> edit(const Plugin& p, std::uint32_t seed, int program, 
     for (const auto& q : params)
     {
         const bool readOnly = (static_cast<unsigned>(q.flags) & static_cast<unsigned>(ParameterInfo::kIsReadOnly)) != 0;
-        if (isProgram(q) || isMidiCc(q) || readOnly)
+        if (isProgram(q) || isMidiCc(q) || isBypass(q) || readOnly)
         {
             continue;
         }
@@ -274,11 +292,14 @@ std::string engineSeedOf(const std::vector<char>& state)
     return attributeOf(state, "engine", "seed");
 }
 
-/// A session with its seed's value taken out: a duplicate's must be the
-/// original's but for that.
+/// A session's XML with its seed's value taken out: a duplicate's must be
+/// the original's but for that. From the XML on: JUCE's header before it
+/// holds the XML's length, which a seed's digits change (a leading zero is
+/// not written).
 std::string withoutSeed(const std::vector<char>& state)
 {
     std::string s(state.begin(), state.end());
+    s.erase(0, std::min(s.find("<?xml"), s.size()));
     const auto at = s.find("<engine seed=\"");
     if (at != std::string::npos)
     {
@@ -288,7 +309,7 @@ std::string withoutSeed(const std::vector<char>& state)
     return s;
 }
 
-void printBytes(IPluginFactory* factory)
+void printBytes(IPluginFactory* factory, Checks& check)
 {
     std::printf("### Table 1: what getState() writes\n\n| what | value |\n|---|---|\n");
     std::vector<char> fresh;
@@ -319,6 +340,9 @@ void printBytes(IPluginFactory* factory)
     }
     std::printf("| restored into a new instance and saved again | %s |\n\n",
                 again == fresh ? "the same bytes" : "different");
+    check(s.starts_with("VC2!"), "a new instance's state: the session, as JUCE writes its XML");
+    check(hasMagic, "JUCE's private data after it");
+    check(again == fresh, "a new instance's state, restored into another and saved again: the same bytes");
 }
 
 /// A part of a session's XML: the patch (the preset and any exact rows, up
@@ -387,11 +411,11 @@ std::vector<char> programReference(IPluginFactory* factory, int program)
     return p.save();
 }
 
-void printEdited(IPluginFactory* factory)
+void printEdited(IPluginFactory* factory, Checks& check)
 {
     std::printf("### Table 2: an edited state, restored as a host restores it\n\n"
-                "Every parameter but the program and JUCE's MIDI CC parameters at a random value through "
-                "process() (seed 0x5eed), then (b, c) program 3 selected on the controller as a host's program "
+                "Every parameter but the program, JUCE's Bypass and its MIDI CC parameters at a random value "
+                "through process() (seed 0x5eed), then (b, c) program 3 selected on the controller as a host's program "
                 "menu does, (c) a block processed; saved, the instance closed, a new one restored (component, "
                 "then controller) and saved again. \"Program 3's patch\" is a new instance's with program 3 "
                 "selected and a block processed.\n\n"
@@ -411,6 +435,8 @@ void printEdited(IPluginFactory* factory)
         std::size_t bankValuesChanged = 0;
         bool patchIsProgram3 = false;
         std::string duplicate;
+        bool duplicateSame = false;
+        bool duplicateOwnSeed = false;
     };
     const auto reference = programReference(factory, 3);
     std::array<Result, 3> results{};
@@ -461,6 +487,8 @@ void printEdited(IPluginFactory* factory)
         w << (d == resaved ? "the same bytes" : "differs") << "; but for the seed (" << engineSeedOf(d) << " for "
           << engineSeedOf(resaved) << ") " << (withoutSeed(d) == withoutSeed(resaved) ? "the same" : "different");
         r.duplicate = w.str();
+        r.duplicateSame = withoutSeed(d) == withoutSeed(resaved);
+        r.duplicateOwnSeed = engineSeedOf(d) != engineSeedOf(resaved);
     }
     const auto row = [&](const char* name, auto&& cell)
     {
@@ -486,6 +514,25 @@ void printEdited(IPluginFactory* factory)
         { return std::to_string(r.patchValuesChanged) + " / " + std::to_string(r.bankValuesChanged); });
     row("restored while the saving instance is open (a duplicate)", [](const Result& r) { return r.duplicate; });
     std::printf("\n");
+
+    const auto& [edits, pending, loaded] = results;
+    check(edits.ok && pending.ok && loaded.ok, "every edited state: setState() takes it");
+    check(edits.exact == edits.sent && edits.sent > 200, "a. every value sent restored to the bit (" +
+                                                             std::to_string(edits.exact) + " of " +
+                                                             std::to_string(edits.sent) + ")");
+    check(edits.program == "1.0" && !edits.patchIsProgram3, "a. the session holds program 1 and the edits");
+    check(edits.resavedSame, "a. restored and saved again: the same bytes");
+    check(pending.program == "4.0" && loaded.program == "4.0", "b, c. the session holds program 4 (1-based)");
+    check(pending.patchIsProgram3, "b. saved before the program's block: the patch is program 3's");
+    check(loaded.patchIsProgram3, "c. saved after it: the patch is program 3's");
+    check(pending.patchValuesChanged == 0 && loaded.patchValuesChanged == 0,
+          "b, c. restored and saved again: the patch the same");
+    for (std::size_t c = 0; c < results.size(); ++c)
+    {
+        const auto name = std::string(1, static_cast<char>('a' + c));
+        check(results[c].duplicateSame && results[c].duplicateOwnSeed,
+              name + ". a duplicate: the same session but for its seed, which is its own");
+    }
 }
 
 std::vector<char> readFile(const fs::path& path)
@@ -515,7 +562,7 @@ std::vector<std::pair<std::string, std::uint32_t>> expectedRows(const fs::path& 
     return rows;
 }
 
-void printCorpus(IPluginFactory* factory, const fs::path& corpus)
+void printCorpus(IPluginFactory* factory, const fs::path& corpus, Checks& check)
 {
     std::printf("### Table 3: the session corpus through setState()\n\n"
                 "Each session's bytes as a host would hand them back (no JUCE private data after them), then "
@@ -531,6 +578,7 @@ void printCorpus(IPluginFactory* factory, const fs::path& corpus)
         }
     }
     std::ranges::sort(sessions);
+    check(sessions.size() >= 5, "the corpus: " + std::to_string(sessions.size()) + " sessions");
     for (const auto& path : sessions)
     {
         const auto bytes = readFile(path);
@@ -554,9 +602,11 @@ void printCorpus(IPluginFactory* factory, const fs::path& corpus)
             (void)p.restore(first);
             second = p.save();
         }
-        std::printf("| %s/%s | %zu | %s | %zu of %zu | %s |\n", path.parent_path().filename().string().c_str(),
-                    path.stem().string().c_str(), bytes.size(), ok ? "kResultOk" : "refused", exact, rows.size(),
-                    first == second ? "the same bytes" : "different");
+        const auto name = path.parent_path().filename().string() + "/" + path.stem().string();
+        std::printf("| %s | %zu | %s | %zu of %zu | %s |\n", name.c_str(), bytes.size(), ok ? "kResultOk" : "refused",
+                    exact, rows.size(), first == second ? "the same bytes" : "different");
+        check(ok && !rows.empty() && exact == rows.size(), name + ": setState() takes it, every row to the bit");
+        check(first == second, name + ": saved, restored and saved again, the same bytes");
     }
     std::printf("\n");
 }
@@ -673,7 +723,7 @@ Timing restoresWhileProcessing(IPluginFactory* factory, const std::vector<char>&
     return t;
 }
 
-void printWhileProcessing(IPluginFactory* factory)
+void printWhileProcessing(IPluginFactory* factory, Checks& check)
 {
     std::vector<char> init;
     {
@@ -706,6 +756,12 @@ void printWhileProcessing(IPluginFactory* factory)
         .count = 20,
         .onAudio = true,
     };
+    struct Result
+    {
+        const char* what;
+        bool ok;
+    };
+    std::vector<Result> checks;
     for (const Case& c : {alone, mainThread, audioThread})
     {
         const auto t = restoresWhileProcessing(factory, init, c.count, c.onAudio);
@@ -716,8 +772,18 @@ void printWhileProcessing(IPluginFactory* factory)
         std::printf("| %s | %zu | %.0f / %.0f | %.0f / %.0f | %d of %zu | %d |\n", c.name, t.restores.size(),
                     median(t.restores), maxOf(t.restores), median(t.blocks), maxOf(t.blocks), t.silentBlocks,
                     t.blocks.size(), t.notFinite);
+        checks.push_back(Result{
+            .what = c.name,
+            .ok = t.notFinite == 0 && std::cmp_equal(t.restores.size(), c.count) && t.blocks.size() >= 40,
+        });
     }
     std::printf("\n");
+    // The times are reported, not checked: in a parallel test run they are
+    // the machine's load as much as the plugin's.
+    for (const auto& r : checks)
+    {
+        check(r.ok, std::string{r.what} + ": every restore made, every sample finite");
+    }
 }
 
 int run(int argc, const char* const* argv)
@@ -733,13 +799,15 @@ int run(int argc, const char* const* argv)
         std::fprintf(stderr, "cannot load %s\n", argv[1]);
         return 1;
     }
+    Checks check;
     std::printf("## VST3\n\n");
-    printBytes(factory);
-    printEdited(factory);
-    printCorpus(factory, fs::path{argv[2]});
-    printWhileProcessing(factory);
+    printBytes(factory, check);
+    printEdited(factory, check);
+    printCorpus(factory, fs::path{argv[2]}, check);
+    printWhileProcessing(factory, check);
     factory->release();
-    return 0;
+    std::printf("%d failed\n", check.failed);
+    return check.failed == 0 ? 0 : 1;
 }
 
 } // namespace

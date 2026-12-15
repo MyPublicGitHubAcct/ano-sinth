@@ -280,6 +280,35 @@ void LoadSlot::post(const Patch& target, const LockSet& locks)
     state.store(State::ready, std::memory_order_release);
 }
 
+bool LoadSlot::overlay(Patch& patch) const
+{
+    // Waiting, or being applied by the audio thread now: either way the
+    // block's rows will be the load's. Only post() writes the load, and the
+    // owner keeps it from running, so reading it here races nothing.
+    const State s = state.load(std::memory_order_acquire);
+    if (s != State::ready && s != State::applying)
+    {
+        return false;
+    }
+    const auto rows = std::min(patch.rows.size(), pending.values.rows.size());
+    for (std::size_t r = 0; r < rows; ++r)
+    {
+        if (pending.rowMask[r] != 0)
+        {
+            patch.rows[r] = pending.values.rows[r];
+        }
+    }
+    const auto cells = std::min(patch.cells.size(), pending.values.cells.size());
+    for (std::size_t c = 0; c < cells; ++c)
+    {
+        if (pending.cellMask[c] != 0)
+        {
+            patch.cells[c] = pending.values.cells[c];
+        }
+    }
+    return true;
+}
+
 bool LoadSlot::drop()
 {
     for (;;)

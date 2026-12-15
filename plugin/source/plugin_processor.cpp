@@ -1517,8 +1517,15 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
         references = referencesSection();
     }
     // The patch as a preset (task 1's format), under its slot's metadata:
-    // every row's host value, every menu by key, the link.
+    // every row's host value, every menu by key, the link. A load no block
+    // has taken yet (a program just selected, a preset just loaded) is what
+    // the next block plays, so the session holds it over the rows
+    // (docs/plugin/validators-and-state.md#as-built, decision 4).
     current.patch = patch();
+    {
+        const std::scoped_lock guard{lockAccess};
+        (void)loads.overlay(current.patch);
+    }
     auto preset = io::presetSection(presets::layout(), current);
     // A row a host left between its steps (automation, pluginval's random
     // values) is no preset's value: the preset snaps it, and a menu's is its

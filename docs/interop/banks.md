@@ -339,6 +339,7 @@ The session corpus of version 1 was written by the build before stage 2, and pas
   - **`bankFiles()`**: the banks folder in natural order.
   - **a new instance** opens `default_bank` if it is set, with slot 1 playing, else the init bank. A missing or refused default is reported. *Since M1.10 task 5 ([init-patch.md](init-patch.md#as-built)): else the factory bank, which a session names by its version (`program factory_bank`).*
   - **`setStateInformation()`** first drops a load no block has taken.
+  - *Since M1.12 task 2 ([validators-and-state.md](../plugin/validators-and-state.md#as-built)): **`getStateInformation()`** lays a load no block has taken over the rows it saves, so a session saved after a selection and before its block holds the selected program's patch, not the one before it.*
   - The bank's file is then found by its path, or, if it has moved or was saved on another system, by its name in the banks folder. The session's changed slots go over the file's bank. If the file is missing, they go over the init bank, under the session's name, and the load is reported (`lastBankLoad()`). *Since M1.10 task 5: a session naming no file but a factory bank's version goes over that factory bank, or, for a version the build doesn't hold, over the init bank, reported.*
   - A session from before banks keeps the instance's bank.
 - **The corpus.**

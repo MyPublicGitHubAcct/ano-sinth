@@ -248,6 +248,47 @@ TEST_CASE("Locking: a load no block has taken can be dropped, and the slot says 
     CHECK(applied == 2);
 }
 
+TEST_CASE("Locking: a save reads a load no block has taken over the patch, and nothing once none waits", "[locks]")
+{
+    // M1.12 task 2 (docs/plugin/validators-and-state.md#as-built): a session
+    // saved after a program's selection and before its block holds the
+    // program's patch, as the block will leave it, not the rows before it.
+    io::LoadSlot slot{layout().rowNames.size(), layout().cellNames.size()};
+    io::LockSet locks{layout()};
+    (void)locks.setGroup("panel.fx", true);
+    const auto apply = [](const io::ResolvedLoad&) {};
+
+    auto rows = patchOf(0.9f, 7.0f);
+    CHECK_FALSE(slot.overlay(rows));
+    CHECK(rows.rows == patchOf(0.9f, 7.0f).rows);
+
+    slot.post(patchOf(0.2f, 3.0f), locks);
+    CHECK(slot.overlay(rows));
+    // The rows the load takes are its; the locked ones (fx.mix, fx.time and
+    // fx.menu) stay as they are.
+    CHECK(rows.rows == std::vector<float>{0.2f, 0.2f, 0.2f, 0.2f, 0.9f, 0.9f});
+    CHECK(rows.cells == std::vector<float>{3.0f, 7.0f});
+    // Read, not taken: the block still applies it.
+    CHECK(slot.waiting());
+    CHECK(slot.take(apply));
+
+    // Taken, or dropped: nothing to lay over.
+    auto after = patchOf(0.9f, 7.0f);
+    CHECK_FALSE(slot.overlay(after));
+    slot.post(patchOf(0.4f, 1.0f), locks);
+    CHECK(slot.drop());
+    CHECK_FALSE(slot.overlay(after));
+    CHECK(after.rows == patchOf(0.9f, 7.0f).rows);
+    CHECK(after.cells == patchOf(0.9f, 7.0f).cells);
+
+    // A patch shorter than the slot's (another layout's) takes what it holds.
+    slot.post(patchOf(0.5f, 2.0f), io::LockSet{layout()});
+    io::Patch shorter{.rows = {0.0f, 0.0f}, .cells = {}};
+    CHECK(slot.overlay(shorter));
+    CHECK(shorter.rows == std::vector<float>{0.5f, 0.5f});
+    CHECK(shorter.cells.empty());
+}
+
 TEST_CASE("Locking: dropping waits while the audio thread applies a load, and never tears it", "[locks]")
 {
     io::LoadSlot slot{layout().rowNames.size(), layout().cellNames.size()};

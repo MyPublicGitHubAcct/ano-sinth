@@ -7,7 +7,7 @@ M1.12 task 2: what checks the plugin as a host would, and whether a session surv
 - **The prototype:** Steinberg's validator built from the SDK at two release tags and run on the plugin, with and without pluginval; two probe hosts that save and restore the session through the built VST3 and AU; an in-process report; pluginval's run times with other sample rates, block sizes and seeds.
 - **What it measured**, **the recommendations** for the project owner, and what stage 2 needs.
 
-**Status:** stage 1 done (2026-12-14): the evidence gathered and the candidates measured. The project owner chose every recommendation on 2026-12-14, the three choices included ([the decision](#the-project-owners-decision-2026-12-14)).
+**Status:** stage 1 done (2026-12-14): the evidence gathered and the candidates measured. The project owner chose every recommendation on 2026-12-14, the three choices included ([the decision](#the-project-owners-decision-2026-12-14)). Stage 2 built it the same day, so task 2 is done ([as built](#as-built)).
 
 ## Theory
 
@@ -251,6 +251,86 @@ The project owner chose every recommendation, the three choices included (Decisi
 - **The save between a selection and its block (4): fixed.** A save while a selection's load is pending writes the selected slot's patch.
 - **pluginval's seed (8): random, as now.**
 - The validator's notices (3), the bank's snap (5) and a restore on the audio thread (6) recorded, unchanged; the probes as `state` tests and the in-process rows as cases (7); blocks of 1, 37 and 4096 added (9); one log file per format (10); nothing changed for the editor (11); the DPI test handed to task 3 (12).
+
+## As built
+
+Stage 2 (2026-12-14) built the decision. The tests came first. The state hosts' checks, the in-process cases and the interop case ran against a stub that laid nothing over the patch, and five tests failed: the interop case, two in-process cases and one check in each state host, case b. They passed once the fix was in. Each new test was then made to fail by a deliberate break, built alone ([below](#the-breaks)).
+
+### Steinberg's validator
+
+- **The SDK and its build.** [cmake/AnoesisVst3Validator.cmake](../../cmake/AnoesisVst3Validator.cmake) pins `v3.8.1_build_84`. At the first configure it downloads the five tag archives (`vst3sdk`, `vst3_base`, `vst3_pluginterfaces`, `vst3_public_sdk`, `vst3_cmake`) and checks each against its pinned SHA-256. It unpacks them into the SDK's folders, then builds the `validator` target with the SDK's own CMake, using this build's generator and compilers. On macOS it sets `XCODE_VERSION`, so only the command-line tools are needed. It keeps only the validator and the SDK's `LICENSE.txt`, in `.cache/vst3sdk/<tag>/<platform>/`. The configure and build logs stay beside them. On this machine the first configure takes 13 s, download included; later configures find the cached validator.
+- **The options.** `BRUTALIS_VST3_VALIDATOR` (on) registers the test. `BRUTALIS_VST3_VALIDATOR_EXECUTABLE` names a local copy instead, for example offline. If the download or the build fails, configure stops and names both.
+- **The test.** `validator:VST3` ([tests/vst3validator/CMakeLists.txt](../../tests/vst3validator/CMakeLists.txt)), labelled `pluginval` so `ctest -L pluginval` runs both validators. It runs [tools/vst3-validator-test.cmake](../../tools/vst3-validator-test.cmake), a CMake script so that it runs wherever CMake does (Windows included, without a shell). The script:
+  - runs the validator with `-e` on the built VST3;
+  - masks every class ID (32 hex digits, or a GUID's dashed form) as `<class ID>`;
+  - masks any identity code left: as a word, and as hex in either byte order, whole or split by a dash anywhere;
+  - searches the masked text for every one of those forms, and if one is left, fails without printing anything;
+  - writes the masked output to `build/<preset>/tests/vst3validator/validator-VST3.txt` (replaced each run) and prints it;
+  - fails if the validator does.
+
+  CTest passes the codes in the environment, as for auval, not on the command line. The test takes 6.4 s in debug: 537 tests, all passed. The class IDs are the only identity in its output, and after the mask neither the log nor CTest's log holds a code in any form.
+- **Skipped in sanitizer builds**, like pluginval.
+
+### pluginval's runs
+
+[tests/pluginval/CMakeLists.txt](../../tests/pluginval/CMakeLists.txt) adds `--block-sizes 1,37,64,128,256,512,1024,4096` at the default rates. It also adds `--output-filename pluginval-VST3.txt`, so one log is replaced each run in `build/<preset>/tests/pluginval/logs/`. The seed stays random: it is the log's first line, and `--random-seed` replays a run. A debug run takes 33 s, against 29–31 s before.
+
+### The fix: a save while a load waits
+
+- **The interop part.** [patch_load.hpp](../../libs/interop/anoesis_interop/presets/patch_load.hpp) adds `LoadSlot::overlay(Patch&)`. If a load waits, or the audio thread is applying one now, it lays the load over the given patch: each row and cell the load takes gets the load's value, and a locked one (or one past the load's sizes) stays as it is. It returns true when it lays one. It reads the load without claiming it, so the block still applies it. Only `post()` writes the load, and the owner's guard keeps `post()` from running meanwhile, so the read races nothing.
+- **The plugin's part.** `getStateInformation()` ([plugin_processor.cpp](../../plugin/source/plugin_processor.cpp)) takes the patch from the rows as before. Then, under the lock guard that `post()` takes, it lays any waiting load over it. A session saved between a program's selection and its block now holds the patch that block will play: the program's, with the locked rows as they are. The same holds for any whole-patch load (a preset, Init, Randomize).
+- **Tests.**
+  - [locking_test.cpp](../../tests/interop/locking_test.cpp): a load laid over the patch, the locked rows kept, nothing laid once the load is taken or dropped, and a shorter patch.
+  - [round_trip_test.cpp](../../tests/plugin/round_trip_test.cpp): a save before the block holds program 3's patch, the same as a save after it. Reopened and played, it is program 3. A locked row stays as its load will leave it. With no load waiting, a save holds the rows as they are.
+
+### The state hosts
+
+The probes are now CTest tests, labelled `state`. [vst3_state.cpp](../../tests/plugin/hosts/vst3_state.cpp) is `state:VST3`, and [au_state.cpp](../../tests/plugin/hosts/au_state.cpp) is `state:AU` (macOS). Each still prints its tables, adds a line per check and fails if any check fails. CMake passes each one the corpus folder. Like the other hosts, they are skipped in sanitizer builds. Each takes about 3.3 s in debug.
+
+- **`state:VST3`** checks 28 things:
+  - a new instance's state: the session, then JUCE's private data, and restored into another instance and saved again, the same bytes;
+  - (a) every parameter at a random value through `process()`, leaving out the program, JUCE's Bypass and its MIDI CC parameters: every value restored to the bit, program 1, and saved again the same bytes;
+  - (b, c) program 3 selected on the controller, with no block after it and with one: program 4 (1-based) and program 3's patch in both, and restored and saved again, the patch the same;
+  - a duplicate in each case: the same session but for its seed, which is its own;
+  - the corpus: at least five sessions, each one taken by `setState()`, every row read back through the controller to the bit, and saved, restored and saved again, the same bytes;
+  - restores while another thread processes, and on the processing thread between blocks: every restore made, every sample finite. The times are reported, not checked. In a parallel test run they measure the machine's load as much as the plugin.
+- **`state:AU`** checks 34 things, the same as the VST3's through ClassInfo, plus:
+  - ClassInfo holds the session under `jucePluginState`;
+  - another component's ClassInfo is refused;
+  - 512 factory presets;
+  - after preset 3 is selected, the present preset and ClassInfo's `name` are the preset's, and a new instance restored from it has the same name;
+  - (b, c) with preset 3 selected through `PresentPreset`, the session's patch is preset 3's (a new instance's, with that preset selected and a block rendered).
+
+  Every AU value is compared as the host's value times the parameter's maximum.
+- **The rest of stage 1's in-process report** is in [round_trip_test.cpp](../../tests/plugin/round_trip_test.cpp):
+  - with the editor open, its next tick shows every control's restored value to the bit, the part, page and scale are as saved, and saved again the session is a closed editor's;
+  - the Standalone's base64 gives back the session's bytes;
+  - a learned CC stays learned across a restore.
+
+  [round_trip_report.cpp](../../tests/plugin/round_trip_report.cpp) keeps table 6, a restore's allocations and time, as a hidden report.
+- **One flaw, found in the hosts themselves.** At first a duplicate's check failed about one run in ten. JUCE's binary header before the XML ("VC2!" and a 4-byte length) holds the XML's length, and a seed with a leading zero is written one digit shorter. So two sessions that differed only in their seeds differed in that length too. `withoutSeed()` now compares from the XML on. After the fix, 30 runs of each host and three of the label all passed.
+
+### The breaks
+
+Each break changed one thing, was built alone, and ran the tests it could reach. Every one failed something, and the tree was then restored and rebuilt.
+
+| # | break | failed |
+|---|---|---|
+| 0 | `overlay()` a stub that lays nothing (before the fix) | the interop case; two of `round_trip_test.cpp`'s; `state:VST3` and `state:AU`, case b |
+| 1 | every parameter's default 1.5 above its own (outside 0–1) | `validator:VST3`: "Scan Parameters", "defaultNormalizedValue is not normalized" (536 of 537 passed) |
+| 2 | the mask's class-ID and code rules removed | `validator:VST3`: "the mask left an identity code", nothing printed and no log written; CTest's log free of the codes |
+| 3 | a restore ignoring the exact rows | `state:VST3` and `state:AU`: case a (115 of 220 to the bit), the corpus's edited sessions |
+| 4 | `overlay()` ignoring the locks | the interop case; the locked row's case in `round_trip_test.cpp` |
+
+### What it cost
+
+The gate grows by the validator (6.4 s), the two state hosts (6.6 s), pluginval's three block sizes (about 3 s) and the new cases. The first configure on a machine also downloads and builds the validator (13 s here).
+
+### What is still to see
+
+- **The validator on Linux and Windows.** The SDK's CMake and the validator have only been built on macOS. Version CI's first run (task 3) builds them with GCC 12 and MSVC. If either fails there, `BRUTALIS_VST3_VALIDATOR=OFF` or a local `BRUTALIS_VST3_VALIDATOR_EXECUTABLE` gets the build past it until that is fixed.
+- **A real host's restore** (which thread, and what it shows): task 4.
+- **pluginval's DPI test**, which v1.0.4 doesn't build: task 3.
 
 ## References
 

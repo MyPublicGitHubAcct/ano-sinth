@@ -27,6 +27,8 @@ option(BRUTALIS_ALLOW_ANY_COMPILER   "Allow a compiler other than the platform's
 option(BRUTALIS_PLUGINVAL            "Validate the built plugin with pluginval as a CTest test" ON)
 option(BRUTALIS_AUVAL               "Validate the built AU with auval as a CTest test (macOS; installs it temporarily)" ON)
 set(BRUTALIS_PLUGINVAL_EXECUTABLE "" CACHE FILEPATH "Use this pluginval binary instead of downloading the pinned release")
+option(BRUTALIS_VST3_VALIDATOR       "Validate the built VST3 with Steinberg's VST3 validator as a CTest test" ON)
+set(BRUTALIS_VST3_VALIDATOR_EXECUTABLE "" CACHE FILEPATH "Use this VST3 validator instead of building the pinned SDK's")
 
 # --- Language standard --------------------------------------------------------
 # The highest standard JUCE and Catch2 both support on every target compiler.
@@ -39,6 +41,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 include(AnoesisCompiler)
 include(AnoesisJuce)
 include(AnoesisPluginval)
+include(AnoesisVst3Validator)
 anoesis_check_platform_compiler()
 
 if(BRUTALIS_SANITIZERS AND BRUTALIS_TSAN)

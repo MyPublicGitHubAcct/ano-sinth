@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Anoesis Audio
 
-// The session through the AU's real entry points (M1.12 task 2, stage 1's
-// probe: docs/plugin/validators-and-state.md): what kAudioUnitProperty_ClassInfo
-// holds, a state restored into a new instance and saved again, a factory
-// preset selected as a host's preset menu does, every session in the corpus
-// restored through ClassInfo, a ClassInfo from another component, and a
-// restore while another thread renders or on the render thread itself.
-// Prints Markdown tables. Run by hand; changes nothing. The factory is
+// The session through the AU's real entry points (M1.12 task 2; stage 1's
+// probe, stage 2's checks: docs/plugin/validators-and-state.md#as-built): what
+// kAudioUnitProperty_ClassInfo holds, a state restored into a new instance and
+// saved again, a factory preset selected as a host's preset menu does and a
+// save before its block, every session in the corpus restored through
+// ClassInfo, a ClassInfo from another component, and a restore while another
+// thread renders or on the render thread itself. Prints Markdown tables and a
+// line per check; fails if any check does. Changes nothing. The factory is
 // registered in-process under a made-up description (au_host.hpp), so no
-// identity code is in any ClassInfo here, and none is printed.
+// identity code is in any ClassInfo here, and none is printed. CTest:
+// "state:AU".
 //
 // usage: au_state <bundle.component> <factory function> <tests/golden/sessions>
 
@@ -28,6 +30,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace au_host;
@@ -38,6 +41,17 @@ namespace
 namespace fs = std::filesystem;
 
 const CFStringRef stateKey = CFSTR("jucePluginState");
+
+/// The checks' results: a line for each, and how many failed.
+struct Checks
+{
+    int failed = 0;
+    void operator()(bool ok, const std::string& what)
+    {
+        std::printf("- %s: %s\n", ok ? "ok" : "FAILED", what.c_str());
+        failed += ok ? 0 : 1;
+    }
+};
 
 CFPropertyListRef saveOf(AudioUnit unit)
 {
@@ -215,11 +229,14 @@ std::string attributeOf(const std::vector<char>& state, const std::string& eleme
     return s.substr(start, s.find('"', start) - start);
 }
 
-/// A session with its seed's value taken out: a duplicate's must be the
-/// original's but for that.
+/// A session's XML with its seed's value taken out: a duplicate's must be
+/// the original's but for that. From the XML on: JUCE's header before it
+/// holds the XML's length, which a seed's digits change (a leading zero is
+/// not written).
 std::string withoutSeed(const std::vector<char>& state)
 {
     std::string s(state.begin(), state.end());
+    s.erase(0, std::min(s.find("<?xml"), s.size()));
     const auto at = s.find("<engine seed=\"");
     if (at != std::string::npos)
     {
@@ -241,7 +258,7 @@ std::string partOf(const std::vector<char>& state, const std::string& from, cons
     return s.substr(start, end == std::string::npos ? std::string::npos : end - start);
 }
 
-void printClassInfo()
+void printClassInfo(Checks& check)
 {
     std::printf("### Table 1: what ClassInfo holds\n\n| what | value |\n|---|---|\n");
     auto* unit = create();
@@ -273,6 +290,10 @@ void printClassInfo()
     AudioComponentInstanceDispose(again);
     std::printf("| restored into a new instance (status %d) and saved again | %s |\n", static_cast<int>(status),
                 bytesOf(resaved) == bytes ? "the same session bytes" : "different");
+    check(joined.contains("`jucePluginState`") && bytes.size() > 4 && std::string(bytes.data(), 4) == "VC2!",
+          "ClassInfo holds the session under jucePluginState");
+    check(status == noErr && bytesOf(resaved) == bytes,
+          "a new instance's ClassInfo, restored into another and saved again: the same session bytes");
     CFRelease(resaved);
 
     // A ClassInfo from another component: its subtype changed.
@@ -284,12 +305,13 @@ void printClassInfo()
     auto* target = create();
     const auto refused = restoreInto(target, other);
     std::printf("| a ClassInfo whose subtype is another component's | status %d |\n\n", static_cast<int>(refused));
+    check(refused != noErr, "a ClassInfo whose subtype is another component's: refused");
     AudioComponentInstanceDispose(target);
     CFRelease(other);
     CFRelease(state);
 }
 
-void printPresets()
+void printPresets(Checks& check)
 {
     std::printf("### Table 2: the factory presets\n\n| what | value |\n|---|---|\n");
     auto* unit = create();
@@ -305,6 +327,7 @@ void printPresets()
         first += (i == 0 ? "" : ", ") + text(p->presetName);
     }
     std::printf("| factory presets | %ld: %s, … |\n", static_cast<long>(n), first.c_str());
+    check(n == 512, "512 factory presets, the four sub-banks'");
     if (presets != nullptr)
     {
         CFRelease(presets);
@@ -315,14 +338,17 @@ void printPresets()
     AudioUnitGetProperty(unit, kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global, 0, &present, &size);
     std::printf("| preset 3 selected: the present preset | %d, %s |\n", static_cast<int>(present.presetNumber),
                 text(present.presetName).c_str());
+    const auto presetName = text(present.presetName);
+    check(present.presetNumber == 3 && !presetName.empty(), "preset 3 selected: the present preset");
     if (present.presetName != nullptr)
     {
         CFRelease(present.presetName);
     }
     const auto* state = saveOf(unit);
-    std::printf("| ClassInfo's `name` then | %s |\n",
-                text(static_cast<CFStringRef>(CFDictionaryGetValue(static_cast<CFDictionaryRef>(state), CFSTR("name"))))
-                    .c_str());
+    const auto savedName =
+        text(static_cast<CFStringRef>(CFDictionaryGetValue(static_cast<CFDictionaryRef>(state), CFSTR("name"))));
+    std::printf("| ClassInfo's `name` then | %s |\n", savedName.c_str());
+    check(savedName == presetName, "ClassInfo's name: the present preset's");
     AudioComponentInstanceDispose(unit);
     auto* b = create();
     restoreInto(b, state);
@@ -331,6 +357,7 @@ void printPresets()
     AudioUnitGetProperty(b, kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global, 0, &present, &size);
     std::printf("| restored into a new instance: the present preset | %d, %s |\n\n",
                 static_cast<int>(present.presetNumber), text(present.presetName).c_str());
+    check(text(present.presetName) == presetName, "restored into a new instance: the present preset's name");
     if (present.presetName != nullptr)
     {
         CFRelease(present.presetName);
@@ -339,7 +366,25 @@ void printPresets()
     CFRelease(state);
 }
 
-void printEdited()
+/// A new instance with factory preset `preset` selected and a block
+/// rendered: the preset's patch as a session holds it.
+std::vector<char> presetReference(int preset)
+{
+    auto* unit = create();
+    prepare(unit);
+    selectPreset(unit, preset);
+    AudioTimeStamp time{};
+    time.mFlags = kAudioTimeStampSampleTimeValid;
+    (void)renderBlock(unit, time);
+    AudioUnitUninitialize(unit);
+    const auto* state = saveOf(unit);
+    AudioComponentInstanceDispose(unit);
+    auto bytes = bytesOf(state);
+    CFRelease(state);
+    return bytes;
+}
+
+void printEdited(Checks& check)
 {
     std::printf("### Table 3: an edited state, restored\n\n"
                 "Every parameter at a random value by AudioUnitSetParameter (seed 0x5eed), a block rendered, then "
@@ -357,8 +402,12 @@ void printEdited()
         bool resavedSame = false;
         bool patchSame = false;
         bool bankSame = false;
+        bool patchIsPreset3 = false;
         std::string duplicate;
+        bool duplicateSame = false;
+        bool duplicateOwnSeed = false;
     };
+    const auto reference = partOf(presetReference(3), "<brutalis_preset", "<interface");
     std::array<Result, 3> results{};
     for (int c = 0; c < 3; ++c)
     {
@@ -392,6 +441,7 @@ void printEdited()
         r.patchSame =
             partOf(saved, "<brutalis_preset", "<interface") == partOf(resaved, "<brutalis_preset", "<interface");
         r.bankSame = partOf(saved, "<brutalis_bank", "") == partOf(resaved, "<brutalis_bank", "");
+        r.patchIsPreset3 = partOf(saved, "<brutalis_preset", "<interface") == reference;
         auto* dup = create();
         restoreInto(dup, resavedState);
         const auto* dupState = saveOf(dup);
@@ -399,6 +449,8 @@ void printEdited()
         r.duplicate = std::string{copy == resaved ? "the same bytes" : "differs"} + "; but for the seed (" +
                       attributeOf(copy, "engine", "seed") + " for " + attributeOf(resaved, "engine", "seed") + ") " +
                       (withoutSeed(copy) == withoutSeed(resaved) ? "the same" : "different");
+        r.duplicateSame = withoutSeed(copy) == withoutSeed(resaved);
+        r.duplicateOwnSeed = attributeOf(copy, "engine", "seed") != attributeOf(resaved, "engine", "seed");
         CFRelease(dupState);
         AudioComponentInstanceDispose(dup);
         CFRelease(resavedState);
@@ -416,6 +468,8 @@ void printEdited()
     };
     row("parameters", [](const Result& r) { return std::to_string(r.params); });
     row("the program the session holds (1-based)", [](const Result& r) { return r.program; });
+    row("the session's patch is",
+        [](const Result& r) { return std::string{r.patchIsPreset3 ? "preset 3's" : "the edits'"}; });
     row("bytes", [](const Result& r) { return std::to_string(r.bytes); });
     row("restore status", [](const Result& r) { return std::to_string(r.status); });
     row("restored values equal to those set, to the bit",
@@ -426,6 +480,25 @@ void printEdited()
         [](const Result& r) { return std::string{r.patchSame ? "yes" : "no"} + " / " + (r.bankSame ? "yes" : "no"); });
     row("restored while the saving instance is open (a duplicate)", [](const Result& r) { return r.duplicate; });
     std::printf("\n");
+
+    const auto& [edits, pending, loaded] = results;
+    check(edits.status == noErr && pending.status == noErr && loaded.status == noErr,
+          "every edited state: ClassInfo takes it");
+    check(edits.exact == edits.params && edits.params > 200, "a. every value set restored to the bit (" +
+                                                                 std::to_string(edits.exact) + " of " +
+                                                                 std::to_string(edits.params) + ")");
+    check(edits.program == "1.0" && !edits.patchIsPreset3, "a. the session holds program 1 and the edits");
+    check(edits.resavedSame, "a. restored and saved again: the same bytes");
+    check(pending.program == "4.0" && loaded.program == "4.0", "b, c. the session holds program 4 (1-based)");
+    check(pending.patchIsPreset3, "b. saved before the preset's block: the patch is preset 3's");
+    check(loaded.patchIsPreset3, "c. saved after it: the patch is preset 3's");
+    for (std::size_t c = 0; c < results.size(); ++c)
+    {
+        const auto name = std::string(1, static_cast<char>('a' + c));
+        check(results[c].patchSame, name + ". restored and saved again: the patch the same");
+        check(results[c].duplicateSame && results[c].duplicateOwnSeed,
+              name + ". a duplicate: the same session but for its seed, which is its own");
+    }
 }
 
 std::vector<char> readFile(const fs::path& path)
@@ -454,7 +527,7 @@ std::vector<std::pair<std::string, std::uint32_t>> expectedRows(const fs::path& 
     return rows;
 }
 
-void printCorpus(const fs::path& corpus)
+void printCorpus(const fs::path& corpus, Checks& check)
 {
     std::printf(
         "### Table 4: the session corpus through ClassInfo\n\n"
@@ -474,6 +547,7 @@ void printCorpus(const fs::path& corpus)
         }
     }
     std::ranges::sort(sessions);
+    check(sessions.size() >= 5, "the corpus: " + std::to_string(sessions.size()) + " sessions");
     for (const auto& path : sessions)
     {
         const auto* state = withBytes(blank, readFile(path));
@@ -501,9 +575,13 @@ void printCorpus(const fs::path& corpus)
         restoreInto(b, first);
         const auto* second = saveOf(b);
         AudioComponentInstanceDispose(b);
-        std::printf("| %s/%s | %d | %zu of %zu | %s |\n", path.parent_path().filename().string().c_str(),
-                    path.stem().string().c_str(), static_cast<int>(status), exact, rows.size(),
-                    bytesOf(first) == bytesOf(second) ? "the same bytes" : "different");
+        const auto name = path.parent_path().filename().string() + "/" + path.stem().string();
+        const bool again = bytesOf(first) == bytesOf(second);
+        std::printf("| %s | %d | %zu of %zu | %s |\n", name.c_str(), static_cast<int>(status), exact, rows.size(),
+                    again ? "the same bytes" : "different");
+        check(status == noErr && !rows.empty() && exact == rows.size(),
+              name + ": ClassInfo takes it, every row to the bit");
+        check(again, name + ": saved, restored and saved again, the same bytes");
         CFRelease(first);
         CFRelease(second);
         CFRelease(state);
@@ -602,7 +680,7 @@ Timing restoresWhileRendering(CFPropertyListRef state, int count, bool onRenderT
     return t;
 }
 
-void printWhileRendering()
+void printWhileRendering(Checks& check)
 {
     auto* unit = create();
     const auto* state = saveOf(unit);
@@ -633,6 +711,12 @@ void printWhileRendering()
         .count = 20,
         .onRender = true,
     };
+    struct Result
+    {
+        const char* what;
+        bool ok;
+    };
+    std::vector<Result> checks;
     for (const Case& c : {alone, mainThread, renderThread})
     {
         const auto t = restoresWhileRendering(state, c.count, c.onRender);
@@ -643,9 +727,19 @@ void printWhileRendering()
         std::printf("| %s | %zu | %.0f / %.0f | %.0f / %.0f | %d of %zu | %d |\n", c.name, t.restores.size(),
                     median(t.restores), maxOf(t.restores), median(t.blocks), maxOf(t.blocks), t.silentBlocks,
                     t.blocks.size(), t.notFinite);
+        checks.push_back(Result{
+            .what = c.name,
+            .ok = t.notFinite == 0 && std::cmp_equal(t.restores.size(), c.count) && t.blocks.size() >= 40,
+        });
     }
     std::printf("\n");
     CFRelease(state);
+    // The times are reported, not checked: in a parallel test run they are
+    // the machine's load as much as the plugin's.
+    for (const auto& r : checks)
+    {
+        check(r.ok, std::string{r.what} + ": every restore made, every sample finite");
+    }
 }
 
 int run(int argc, const char* const* argv)
@@ -659,13 +753,15 @@ int run(int argc, const char* const* argv)
     {
         return 1;
     }
+    Checks check;
     std::printf("## AU\n\n");
-    printClassInfo();
-    printPresets();
-    printEdited();
-    printCorpus(fs::path{argv[3]});
-    printWhileRendering();
-    return 0;
+    printClassInfo(check);
+    printPresets(check);
+    printEdited(check);
+    printCorpus(fs::path{argv[3]}, check);
+    printWhileRendering(check);
+    std::printf("%d failed\n", check.failed);
+    return check.failed == 0 ? 0 : 1;
 }
 
 } // namespace

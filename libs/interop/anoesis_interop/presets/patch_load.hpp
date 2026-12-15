@@ -160,6 +160,13 @@ public:
         return state.load(std::memory_order_acquire) == State::ready;
     }
 
+    /// A load no block has taken, laid over `patch`: each row and cell it
+    /// takes at the load's value, the rest (locked, or past the load's
+    /// sizes) as they are. True if one waits. What a save must hold: until a
+    /// block takes the load, the rows are the patch before it. Any thread,
+    /// while its owner keeps post() from running (its guard).
+    bool overlay(Patch& patch) const;
+
     /// The message thread: a load no block has taken is dropped, never
     /// applied (a session restored over it, a bank replaced under it). True
     /// if one was. Waits while the audio thread applies one: taken, it stays.

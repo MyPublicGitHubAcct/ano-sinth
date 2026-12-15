@@ -1,4 +1,4 @@
-# Plugin validation (pluginval and auval)
+# Plugin validation (pluginval, Steinberg's validator and auval)
 
 ## Why validate in a host
 
@@ -20,13 +20,14 @@ We pin **v1.0.4**, the latest stable release. The 2.0 betas were skipped. plugin
 ## How it is wired in
 
 - **Download.** [cmake/AnoesisPluginval.cmake](../../cmake/AnoesisPluginval.cmake) downloads the release zip for the current platform at configure time. It verifies the zip's **SHA-256** against hashes pinned in that file, then caches the binary in `.cache/pluginval/<version>/<platform>/` (gitignored). After the first configure, no further network access is needed. The macOS build is universal and notarized (Developer ID).
-- **Test.** [tests/pluginval/CMakeLists.txt](../../tests/pluginval/CMakeLists.txt) registers a CTest test, `pluginval:VST3`. It runs pluginval at **strictness 10** on the built `Brutalis.vst3`, labeled `pluginval`. JUCE stores the bundle path as a generator expression, so the test wraps it in `$<GENEX_EVAL:…>`. Without that wrapper, pluginval was handed the literal, unexpanded text.
+- **Test.** [tests/pluginval/CMakeLists.txt](../../tests/pluginval/CMakeLists.txt) registers a CTest test, `pluginval:VST3`. It runs pluginval at **strictness 10** on the built `Brutalis.vst3`, labeled `pluginval`. The test uses pluginval's default rates (44.1, 48 and 96 kHz) and its default block sizes (64 to 1024), plus **1, 37 and 4096**, the host blocks the invariants name (M1.12 task 2). JUCE stores the bundle path as a generator expression, so the test wraps it in `$<GENEX_EVAL:…>`. Without that wrapper, pluginval was handed the literal, unexpanded text.
 - **Where it runs.** Every route that runs tests runs pluginval, because it is an ordinary CTest test:
   - `ctest`
   - `cmake --workflow --preset debug` / `relwithdebinfo` / `release`
   - `tools/check.sh`
   - every Version CI test leg
-- **Logs** are written to `build/<preset>/tests/pluginval/logs/`.
+- **Logs.** One file, `build/<preset>/tests/pluginval/logs/pluginval-VST3.txt`, replaced each run (`--output-filename`).
+- **The seed** is random each run, as decided in M1.12 task 2. It is the log's first line (`Random seed: 0x…`), and `--random-seed <seed>` replays the run.
 
 ```sh
 ctest --preset debug -L pluginval          # only pluginval
@@ -38,6 +39,36 @@ ctest --preset debug -LE pluginval         # everything except pluginval
 | `BRUTALIS_PLUGINVAL` | ON | Registers the pluginval test. |
 | `BRUTALIS_PLUGINVAL_EXECUTABLE` | empty | Uses this binary instead of downloading one (for offline builds or a newer pluginval). |
 | `BRUTALIS_PLUGINVAL_STRICTNESS` | 10 | Strictness level, from 1 to 10. |
+
+## Steinberg's VST3 validator
+
+The VST3 SDK has its own host that checks a plugin against the specification: `validator`, in `public.sdk/samples/vst-hosting/validator`. It scans the classes, buses and parameters. It checks units and programs, state transitions, bus activation and arrangements, suspend and resume, and processing (threaded, silence flags, parameter flushes, variable block sizes). With `-e` it also tries every speaker arrangement on every bus: 537 tests in all. JUCE bundles only part of the SDK, without the validator, so it is built here. The SDK is MIT since 3.8 (`LICENSE.txt`, kept beside the built validator). We only build and run it. M1.12 task 2 decided all of this ([validators-and-state.md](../plugin/validators-and-state.md#as-built)).
+
+- **Download and build.** [cmake/AnoesisVst3Validator.cmake](../../cmake/AnoesisVst3Validator.cmake) pins the SDK's tag, **`v3.8.1_build_84`**. At the first configure it does the following:
+  - downloads the five GitHub tag archives the validator needs (`vst3sdk` and its submodules `vst3_base`, `vst3_pluginterfaces`, `vst3_public_sdk` and `vst3_cmake`, 13.5 MB);
+  - checks each against its pinned **SHA-256**;
+  - unpacks them into the SDK's folders;
+  - builds the `validator` target with the SDK's own CMake, using this build's generator and compilers.
+
+  On macOS the SDK's CMake wants Xcode's version from `xcodebuild` and stops without Xcode, so the module sets `XCODE_VERSION`; the command-line tools then build it. Only the validator and the license are kept, in `.cache/vst3sdk/<tag>/<platform>/` (gitignored), with the configure and build logs in `.cache/vst3sdk/<tag>/`. That takes about 13 s once; later configures use the cached validator.
+- **Test.** [tests/vst3validator/CMakeLists.txt](../../tests/vst3validator/CMakeLists.txt) registers `validator:VST3`, labeled `pluginval` with pluginval. It runs [tools/vst3-validator-test.cmake](../../tools/vst3-validator-test.cmake) (`cmake -P`, so no shell is needed on Windows). The script runs the validator with `-e` on the built VST3 and fails if the validator does. The masked output goes to `build/<preset>/tests/vst3validator/validator-VST3.txt`, replaced each run, and to the screen. About 6 s in debug.
+- **The identity codes stay out of its output.** The validator prints each class ID, and JUCE builds the class IDs from the manufacturer and plugin codes, as hex.
+  - CTest passes the codes in the environment, as for auval.
+  - The script masks every class ID (32 hex digits, or a dashed GUID) as `<class ID>`. It then masks any code left: as a word, and as hex in either byte order, whole or split by a dash. "Brutalis" stays readable.
+  - It then searches for every one of those forms. **If one is left, it prints nothing and fails**, naming the mask as what to fix.
+- **Why not through pluginval** (`--vst3validator`, which v1.0.4 has): pluginval prints the validator's output unmasked when it fails. The separate test also names the failing validator.
+
+```sh
+ctest --preset debug -R validator:VST3                       # only Steinberg's validator
+ctest --preset debug -L pluginval                            # it and pluginval
+BRUTALIS_MANUFACTURER_CODE=… BRUTALIS_PLUGIN_CODE=… \
+  cmake -DVALIDATOR=<validator> -DPLUGIN=<Brutalis.vst3> -P tools/vst3-validator-test.cmake   # by hand
+```
+
+| Option | Default | Effect |
+|---|---|---|
+| `BRUTALIS_VST3_VALIDATOR` | ON | Registers `validator:VST3`, building the validator at configure if it isn't cached. |
+| `BRUTALIS_VST3_VALIDATOR_EXECUTABLE` | empty | Uses this validator instead of building the pinned SDK's (offline builds, or a platform where the SDK doesn't build yet). |
 
 ## auval (Audio Units, macOS)
 
@@ -119,12 +150,35 @@ CMake passes each host the project's version. Neither prints an identity code. B
 ctest --preset debug -L contract       # only the contract hosts
 ```
 
+## The state hosts
+
+Two more hosts, from M1.12 task 2 ([validators-and-state.md](../plugin/validators-and-state.md#as-built)), take the session through each format's real entry points. Each prints its tables and a line per check, and fails if any check does:
+
+- **`state:VST3`** ([vst3_state.cpp](../../tests/plugin/hosts/vst3_state.cpp)) restores as a host does: the component's `setState()`, then the controller's `setComponentState()`. It checks:
+  - a new and an edited state, restored and saved again as the same bytes, with every value to the bit;
+  - a save made after program 3 is selected on the controller, before its block and after it: both hold program 3's patch;
+  - a duplicate: the same session but for its seed;
+  - every session in [tests/golden/sessions/](../../tests/golden/sessions/), with every row read back through the controller to the bit;
+  - restores while another thread processes, and on the processing thread: every sample finite.
+- **`state:AU`** ([au_state.cpp](../../tests/plugin/hosts/au_state.cpp), macOS) checks the same through `kAudioUnitProperty_ClassInfo` and `PresentPreset`, plus:
+  - the 512 factory presets;
+  - the present preset's name kept;
+  - another component's ClassInfo refused.
+
+  It registers the factory in-process like `offsets:AU`.
+
+Both are labeled `state` and, like the others, are skipped in sanitizer builds.
+
+```sh
+ctest --preset debug -L state          # only the state hosts
+```
+
 ## What is not covered (yet)
 
 - **Sanitizer builds** (`asan`, `tsan`) skip pluginval, auval and the offset hosts. An ASan-instrumented plugin can't be loaded into a host that wasn't built with ASan: the ASan runtime has to be present from process start.
 - **AU through pluginval.** pluginval validates the VST3 only. auval covers the AU, and the processing code behind the two formats is the same.
-- **Steinberg's VST3 validator.** pluginval can call it (`--vst3validator`), but the VST3 SDK's validator isn't built here. Consider adding it with M1.12.
-- **Random seed.** pluginval uses a different random seed each run and prints it in the log. To reproduce a failure, rerun with `--random-seed <seed>`.
+- **Steinberg's validator on Linux and Windows.** It has only been built on macOS. Version CI (M1.12 task 3) is the first to build the SDK with GCC 12 and MSVC.
+- **pluginval's DPI, allocation, larger-block and editor-stress tests.** They are in pluginval's source, but v1.0.4's build leaves them out. M1.12 task 3 decides how to get the DPI test.
 
 ## Evidence that it works (2026-11-13)
 
@@ -145,8 +199,15 @@ auval:
 2. Download the three release zips and replace the three SHA-256 values: `shasum -a 256 pluginval_*.zip`.
 3. Run `tools/check.sh`. Old cached versions in `.cache/pluginval/` can be deleted.
 
+## Bumping the VST3 SDK
+
+1. Update `ANOESIS_VST3_SDK_TAG` in `cmake/AnoesisVst3Validator.cmake`.
+2. Download each of the five archives twice (`https://github.com/steinbergmedia/<repo>/archive/refs/tags/<tag>.tar.gz`). Check that the two downloads' hashes agree, then replace the five SHA-256 values.
+3. Run `tools/check.sh`. Old tags in `.cache/vst3sdk/` can be deleted.
+
 ## References
 
+- The VST3 SDK's validator: `public.sdk/samples/vst-hosting/validator` in [vst3_public_sdk](https://github.com/steinbergmedia/vst3_public_sdk), and Steinberg's [VST 3 developer portal](https://steinbergmedia.github.io/vst3_dev_portal/).
 - pluginval README and the [testing-plugins guide](https://github.com/Tracktion/pluginval/blob/develop/docs/Testing%20plugins%20with%20pluginval.md).
 - Apple: `man auval`, and "Audio Unit Programming Guide" (validation section).
 - JUCE `AudioProcessor` documentation on thread safety and state (`external/JUCE/modules/juce_audio_processors_headless`).
