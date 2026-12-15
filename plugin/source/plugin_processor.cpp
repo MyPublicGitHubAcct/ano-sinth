@@ -8,6 +8,7 @@
 #include "amp_link.hpp"
 #include "brutalis_info.hpp"
 #include "engine_midi.hpp"
+#include "host_contract.hpp"
 #include "menu_keys.hpp"
 #include "midi_control.hpp"
 #include "preset_layout.hpp"
@@ -576,6 +577,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         e.kind = anoesis::dsp::engine::EventKind::tempo;
         e.bpm = *bpm;
         feed.add(0, e);
+        hostBpm.store(*bpm, std::memory_order_relaxed);
         ++tempoCount;
     }
 
@@ -711,7 +713,22 @@ bool PluginProcessor::isMidiEffect() const
 
 double PluginProcessor::getTailLengthSeconds() const
 {
-    return 0.0;
+    // The current patch's own tail (M1.12 task 1, decided 2026-12-14;
+    // docs/plugin/host-contract.md#as-built): from the rows as they are now,
+    // each output the tail reads through its law, at the tempo the host last
+    // gave. Any thread: the rows and the tempo are atomics; no allocation.
+    TailPatch patch;
+    for (const auto& o : parameterTable().outputs)
+    {
+        if (!TailPatch::reads(o.param))
+        {
+            continue;
+        }
+        const float a = binding.parameter(static_cast<std::size_t>(o.a)).value();
+        const float b = o.b >= 0 ? binding.parameter(static_cast<std::size_t>(o.b)).value() : 0.0f;
+        patch.set(o.param, o.index, o.law(a, b));
+    }
+    return tailSeconds(patch, hostBpm.load(std::memory_order_relaxed));
 }
 
 // ---------------------------------------------------------------------------

@@ -7,7 +7,7 @@ Validation work (M1.12) checks the plugin where users meet it: through the VST3,
 
 This guide is the validation-specific part of the process. Read [the common process](component-process.md) and [the interop guide](interop.md) first; this guide doesn't repeat them.
 
-Begun 2026-12-14 from M1.12 task 1's stage 1 ([host-contract.md](../plugin/host-contract.md)). Each later task adds to it.
+Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.md)): stage 1's probes, and stage 2's checks built from them. Each later task adds to it.
 
 ## Step 1 for validation: where the evidence is
 
@@ -43,13 +43,18 @@ The question was whether a host's offline render reaches the engine's render ove
 
 ## Things to watch out for
 
-- **A probe's output is a report, not a test.** Stage 2 turns each finding into a check that fails when broken.
+- **A probe's output is a report, not a test.** Stage 2 turns each finding into a check that fails when broken. M1.12 task 1's probes kept their reports and gained the checks, so the evidence and the test are one run (`ctest -L contract --output-on-failure`, or the host run by hand).
+- **A bound needs both edges tested.** "Never under" alone passes for a tail of an hour. Test "no more than twice" as well (with a small absolute allowance for patches that stop at once), or a bound can drift far from the sound without failing.
+- **Long renders and the gate.** The gate runs its tests one at a time. A tail that scales with a knob (the delay's with its time) can be tested at a tenth of it, and the full one run by hand as a hidden case (`[.][tail-bound]`).
+- **Each term of a model needs a case that only it decides.** A bound checked against a few patches passes with a term removed if none of them needs it. M1.12 task 1's reverb-through-the-delay term outlasts both effects alone only when the two fall at one rate, and no patch did until break 8 passed the tests; a patch at that rate was added, and the break then failed.
 - **Debug timings mislead:** the debug build prepares in 17–66 ms, relwithdebinfo in 1–3 ms.
 
 ## Pitfalls
 
 | Pitfall | What happened | How it was found | The fix |
 |---|---|---|---|
+| **Serial tails added** | The tail first added the reverb's time to the delay's. That never fell short, but it reported more than twice the engine's time for the patches with both on at short settings. | The bound test's "no more than twice" check, on the effects and everything patches. | Model the reverb feeding the delay: the slower decay of the two, plus the overlapping echoes (host-contract.md, as built). |
+| **A term no patch needed** | Removing the reverb-through-the-delay term passed every test: each patch's tail was decided by one effect alone. | A deliberate break (break 8) that passed. | A patch with the reverb's rate set to the delay's per-echo fall (Size 0.83 against 0.1 s at Feedback 100 %), measured 15.25 s against the 14.65 s the break would report. |
 | **A flag that isn't a setup** | VST3's `process()` carries an offline flag that JUCE passes on every block; the factor follows only `setupProcessing()`. | The probe's "flagged offline only" render matched the real-time one. | None needed: the SDK sets the mode in `setupProcessing()`. Recorded so no one prepares on the audio thread to "fix" it. |
 
 ## Checklist (stage 1)
@@ -59,3 +64,11 @@ The question was whether a host's offline render reaches the engine's render ove
 - [ ] Every way a host can ask, not only the usual one.
 - [ ] Timings in relwithdebinfo.
 - [ ] The demo's questions in the inventory, for the project owner.
+
+## Checklist (stage 2)
+
+- [ ] Each finding a check in the probe, or in process where the format adds nothing, labeled so the gate runs it.
+- [ ] Each check made to fail by a deliberate break, built alone, restored and touched afterwards; each term of a computed value broken too, with a case added for any break that passes.
+- [ ] A computed value checked against the engine on both edges: never under, and not far over.
+- [ ] The gate's added time measured; long cases scaled down, with the full ones hidden and run by hand.
+- [ ] The report's numbers recorded in the write-up's as built.

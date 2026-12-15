@@ -1694,8 +1694,8 @@ Common setup: the demo in REAPER on macOS (the project owner's host), its FX win
 | # | Question | Working hypothesis | Measurement that settles it |
 |---|---|---|---|
 | PT1 | What latency does it report? | **0.** *Ours: 0 (decided 2026-11-30, CN1).* | REAPER's FX window title shows the plugin's PDC when it is non-zero; read it, at 44.1 and 96 kHz, with every effect off and on. |
-| PT2 | Does a render keep its reverb and delay tails after the last note? | **Yes, by the host's own tail setting.** *Ours: the decision of M1.12 task 1.* | Render a region ending with a note into a long reverb, with REAPER's render "tail" off: is the tail cut at the region's end? |
+| PT2 | Does a render keep its reverb and delay tails after the last note? | **Yes, by the host's own tail setting.** *Ours: the current patch's own tail, computed when the host asks (M1.12 task 1, 2026-12-14).* | Render a region ending with a note into a long reverb, with REAPER's render "tail" off: is the tail cut at the region's end? |
 | PT3 | Which outputs does it offer: stereo only, or more? | **One stereo output.** *Ours: so.* | REAPER's plug-in pin connector (the "2 in 2 out" button) for the VST3. |
 | PT4 | Does a render use the render oversampling setting in every host? | **Yes.** | Set real-time 1× and render 16×; render a bright patch at a high note and compare its aliasing with a real-time recording of the same. |
 | PT5 | How do REAPER's browser and Logic's file it (VST3 category, AU type)? | **Instrument, Synth; an AU instrument.** | Read the category columns. |
-| PT6 | Does it show the CPU it uses? | **No**; it shows its voices (the Voices readout). *Ours: the decision of M1.12 task 1.* | Look over the editor and its menus. |
+| PT6 | Does it show the CPU it uses? | **No**; it shows its voices (the Voices readout). *Ours: no CPU readout (M1.12 task 1, 2026-12-14).* | Look over the editor and its menus. |

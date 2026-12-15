@@ -683,6 +683,9 @@ private:
     anoesis::interop::TransportReader transport;   ///< the audio thread's
     ResetFade fade;
     std::atomic<bool> resetPending{false};
+    /// The tempo the host last gave, for the tail (getTailLengthSeconds()):
+    /// written before each block that has one, read on any thread.
+    std::atomic<double> hostBpm{120.0};
     std::size_t tempoCount = 0;
     std::size_t resetCount = 0;
     TransportCounts counts;

@@ -49,6 +49,9 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.11 task 5, stage 2: the browser, the menus and the settings page as
     # decided (docs/gui/browser.md#as-built).
     browser_test.cpp
+    # M1.12 task 1, stage 2: the plugin's contract with the host as decided
+    # (docs/plugin/host-contract.md#as-built).
+    host_contract_test.cpp
     # M1.12 task 1, stage 1: the plugin's contract with the host, measured in
     # process (docs/plugin/host-contract.md).
     contract_report.cpp

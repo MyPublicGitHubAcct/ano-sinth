@@ -96,6 +96,29 @@ Both are labeled `offsets`, so every route that runs tests runs them, `tools/che
 ctest --preset debug -L offsets        # only the offset hosts
 ```
 
+## The contract hosts
+
+Two more hosts, from M1.12 task 1 ([host-contract.md](../plugin/host-contract.md#as-built)), check what a host reads from the built plugin against the decided contract. Each prints a report (Markdown tables) and one line per check, and fails if any check does:
+
+- **`contract:VST3`** ([vst3_contract.cpp](../../tests/plugin/hosts/vst3_contract.cpp)) checks:
+  - the class's category, name, vendor, `Instrument|Synth` and version;
+  - the buses, and the arrangements accepted and refused;
+  - latency 0 and a finite tail at three rates;
+  - each way a host asks for an offline render, against the real-time and set-up-offline renders;
+  - the tail growing when automation turns the reverb on.
+- **`contract:AU`** ([au_contract.cpp](../../tests/plugin/hosts/au_contract.cpp), macOS) checks the same through the AU:
+  - the Info.plist's type, name and version;
+  - the channel configuration and buses, with mono refused;
+  - latency, tail and offline renders, with `OfflineRender` set before or after initialising.
+
+  It registers the factory in-process like `offsets:AU`.
+
+CMake passes each host the project's version. Neither prints an identity code. Both are labeled `contract` and, like the others, are skipped in sanitizer builds.
+
+```sh
+ctest --preset debug -L contract       # only the contract hosts
+```
+
 ## What is not covered (yet)
 
 - **Sanitizer builds** (`asan`, `tsan`) skip pluginval, auval and the offset hosts. An ASan-instrumented plugin can't be loaded into a host that wasn't built with ASan: the ASan runtime has to be present from process start.

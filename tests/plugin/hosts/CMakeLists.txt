@@ -27,8 +27,9 @@ add_test(NAME "offsets:VST3"
     COMMAND vst3_offsets "$<GENEX_EVAL:$<TARGET_PROPERTY:brutalis_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>")
 set_tests_properties("offsets:VST3" PROPERTIES TIMEOUT 120 LABELS "offsets")
 
-# The contract probes (M1.12 task 1, stage 1; docs/plugin/host-contract.md):
-# what a host reads from the built plugin. Reports, run by hand; no test.
+# The contract hosts (M1.12 task 1; docs/plugin/host-contract.md#as-built):
+# what a host reads from the built plugin, checked against the decided
+# contract, each with its report. CTest label "contract".
 add_executable(vst3_contract vst3_contract.cpp)
 target_compile_features(vst3_contract PRIVATE cxx_std_23)
 target_include_directories(vst3_contract SYSTEM PRIVATE "${vst3_sdk}")
@@ -38,6 +39,10 @@ if(APPLE)
 elseif(UNIX)
     target_link_libraries(vst3_contract PRIVATE ${CMAKE_DL_LIBS})
 endif()
+add_test(NAME "contract:VST3"
+    COMMAND vst3_contract "$<GENEX_EVAL:$<TARGET_PROPERTY:brutalis_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
+            "${PROJECT_VERSION}")
+set_tests_properties("contract:VST3" PROPERTIES TIMEOUT 120 LABELS "contract")
 
 if(APPLE)
     add_executable(au_offsets au_offsets.cpp)
@@ -51,9 +56,13 @@ if(APPLE)
                 "${BRUTALIS_AU_EXPORT_PREFIX}Factory")
     set_tests_properties("offsets:AU" PROPERTIES TIMEOUT 120 LABELS "offsets")
 
-    # The AU contract probe (M1.12 task 1, stage 1): a report, run by hand.
+    # The AU contract host (M1.12 task 1): its checks and report.
     add_executable(au_contract au_contract.cpp)
     target_compile_features(au_contract PRIVATE cxx_std_23)
     anoesis_set_warnings(au_contract)
     target_link_libraries(au_contract PRIVATE "-framework AudioToolbox" "-framework CoreFoundation")
+    add_test(NAME "contract:AU"
+        COMMAND au_contract "$<GENEX_EVAL:$<TARGET_PROPERTY:brutalis_AU,JUCE_PLUGIN_ARTEFACT_FILE>>"
+                "${BRUTALIS_AU_EXPORT_PREFIX}Factory" "${PROJECT_VERSION}")
+    set_tests_properties("contract:AU" PROPERTIES TIMEOUT 120 LABELS "contract")
 endif()

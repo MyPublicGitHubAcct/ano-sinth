@@ -82,6 +82,7 @@ ctest --preset debug -R "<test name>"   # run matching tests
 ctest --preset debug -L pluginval       # validate the built VST3 with pluginval (strictness 10)
 ctest --preset debug -L auval           # validate the built AU with auval -strict (installs it temporarily)
 ctest --preset debug -L offsets         # the offset hosts: automation at its sample through the VST3 and AU shims
+ctest --preset debug -L contract        # the contract hosts: what a host reads (tail, latency, buses, offline) through VST3 and AU
 tools/format.sh                         # clang-format 23 (--check to verify only)
 tools/tidy.sh build/debug               # clang-tidy 23 (after a build)
 tools/check-identity-leak.sh            # no private codes in tracked files/commits
