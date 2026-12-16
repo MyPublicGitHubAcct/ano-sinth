@@ -53,6 +53,7 @@
 #include <iostream>
 #include <limits>
 #include <numbers>
+#include <ranges>
 #include <span>
 #include <sstream>
 #include <string>
@@ -644,9 +645,9 @@ void reportStability()
             const auto yd = render(d, silence);
             const auto subnormals =
                 std::ranges::count_if(yd, [](float v) { return std::fpclassify(v) == FP_SUBNORMAL; });
-            const auto nonZero = std::ranges::find_last_if(yd, [](float v) { return v != 0.0f; });
-            const auto silentFrom =
-                static_cast<double>(nonZero.empty() ? 0 : std::distance(yd.begin(), nonZero.begin()) + 1) / rate;
+            const auto backwards = std::views::reverse(yd);
+            const auto lastNonZero = std::ranges::find_if(backwards, [](float v) { return v != 0.0f; });
+            const auto silentFrom = static_cast<double>(std::distance(lastNonZero, backwards.end())) / rate;
             std::cout << "| " << label(warm, factor) << " | " << fixed(a, 2) << " | " << fixed(b, 2) << " | "
                       << fixed(cPeak, 2) << " | " << subnormals << " | " << fixed(silentFrom, 2) << " s |\n";
         }

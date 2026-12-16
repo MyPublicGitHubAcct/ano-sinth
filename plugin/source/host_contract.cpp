@@ -163,7 +163,8 @@ struct Delay
 
 bool TailPatch::reads(Param p) noexcept
 {
-    return std::ranges::contains(tailParams, p);
+    // Not ranges::contains: libstdc++ 12 lacks it (tools/check-portability.sh).
+    return std::ranges::find(tailParams, p) != tailParams.end();
 }
 
 void TailPatch::set(Param p, std::size_t index, float value) noexcept

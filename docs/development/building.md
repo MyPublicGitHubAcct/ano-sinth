@@ -85,6 +85,7 @@ Plugins are not copied into the system plugin folders automatically (`COPY_PLUGI
 | `BRUTALIS_REQUIRE_REAL_IDENTITY` | OFF (ON in `release`) | Fails configure if a placeholder identity value is in use. |
 | `BRUTALIS_ALLOW_ANY_COMPILER` | OFF | Turns the standard-compiler check into a warning. |
 | `BRUTALIS_PLUGINVAL` | ON | Validates the built VST3 with pluginval as a CTest test. The pinned binary is downloaded on the first configure; see [plugin-validation.md](plugin-validation.md). |
+| `BRUTALIS_PLUGINVAL_VERSION` | 2.0.0-beta3; 1.0.4 on Linux | The pluginval release to download and run, one of the two pinned. |
 | `BRUTALIS_PLUGINVAL_EXECUTABLE` | empty | Uses a local pluginval binary instead of downloading one (offline builds). |
 | `BRUTALIS_VST3_VALIDATOR` | ON | Validates the built VST3 with Steinberg's VST3 validator as a CTest test. The pinned VST3 SDK is downloaded and its validator built on the first configure; see [plugin-validation.md](plugin-validation.md#steinbergs-vst3-validator). |
 | `BRUTALIS_VST3_VALIDATOR_EXECUTABLE` | empty | Uses a local validator instead of building the pinned SDK's (offline builds). |
@@ -103,7 +104,7 @@ The *language* level is C++23 everywhere. *Library* support differs by platform:
 - On Linux, the Ubuntu 22.04 baseline means GCC 12's libstdc++.
 - On macOS, a 12.0 deployment target means some newer libc++ features are unavailable at run time, and the compiler reports them as availability errors.
 
-Linux and Windows are compiled only in Version CI, so "compiles on my Mac" proves nothing about GCC 12 or MSVC until then. Avoid newer library features unless you know libstdc++ 12 and MSVC support them. Raise the standard when JUCE, Catch2, and all three compilers support the next one.
+Linux and Windows are compiled only in Version CI, so "compiles on my Mac" proves nothing about GCC 12 or MSVC until then. Avoid newer library features unless you know libstdc++ 12 and MSVC support them. [tools/check-portability.sh](../../tools/check-portability.sh), which `tools/check.sh` runs, fails on the named parts libstdc++ 12 lacks (`std::ranges::contains`, `std::views::zip`, `<print>`, `<format>` and others). It can't see what MSVC lacks, or a part with no name of its own. Raise the standard when JUCE, Catch2, and all three compilers support the next one.
 
 ## Platform baselines (decision D8)
 

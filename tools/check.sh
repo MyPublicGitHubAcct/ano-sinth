@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # The local gate: run this before every commit (macOS, for now).
 # It configures, builds, and runs all tests (including pluginval on the built
-# VST3, auval on the AU, which is installed temporarily, and the offset hosts), then runs clang-tidy, the format check, the identity-leak check,
-# and the no-published-builds check.
+# VST3, auval on the AU, which is installed temporarily, the hosts, and the
+# editor in windows it opens on this desktop), then runs clang-tidy, the format
+# check, the identity-leak check, the no-published-builds check, and the search
+# for library parts GCC 12 lacks.
 # It stops at the first failure.
 #
 #   tools/check.sh          debug build + tests, tidy, format, leak check, publish check
@@ -52,5 +54,8 @@ tools/check-identity-leak.sh
 
 step "No published builds"
 tools/check-no-published-builds.sh
+
+step "Portability: library parts GCC 12 lacks"
+tools/check-portability.sh
 
 printf '\nAll checks passed.\n'

@@ -7,7 +7,7 @@ M1.12 task 3: what the plugin is on Linux and Windows, which only Version CI bui
 - **The prototype:** Steinberg's validator rebuilt as Linux needs it; the project's own code compiled for C++23 features GCC 12 lacks; pluginval 2.0.0-beta3 on the plugin; a hidden report that opens the editor in a window on the desktop ([window_report.cpp](../../tests/plugin/window_report.cpp)).
 - **What it measured**, **the recommendations** for the project owner, and what stage 2 needs.
 
-**Status:** stage 1 done (2026-12-15): the evidence gathered and the candidates measured, but for the version run itself, which the project owner starts (below). The project owner chose every recommendation on 2026-12-15, the five choices included ([the decision](#the-project-owners-decision-2026-12-15)).
+**Status:** stage 1 done (2026-12-15): the evidence gathered and the candidates measured, but for the version run itself, which the project owner starts (below). The project owner chose every recommendation on 2026-12-15, the five choices included ([the decision](#the-project-owners-decision-2026-12-15)). Stage 2 built them the same day ([as built](#as-built)). **Still open:** the version run, then 0.2.0 and its tag.
 
 ## Theory
 
@@ -254,7 +254,7 @@ The four automated rows are Cutoff A, Resonance A, Osc A1 Volume and Mix A, all 
 - **pluginval 2.0.0-beta3 passes the plugin at strictness 10**, its allocation, stress and state tests included. It is a beta; its DPI test is Windows only.
 - **The popups don't wear the theme:** MENU, every control's menu and the popup of 128 draw in JUCE's stock V4 colours, dark slate on a light design, because a top-level popup's LookAndFeel isn't its target's. The headless tests checked `ThemeLook`'s colours and the menus' entries, never a popup.
 - **The popups' size is right:** each follows the editor's zoom to the hundredth, and the popup of 128 keeps its four columns of 32, fitting this display at 200 %.
-- **A popup outlives the editor that opened it** while the mouse is over it: JUCE 9.0.5 never closes a popup for its target's deletion. Its choice runs nothing (`withDeletionCheck`). It would draw with the editor's LookAndFeel if it had it (the first finding's fix), which dies with the editor.
+- **A popup outlives the editor that opened it** while the mouse is over it: JUCE 9.0.5 never closes a popup for its target's deletion. Its choice runs nothing (`withDeletionCheck`; *corrected in stage 2: one made just before the editor closes did run, on the deleted editor, [as built](#as-built)*). It would draw with the editor's LookAndFeel if it had it (the first finding's fix), which dies with the editor.
 - **The accessibility tree is complete and flat:** 174 handlers, every showing control reached with its title and value, none hidden reached, the zoom followed. **Eight have no title**, among them the display line, which is static text with neither title nor value: a screen reader reads nothing of the touched control's name and value, only a notice's description. The editor itself has no title.
 - **VoiceOver's press on MENU works**, through `triggerClick()`, 14–35 ms later.
 - **The file chooser is safe to close the editor under:** the panel closes, the modal state is released, the answer never runs, in relwithdebinfo and under ASan, and the session is unchanged. The editor's member order is safe because JUCE clears the answer before closing the panel.
@@ -300,6 +300,81 @@ The project owner chose every recommendation, the five choices included (Decisio
 - **The chooser (9): nothing to change**, its case kept as a test.
 - **The window checks (10): a `window` label, run by `tools/check.sh` and CTest, macOS only**; the CPU stays a hidden report.
 - **Focus, hover and the Standalone (11, 12): by hand in task 4.**
+
+## As built
+
+Stage 2 (2026-12-15) built the decision, but for the version run, which the project owner starts. The window tests came first: six of the seven failed on the code as it was, each for what it was written to catch. The seventh, the file chooser, passed, as stage 1 said it would. Each fix was then undone on its own, and each time a test failed ([below](#the-breaks)).
+
+**Two things differ from the decision or from stage 1:**
+
+- **pluginval on Linux stays at 1.0.4.** The decision was 2.0.0-beta3 on every platform. Its Linux binary needs glibc 2.38, and Ubuntu 22.04, the minimum Linux (D8) and the CI runner, has 2.35, so it can't start there. The DPI test that the beta was chosen for runs only on Windows, so nothing decided is lost but the beta's allocation and stress tests on Linux. macOS runs those in every gate.
+- **A popup's choice could run after the editor was gone.** Stage 1 found that a popup left open by a closed editor "runs nothing (`withDeletionCheck`)". That holds for a choice made after the editor closes. It doesn't for one made just before. JUCE checks the target when the popup closes, then delivers the choice by the message loop, and an editor deleted in between had its menu's action run on it. In the test the program changed from 0 to 41 through a deleted editor.
+
+### Before the version run
+
+- **The SDK** is configured with `SMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF` ([AnoesisVst3Validator.cmake](../../cmake/AnoesisVst3Validator.cmake)), so Linux needs neither GTK 3 nor gtkmm.
+- **The three lines** use what GCC 12 has: `std::ranges::find(...) != end()` in [host_contract.cpp](../../plugin/source/host_contract.cpp), and `std::ranges::find_if` over `std::views::reverse` in the two tests.
+- **The guard**, [check-portability.sh](../../tools/check-portability.sh), is the gate's last step. It searches `libs/`, `plugin/` and `tests/` for the library parts libstdc++ 12 lacks: headers (`<print>`, `<format>`, `<flat_map>`), `std::ranges` algorithms, views, and `std::format`, `std::generator` and others. It skips comments and finds a name split over lines. Before the fixes it failed on exactly the three known lines. It is a list, so it can't find a part nobody put on it, and it knows nothing of MSVC.
+
+### pluginval
+
+[AnoesisPluginval.cmake](../../cmake/AnoesisPluginval.cmake) pins both versions by SHA-256 for three platforms, and `BRUTALIS_PLUGINVAL_VERSION` picks one. A version with no hash stops configure. pluginval appends to the log it is given, though task 2 recorded the log as replaced each run; a CTest fixture now removes it first.
+
+### The popups
+
+- **Their look.** `showMenu()` ([menu.cpp](../../libs/gui/anoesis_gui/menus/menu.cpp)) and the control menus' own popup ([controls.cpp](../../libs/gui/anoesis_gui/controls/controls.cpp)) set the target's LookAndFeel on the menu.
+- **Their life.** The editor's destructor calls `PopupMenu::dismissAllActiveMenus()`, and `showMenu()`'s callback holds a `SafePointer` to the target and does nothing once it is gone. `dismissAllActiveMenus()` closes every Brutalis popup in the process, so closing one instance's editor also closes a menu open in another's.
+
+### The tooltip
+
+`ThemeLook` gives it the LCD's background and text and a panel's edge, and paints the corners that JUCE leaves clear. The `TooltipWindow` is the design's child, so the zoom scales it.
+
+### The accessibility tree
+
+- **Titles:** the editor is "Brutalis", the display line "Display", the readouts "Voices" (value "3 of 16"), the meter "Output level" (value "left -12 dB, right 0 dB over"). The program browser and the settings page had none either, which stage 1 missed because it read the tree with both closed: they are "Programs" and "Settings".
+- **The display line's value** is what it shows: its left text, then the notice or the touched control's name and value.
+- **Ignored or left out:** the design, the browser line, an untitled panel, the resize corner and the keyboard. A screen reader can't play the keyboard, which is also how it was before (no title and no action).
+- The read-only values come from one part, [read_only_text.hpp](../../libs/gui/anoesis_gui/displays/read_only_text.hpp).
+
+### The window tests
+
+[window_test.cpp](../../tests/plugin/window_test.cpp) has seven cases, labelled `window` in CTest, run one at a time, macOS only: the tree, with the browser and settings pages open too; MENU pressed through its handler at 100 % and 150 %; the popup of 128 and a control's own; the editor closed under a popup and just after a choice; a choice with and without its target; the chooser; the tooltip at 100 % and 150 %. They share their helpers with the report ([window_support.hpp](../../tests/plugin/window_support.hpp)). They passed 25 runs in a row in debug.
+
+**One needed the sanitizer to show its flaw.** MENU's case first polled for the popup between turns of the message loop, and failed under ThreadSanitizer in 5 runs of 12. JUCE closes a popup the mouse isn't over at its timer's next tick, 50 ms on, and one turn of the loop delivers up to four messages. In a slow build the popup opened and closed within a single turn, so the poll never saw it. The test now queues a message right behind the click and reads the popup there: seen 24 times of 24, six of them gone by the end of the turn.
+
+### The breaks
+
+Each changed one thing, was built alone, and failed at least one test. The tree was then restored and passed.
+
+| # | break |
+|---|---|
+| 1, 2 | the popup's LookAndFeel not set, in `showMenu()` and in a control's menu |
+| 3 | the editor leaving its popups open |
+| 4 | a choice run without checking its target |
+| 5, 6, 7 | the tooltip the editor's child; in JUCE's colours; its corners unpainted |
+| 8, 9 | the resize corner accessible; an untitled panel not ignored |
+| 10, 11, 12 | the display line without its value; the readouts untitled; the settings page untitled |
+
+### What the sanitizers found
+
+ThreadSanitizer reported no race. The gate's ASan and UBSan run failed three tests, none of them touched by this task. They date from M1.10 and M1.11:
+
+- **A NaN written to the settings file.** JUCE casts a number to `int` to write it, which is undefined for a NaN. A test saves one on purpose as the default scale. `UserSettingsFile::setNumber()` now removes the key for a value that isn't finite, so it reads as no number, as before.
+- **A bank test read freed memory:** it kept the pointer that `SessionState::find()` returned into a temporary.
+- **The layout candidates' view freed the keyboard's state before the keyboard.** The editor itself declares them in the right order.
+
+The last two are in test code only. The sanitizer builds run only with `--asan` and `--tsan`, not in the plain gate, so a fault like these can wait unseen between runs.
+
+### What it cost
+
+The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.
+
+**The tests' time limit** went from 120 s (360 s in sanitizer builds) to 600 s for both, chosen by the project owner on 2026-12-16. The development machine, a virtual one, slows down 4 to 14 times under sustained load, and two gate runs failed only because the longest tests ("Each benchmark patch plays what it says", "Synth effects: bit for bit the decided prototype") ran past 120 s. Both pass without a limit. The limit is there to catch a hang, and a slow CI runner could have met it too.
+
+### Still to see
+
+- **The version run:** every leg on GCC 12 and MSVC, started by the project owner (`gh workflow run version-ci.yml`) once `main` is pushed. Each failure is fixed on `main` and its legs dispatched again until all pass. Then `project(VERSION 0.2.0)` and the `v0.2.0` tag. Nothing here has been built on Linux or Windows.
+- **By hand in task 4:** focus, hover, VoiceOver listened to, and the Standalone.
 
 ## References
 

@@ -88,6 +88,19 @@ TEST_CASE("JUCE's menus and buttons take the theme's colours and fonts", "[gui][
     CHECK(look.findColour(juce::TextButton::buttonOnColourId) == theme.colour.accent);
     CHECK_THAT(look.getPopupMenuFont().getHeight(), WithinAbs(13.0f, 1.0e-4f));
 
+    // A tooltip is the LCD's: its face reaches the corners, as its window is
+    // opaque.
+    CHECK(look.findColour(juce::TooltipWindow::textColourId) == theme.colour.lcdText);
+    {
+        const juce::Image tip(juce::Image::ARGB, 120, 24, true, juce::SoftwareImageType());
+        {
+            juce::Graphics g(tip);
+            look.drawTooltip(g, "A tip", 120, 24);
+        }
+        CHECK(tip.getPixelAt(0, 0) == theme.colour.lcdBack);
+        CHECK(tip.getPixelAt(110, 12) == theme.colour.lcdBack);
+    }
+
     // A dark theme's menu is a shade above its panel, not its knobs' face.
     auto dark = theme;
     dark.colour.panel = juce::Colour(0xff1f2226);

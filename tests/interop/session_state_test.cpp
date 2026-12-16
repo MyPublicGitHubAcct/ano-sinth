@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <random>
 #include <thread>
 #include <utility>
@@ -348,6 +349,21 @@ TEST_CASE("the user settings file: missing reads as empty, a save is read by ano
     CHECK(other.number("tune") == std::optional<double>{432.0});
     other.reload();
     CHECK(other.number("tune") == std::optional<double>{415.0});
+
+    // A value that isn't finite is no number: the key goes, here and in the file.
+    for (const double v : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
+        CAPTURE(v);
+        io::UserSettingsFile settings{file, lockName};
+        settings.setNumber("tune", 415.0);
+        settings.setNumber("tune", v);
+        CHECK_FALSE(settings.number("tune").has_value());
+        CHECK_FALSE(settings.text("tune").has_value());
+        REQUIRE(settings.save());
+        const io::UserSettingsFile read{file, lockName};
+        CHECK_FALSE(read.text("tune").has_value());
+        CHECK(read.number("drift") == std::optional<double>{0.25});
+    }
 
     REQUIRE(file.replaceWithText("this is not XML <<<"));
     io::UserSettingsFile broken{file, lockName};

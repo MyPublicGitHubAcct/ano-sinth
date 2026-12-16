@@ -61,8 +61,10 @@ target_sources(brutalis_plugin_tests PRIVATE
     # M1.12 task 2: a restore's cost, measured in process
     # (docs/plugin/validators-and-state.md, table 6).
     round_trip_report.cpp
-    # M1.12 task 3, stage 1: the editor in a real window on macOS
-    # (docs/plugin/platforms-and-window.md).
+    # M1.12 task 3, stage 2: the editor in a real window on macOS as decided
+    # (docs/plugin/platforms-and-window.md#as-built).
+    window_test.cpp
+    # M1.12 task 3, stage 1: the same, measured.
     window_report.cpp
     # M1.11 task 5, stage 1: the browser, the menus and the settings page on
     # Brutalis (docs/gui/browser.md).
@@ -166,7 +168,10 @@ anoesis_configure_juce_target(brutalis_plugin_tests)
 # The tracked factory bank files, which the generator test compares (and
 # writes, with ANOESIS_UPDATE_GOLDEN=1).
 target_compile_definitions(brutalis_plugin_tests PRIVATE BRUTALIS_FACTORY_FOLDER="${PROJECT_SOURCE_DIR}/plugin/factory")
-anoesis_register_tests(brutalis_plugin_tests)
+# The window tests apart, under their own label (ctest -L window): they open
+# windows on the desktop, one test at a time. On Linux and Windows they skip.
+anoesis_register_tests(brutalis_plugin_tests TEST_SPEC "~[window]")
+anoesis_register_tests(brutalis_plugin_tests TEST_SPEC "[window]" LABELS window RUN_SERIAL TRUE)
 
 # The offset hosts: the built plugin, end to end through its shims.
 add_subdirectory(hosts)

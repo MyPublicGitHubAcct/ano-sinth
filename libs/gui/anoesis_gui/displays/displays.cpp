@@ -3,6 +3,8 @@
 
 #include "displays.hpp"
 
+#include "read_only_text.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -154,6 +156,22 @@ void Meter::paint(juce::Graphics& g)
     const float w = (b.getWidth() - 6.0f) * 0.5f;
     bar(current.left, current.overLeft, b.withWidth(w));
     bar(current.right, current.overRight, b.withTrimmedLeft(w + 6.0f));
+}
+
+juce::String Meter::spoken() const
+{
+    const auto side = [](const char* name, float level, bool over)
+    {
+        const float db = level > 0.0f ? 20.0f * std::log10(level) : -100.0f;
+        const auto words = db < -60.0f ? juce::String("silent") : juce::String(juce::roundToInt(db)) + " dB";
+        return juce::String(name) + " " + words + (over ? " over" : "");
+    };
+    return side("left", current.left, current.overLeft) + ", " + side("right", current.right, current.overRight);
+}
+
+std::unique_ptr<juce::AccessibilityHandler> Meter::createAccessibilityHandler()
+{
+    return readOnlyTextHandler(*this, [this] { return spoken(); });
 }
 
 // ---------------------------------------------------------------------------
@@ -308,6 +326,15 @@ juce::Rectangle<int> Panel::menuArea() const
     return {getWidth() - 24, 2, 20, 20};
 }
 
+std::unique_ptr<juce::AccessibilityHandler> Panel::createAccessibilityHandler()
+{
+    if (heading.isEmpty())
+    {
+        return createIgnoredAccessibilityHandler(*this);
+    }
+    return juce::Component::createAccessibilityHandler();
+}
+
 void Panel::mouseDown(const juce::MouseEvent& e)
 {
     menuPress = e.mods.isPopupMenu();
@@ -404,6 +431,7 @@ void paintKey(juce::Graphics& g, const Theme& theme, juce::Rectangle<float> area
 
 DisplayLine::DisplayLine(const Theme& theme) : look(&theme)
 {
+    setTitle("Display");
     setSize(420, 28);
 }
 
@@ -428,7 +456,6 @@ void DisplayLine::notify(const juce::String& text, bool warning)
     noticeText = text;
     noticeWarns = warning;
     setTooltip(text);
-    setDescription(text);
     repaint();
 }
 
@@ -441,7 +468,6 @@ void DisplayLine::clearNotice()
     noticeText.clear();
     noticeWarns = false;
     setTooltip({});
-    setDescription({});
     repaint();
 }
 
@@ -472,7 +498,22 @@ juce::String DisplayLine::cut(const juce::String& text, const juce::Font& font, 
 
 std::unique_ptr<juce::AccessibilityHandler> DisplayLine::createAccessibilityHandler()
 {
-    return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::staticText);
+    return readOnlyTextHandler(*this, [this] { return spoken(); });
+}
+
+juce::String DisplayLine::spoken() const
+{
+    juce::StringArray parts{leftText};
+    if (noticeText.isNotEmpty())
+    {
+        parts.add(noticeText);
+    }
+    else if (shownName.isNotEmpty())
+    {
+        parts.add(shownName + ": " + shownValue);
+    }
+    parts.removeEmptyStrings();
+    return parts.joinIntoString(", ");
 }
 
 bool DisplayLine::update()

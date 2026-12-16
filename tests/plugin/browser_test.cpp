@@ -863,8 +863,9 @@ TEST_CASE("Browser: a long notice is cut on the display line, the whole in its t
     CHECK(line.notice() == "Loaded bank Leads and Basses 2026; slots 73, 90, 101 and 1 more were damaged and are Init");
     CHECK(line.warning());
     CHECK(line.getTooltip() == line.notice());
-    // Shown by the editor's own tooltip window, as a plugin's must be.
-    const auto children = editor.getChildren();
+    // Shown by the editor's own tooltip window, as a plugin's must be, in the
+    // design, so the zoom scales it.
+    const auto children = editor.design().getChildren();
     CHECK(std::ranges::any_of(children, [](const juce::Component* c)
                               { return dynamic_cast<const juce::TooltipWindow*>(c) != nullptr; }));
     const auto font = editor.theme().lcdFont();

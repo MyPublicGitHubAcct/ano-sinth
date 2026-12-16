@@ -360,7 +360,7 @@ Stage 2 (2026-12-14) built the decision. The tests were drafted beside the code,
 - [control.hpp](../../libs/gui/anoesis_gui/controls/control.hpp): `setLocked()` draws a padlock (8 × 10 px, the theme's heading ink) at the control's top right, and `setLearning()` a dashed ring in the warning colour, both over the control in `paintOverChildren()`.
 - [displays.hpp](../../libs/gui/anoesis_gui/displays/displays.hpp):
   - `Panel::onMenu`: while set, a ▼ at the title's right (`menuArea()`) opens it, as does a right-click on the title.
-  - `DisplayLine::notify(text, warning)`: a notice in the line's right part until the next touch (`watch()`) or notice; a warning marked "!" in the warning colour. `cut()` fits it with an ellipsis, and the whole notice is the tooltip and the screen reader's description.
+  - `DisplayLine::notify(text, warning)`: a notice in the line's right part until the next touch (`watch()`) or notice; a warning marked "!" in the warning colour. `cut()` fits it with an ellipsis, and the whole notice is the tooltip and the screen reader's description (since M1.12 task 3, its value: [platforms-and-window.md](../plugin/platforms-and-window.md#as-built)).
 - [headless.hpp](../../libs/gui/anoesis_gui/testing/headless.hpp): `ScriptedAsker`, a test's answers, given at once, with what was asked.
 
 **In `libs/interop`:**

@@ -103,6 +103,10 @@ The repaint shows the GUI's kind of question best: the answer was in the window,
   - `Worker`, one background job whose last part runs on the message thread at `poll()` (the editor's tick), so a file's reading or writing never holds the message thread;
   - `Tile`, a drawn area a click presses and a right-click opens a menu on, a screen reader's button;
   - a control's padlock (`setLocked()`) and learn ring (`setLearning()`), drawn over it; a panel's ▼ (`Panel::onMenu`); a display line's notice, cut with an ellipsis, the whole in its tooltip.
+- **And since M1.12 task 3** ([platforms-and-window.md](../plugin/platforms-and-window.md#as-built)):
+  - `showMenu()` and `MenuButton` give a popup its target's LookAndFeel, which JUCE doesn't. Whoever owns that LookAndFeel calls `PopupMenu::dismissAllActiveMenus()` before it goes;
+  - `readOnlyTextHandler()` makes a display a screen reader's text, its value read when asked; `Meter` and `DisplayLine` use it (`spoken()`). A component that is only drawn returns `createIgnoredAccessibilityHandler(*this)`, and its children are still read;
+  - a component with neither fails the window test that no handler is untitled.
 - **A menu built at the click:** a product's menus are functions returning `Menu`, built from the processor's state when opened, never kept. The editor shows them through one sink, so a test swaps the sink and reads the menu a click would have shown.
 - **A layout as data:** the product's places, each with its bounds, caption, form and the view it needs, built once. The editor composes the components from it in its order, and a view's change shows and hides them at the tick. The tests measure the data (reach, overlaps, clicks) and the editor against it, so the two can't drift apart.
 - **A new component that shows something live** derives from `LiveComponent`, reads its value only in `update()`, never repaints itself there, and is added to the editor's `Refresher`. It listens to nothing.

@@ -210,14 +210,18 @@ void showMenu(Menu m, juce::Component& target, int minColumns)
     const auto held = std::make_shared<const Menu>(std::move(m));
     const auto byId = std::make_shared<std::vector<const MenuEntry*>>();
     auto menu = popup(*held, byId.get());
+    // A popup on the desktop takes JUCE's default look, not its target's.
+    menu.setLookAndFeel(&target.getLookAndFeel());
     const auto options = juce::PopupMenu::Options()
                              .withTargetComponent(&target)
                              .withMinimumNumColumns(minColumns)
                              .withDeletionCheck(target);
     menu.showMenuAsync(options,
-                       [held, byId](int id)
+                       [held, byId, at = juce::Component::SafePointer(&target)](int id)
                        {
-                           if (id <= 0 || std::cmp_greater(id, byId->size()))
+                           // The choice arrives with the message loop: the
+                           // target may have gone since the click.
+                           if (at == nullptr || id <= 0 || std::cmp_greater(id, byId->size()))
                            {
                                return;
                            }

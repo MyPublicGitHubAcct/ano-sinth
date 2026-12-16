@@ -3,6 +3,8 @@
 
 #include "user_settings_file.hpp"
 
+#include <cmath>
+
 namespace anoesis::interop
 {
 
@@ -55,6 +57,12 @@ std::optional<double> UserSettingsFile::number(std::string_view key) const
 void UserSettingsFile::setNumber(std::string_view key, double value)
 {
     const std::scoped_lock hold{access};
+    // JUCE casts a number to int to write it, which is undefined for a NaN.
+    if (!std::isfinite(value))
+    {
+        properties->removeValue(settingsText(key));
+        return;
+    }
     properties->setValue(settingsText(key), value);
 }
 

@@ -276,6 +276,7 @@ TEST_CASE("The display line's notice: shown until the next touch, a warning mark
     (void)line.update();
     CHECK(line.name() == rows.name(row::volume));
     CHECK(line.notice().isEmpty());
+    CHECK(gui::DisplayLine(theme).spoken().isEmpty()); // nothing touched yet
 
     const juce::String longText =
         "Loaded bank Leads and Basses 2026; slots 73, 90, 101 and 1 more were damaged and are Init";
@@ -283,10 +284,15 @@ TEST_CASE("The display line's notice: shown until the next touch, a warning mark
     CHECK(line.notice() == longText);
     CHECK(line.warning());
     CHECK(line.getTooltip() == longText);
-    CHECK(line.getDescription() == longText);
+    // A screen reader reads the notice, whole, as the line's value.
     const auto handler = line.createAccessibilityHandler();
     REQUIRE(handler != nullptr);
-    CHECK(handler->getDescription() == longText);
+    CHECK(handler->getRole() == juce::AccessibilityRole::staticText);
+    CHECK(handler->getTitle() == "Display");
+    const auto* spoken = handler->getValueInterface();
+    REQUIRE(spoken != nullptr);
+    CHECK(spoken->isReadOnly());
+    CHECK(spoken->getCurrentValueAsString() == longText);
     // Drawn cut: the start kept, the warning colour, an ellipsis at the end.
     const auto image = headless::render(line);
     bool warningInk = false;
@@ -308,6 +314,11 @@ TEST_CASE("The display line's notice: shown until the next touch, a warning mark
     CHECK(line.getTooltip().isEmpty());
     (void)line.update();
     CHECK(line.name() == rows.name(row::pan));
+    // And the touched control's name and value.
+    CHECK(spoken->getCurrentValueAsString() == line.name() + ": " + line.value());
+    line.setLeft("5: Brass");
+    CHECK(line.spoken() == "5: Brass, " + line.name() + ": " + line.value());
+    line.setLeft({});
     line.notify("Saved Leads.brutalisbank", false);
     CHECK_FALSE(line.warning());
     line.clearNotice();

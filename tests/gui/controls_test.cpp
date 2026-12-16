@@ -472,6 +472,27 @@ TEST_CASE("The displays: the LCD's page, the meter's levels, the wheels, a panel
         CHECK(panel.content() == juce::Rectangle<int>(8, 34, 184, 60));
         const auto image = headless::render(panel);
         CHECK(headless::colourAt(image, {100.0f, 60.0f}) == theme.colour.panel);
+        // A screen reader reads its title, and skips a panel without one.
+        CHECK(panel.createAccessibilityHandler()->getTitle() == "Oscillator");
+        CHECK_FALSE(panel.createAccessibilityHandler()->isIgnored());
+        gui::Panel frame(theme, {});
+        CHECK(frame.createAccessibilityHandler()->isIgnored());
+    }
+    SECTION("a meter in words, for a screen reader")
+    {
+        gui::Meter meter(theme);
+        meter.setTitle("Output level");
+        CHECK(meter.spoken() == "left silent, right silent");
+        (void)meter.show({.left = 0.25f, .right = 1.0f, .overLeft = false, .overRight = true});
+        const auto h = meter.createAccessibilityHandler();
+        CHECK(h->getRole() == juce::AccessibilityRole::staticText);
+        CHECK(h->getTitle() == "Output level");
+        REQUIRE(h->getValueInterface() != nullptr);
+        CHECK(h->getValueInterface()->isReadOnly());
+        CHECK(h->getValueInterface()->getCurrentValueAsString() == "left -12 dB, right 0 dB over");
+        // The scale's bottom, -60 dB, is the last level said.
+        (void)meter.show({.left = 0.0011f, .right = 0.0009f, .overLeft = false, .overRight = false});
+        CHECK(meter.spoken() == "left -59 dB, right silent");
     }
     SECTION("a key: white, black, held")
     {

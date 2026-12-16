@@ -9,6 +9,7 @@
 #include "controls/tile.cpp"
 #include "core/library.cpp"
 #include "displays/displays.cpp"
+#include "displays/read_only_text.cpp"
 #include "files/asker.cpp"
 #include "files/worker.cpp"
 #include "menus/menu.cpp"

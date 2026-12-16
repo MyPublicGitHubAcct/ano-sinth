@@ -58,7 +58,9 @@ private:
 /// M1.11 task 5 (docs/gui/browser.md#as-built): a notice (a file action's
 /// report, a learn's) takes the right part until the next touch or notice, a
 /// warning marked "!" in the warning colour; text past the room is cut with
-/// an ellipsis, the whole in the tooltip and the screen reader's description.
+/// an ellipsis, the whole in the tooltip.
+/// M1.12 task 3 (docs/plugin/platforms-and-window.md#as-built): a screen
+/// reader reads it as text titled "Display", spoken() its value.
 // A tooltip's client is a component and a TooltipClient: two bases by JUCE's
 // design.
 class DisplayLine final : public LiveComponent, // NOLINT(misc-multiple-inheritance)
@@ -97,10 +99,12 @@ public:
     }
     /// `text` as it fits `width` in `font`: whole, or cut with an ellipsis.
     [[nodiscard]] static juce::String cut(const juce::String& text, const juce::Font& font, float width);
+    /// What a screen reader reads: the notice, whole, or the name and value
+    /// shown ("Filter A Cutoff: 5.00"); the left text first, if any.
+    [[nodiscard]] juce::String spoken() const;
     void paint(juce::Graphics& g) override;
-    /// A screen reader reads it as text, the notice its description. JUCE's
-    /// getAccessibilityHandler() gives none to a component with no window,
-    /// so a headless test calls this.
+    /// JUCE's getAccessibilityHandler() gives none to a component with no
+    /// window, so a headless test calls this.
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
@@ -114,7 +118,9 @@ private:
     juce::String shownValue;
 };
 
-/// Two levels (0-1 linear, shown from -60 to +6 dB) and their over lamps.
+/// Two levels (0-1 linear, shown from -60 to +6 dB) and their over lamps. A
+/// screen reader reads them as text (spoken()) under the title its owner gives
+/// it.
 class Meter final : public juce::Component
 {
 public:
@@ -134,7 +140,11 @@ public:
     {
         return current;
     }
+    /// The levels in words: "left -12 dB, right -13 dB", "silent" below the
+    /// scale, "over" while a lamp is lit.
+    [[nodiscard]] juce::String spoken() const;
     void paint(juce::Graphics& g) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
     const Theme* look;
@@ -176,7 +186,8 @@ private:
     float pressPos = 0.0f;
 };
 
-/// A titled panel's frame; its controls are its siblings or children.
+/// A titled panel's frame; its controls are its siblings or children. A
+/// screen reader skips one with no title: only drawn, it says nothing.
 class Panel final : public juce::Component
 {
 public:
@@ -193,6 +204,7 @@ public:
     [[nodiscard]] juce::Rectangle<int> menuArea() const;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
     const Theme* look;

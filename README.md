@@ -39,7 +39,7 @@ Test-driven development is required, and warnings are errors. Read
 Locally (macOS), before every commit:
 
 ```sh
-tools/check.sh           # debug build + tests, clang-tidy, format, identity and publish checks
+tools/check.sh           # debug build + tests, clang-tidy, format, identity, publish and portability checks
 tools/check.sh --asan    # the same, plus the ASan/UBSan build and tests
 tools/check.sh --tsan    # the same, plus the ThreadSanitizer build (interop and plugin tests)
 ```

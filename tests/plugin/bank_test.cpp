@@ -630,9 +630,11 @@ TEST_CASE("Banks: saving a bank writes it whole, with the edits kept; then nothi
     CHECK(banks::banksFolder(*folder.store).getNumberOfChildFiles(juce::File::findFiles) == 2);
     // Saved: the session holds no changed slot.
     const auto session = stateOf(p);
-    const auto state = io::decodeSession(session.getData(), session.getSize(), brutalis::session::root);
-    REQUIRE(state.has_value());
-    const auto* held = state.value_or(io::SessionState{}).find(banks::root);
+    const auto decoded = io::decodeSession(session.getData(), session.getSize(), brutalis::session::root);
+    REQUIRE(decoded.has_value());
+    // Named: find() points into it.
+    const auto state = decoded.value_or(io::SessionState{});
+    const auto* held = state.find(banks::root);
     REQUIRE(held != nullptr);
     CHECK(std::ranges::all_of(held->children, [](const io::SessionSection& sub) { return sub.children.empty(); }));
 }

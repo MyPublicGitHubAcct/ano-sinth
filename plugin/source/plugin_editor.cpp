@@ -3,6 +3,7 @@
 
 #include "plugin_editor.hpp"
 
+#include "brutalis_info.hpp"
 #include "brutalis_theme.hpp"
 #include "locking.hpp"
 #include "parameter_table.hpp"
@@ -105,8 +106,20 @@ ReadoutDisplay::ReadoutDisplay(const PluginProcessor& p, const anoesis::gui::The
     : processor(&p), look(&theme), meter(theme), last(p.readout())
 {
     (void)meter.show({.left = last.left, .right = last.right, .overLeft = last.overLeft, .overRight = last.overRight});
+    setTitle("Voices");
+    meter.setTitle("Output level");
     addAndMakeVisible(meter);
     setSize(120, 160);
+}
+
+juce::String ReadoutDisplay::spoken() const
+{
+    return juce::String(last.activeVoices) + " of " + juce::String(last.maximumVoices);
+}
+
+std::unique_ptr<juce::AccessibilityHandler> ReadoutDisplay::createAccessibilityHandler()
+{
+    return anoesis::gui::readOnlyTextHandler(*this, [this] { return spoken(); });
 }
 
 bool ReadoutDisplay::update()
@@ -305,6 +318,7 @@ PluginEditor::PluginEditor(PluginProcessor& p, anoesis::gui::Asker* a)
       timer([this] { (void)tick(); })
 {
     setLookAndFeel(&lookAndFeel);
+    setTitle(info::productName);
     addAndMakeVisible(designView);
     const auto& l = layout::editorLayout();
 
@@ -352,6 +366,8 @@ PluginEditor::PluginEditor(PluginProcessor& p, anoesis::gui::Asker* a)
     // Five octaves and a C, as the manual's keyboard (p. 29).
     keyboard.setAvailableRange(layout::lowestKey, layout::highestKey);
     keyboard.setScrollButtonsVisible(false);
+    // A screen reader can't play it: JUCE gives its keys no elements.
+    keyboard.setAccessible(false);
     // The keyboard plays through the processor's queue; it shows only its
     // own keys, not a host's (docs/gui/editor.md, recommendation 6).
     keyState.addListener(this);
@@ -452,6 +468,10 @@ PluginEditor::PluginEditor(PluginProcessor& p, anoesis::gui::Asker* a)
     // each through the zoom's constrainer.
     setConstrainer(&zoom.constrainer());
     setResizable(true, true);
+    if (resizableCorner != nullptr)
+    {
+        resizableCorner->setAccessible(false); // for the mouse; MENU > Size does the same
+    }
     shownView = processorView();
     layOut(plugin->keyboardShown());
     timer.startTimerHz(refreshHz);
@@ -507,6 +527,9 @@ juce::Component* PluginEditor::componentFor(const layout::Place& place)
 PluginEditor::~PluginEditor()
 {
     timer.stopTimer();
+    // JUCE leaves a popup open when its target goes, and it wears this
+    // editor's look (this binary's popups only, another instance's included).
+    (void)juce::PopupMenu::dismissAllActiveMenus();
     // A file job still running lands before the browser goes.
     (void)worker.finish();
     // A key still down is released, so no note sticks when the editor closes.
@@ -860,6 +883,11 @@ bool PluginEditor::Design::isInterestedInFileDrag(const juce::StringArray& files
 void PluginEditor::Design::filesDropped(const juce::StringArray& files, int /*x*/, int /*y*/)
 {
     editor->dropFiles(files);
+}
+
+std::unique_ptr<juce::AccessibilityHandler> PluginEditor::Design::createAccessibilityHandler()
+{
+    return createIgnoredAccessibilityHandler(*this);
 }
 
 void PluginEditor::paint(juce::Graphics& g)

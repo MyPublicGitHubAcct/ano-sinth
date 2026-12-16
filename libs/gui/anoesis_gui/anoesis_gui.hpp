@@ -25,6 +25,7 @@
 #include "controls/tile.hpp"
 #include "core/library.hpp"
 #include "displays/displays.hpp"
+#include "displays/read_only_text.hpp"
 #include "files/asker.hpp"
 #include "files/worker.hpp"
 #include "menus/menu.hpp"

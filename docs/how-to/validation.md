@@ -18,6 +18,7 @@ Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.m
 - **A validator's source at the tag in use,** not its README: clone it into a scratch folder at the pinned tag and read which test files its build compiles. Task 2 found pluginval v1.0.4's source holds a DPI test, an allocation test and an editor stress test that its CMake leaves out, so the released binary has none of them (`strings` on the binary confirms it).
 - **What another platform's build will need,** before a version run: every tool the configure builds or downloads (pluginval, Steinberg's validator) brings its own dependencies per platform. Read its CMake for each platform's `REQUIRED` packages. Task 3 found the VST3 SDK's hosting examples ask for GTK 3 and gtkmm on Linux, through a flag the validator doesn't need.
 - **What another standard library lacks:** compile the project's own translation units with `-fsyntax-only -Wpre-c++23-compat` (language features), and search the sources for the C++23 library parts the oldest supported library lacks (libstdc++ 12 for D8's GCC 12: `ranges::contains`, `ranges::find_last`, `ranges::to`, `views::zip`, `std::print` and others; GCC's status page lists them).
+- **What a downloaded binary needs of the system,** before pinning it for a platform nobody here runs. Passing on macOS says nothing about its Linux build. Read the ELF's version requirements (`objdump -T`, or the `.gnu.version_r` section with a few lines of Python where there is no Linux `objdump`) and compare the highest `GLIBC_` with the minimum platform's. M1.12 task 3 found pluginval 2.0.0-beta3 needs glibc 2.38 and Ubuntu 22.04 has 2.35, after the version had been decided.
 - **What a validator prints,** before wiring it in: Steinberg's validator prints each class ID, which JUCE derives from the identity codes. Run it once into a file, search the file for the codes in every form (whole, as hex, split by a GUID's dashes), and only then decide where its output may go.
 
 ## Step 2 for validation: the prototype
@@ -42,6 +43,14 @@ The question was whether a host's offline render reaches the engine's render ove
 
 - **Before a version run, fix what reading found.** The run is fail-fast: a failure known in advance stops it and hides everything after.
 
+## Step 4 for validation: building the window checks
+
+- **A window test reads what doesn't depend on the mouse or on focus:** a popup's look, size, scale and items as it first shows; a tip's bounds and colours at `displayTip()`; a handler's title and value. M1.12 task 3's seven cases ([window_test.cpp](../../tests/plugin/window_test.cpp)) passed 25 runs in a row because each popup is read in the same turn of the loop that finds it.
+- **Read what the message loop brings from inside the loop.** `MessageManager::callAsync()` right after the press queues a read behind the click. A poll between turns can miss a popup that opens and closes in one turn, which a slow build's loop does (MENU's case under ThreadSanitizer, 5 runs of 12). So run a new window test a dozen times under `tsan` too.
+- **Close things without running the loop** to test a race: open the popup with a built click (it shows at once), then delete the editor in the next line.
+- **Their own CTest label,** registered from the same executable with a Catch2 test spec (`anoesis_register_tests(target TEST_SPEC "[window]" LABELS window RUN_SERIAL TRUE)`), so `ctest -LE window` leaves the desktop alone.
+- **The report and the tests share their helpers** ([window_support.hpp](../../tests/plugin/window_support.hpp)), so a number in the write-up and a check mean the same thing.
+
 ## Common decisions
 
 | Decision | The options seen | What decided it |
@@ -51,6 +60,7 @@ The question was whether a host's offline render reaches the engine's render ove
 | Buses | stereo only; also mono; several outputs | M1.12 task 1. |
 | Steinberg's validator | through pluginval (`--vst3validator`); its own test | M1.12 task 2: its output holds the class IDs, which only its own test can mask. |
 | pluginval's seed | random each run; fixed | M1.12 task 2: 307 random runs passed; the seed is in the log, and `--random-seed` replays it. |
+| pluginval's version | the stable release; a beta with more tests | M1.12 task 3: the beta where it runs (macOS, Windows), the stable release where its binary can't start (Linux, by glibc). |
 | Window checks | in the gate; their own label; hidden reports | M1.12 task 3: pluginval already opens the editor in a window every gate run; what a check reads when a popup first shows doesn't depend on focus. |
 
 ## Things to watch out for
@@ -63,6 +73,8 @@ The question was whether a host's offline render reaches the engine's render ove
 - **Each term of a model needs a case that only it decides.** A bound checked against a few patches passes with a term removed if none of them needs it. M1.12 task 1's reverb-through-the-delay term outlasts both effects alone only when the two fall at one rate, and no patch did until break 8 passed the tests; a patch at that rate was added, and the break then failed.
 - **A test runner can't be the active application on macOS 14 and later.** Activation is cooperative: `makeForegroundProcess()` does nothing, even after `setDockIconVisible(true)`. JUCE closes a popup at its mouse timer's next tick when no component of the process has focus and the mouse isn't over it, and hides a tooltip shown by hand when the mouse isn't over a component. Measure a popup or tip as it first shows; leave its life, and hover, to the hosts by hand.
 - **JUCE's top-level popups don't take their target's LookAndFeel:** only `PopupMenu::setLookAndFeel()`, or JUCE's default. Check a popup's colours in a window, not the LookAndFeel's.
+- **A popup's choice arrives later than its click.** JUCE delivers it with the message loop, and `withDeletionCheck()` looks at the target only when the popup closes, not when the choice arrives. An editor closed in between gets its menu's action run on a deleted object. M1.12 task 3's window test posted a choice and closed the editor before the loop ran: the program changed. Hold a `SafePointer` to the target in the callback.
+- **A log that "is replaced" may be appended to.** pluginval appends to the file `--output-filename` names. M1.12 task 2 recorded it as replaced, and task 3 found five runs in it. Count a log's first lines after two runs.
 - **Debug timings mislead:** the debug build prepares in 17–66 ms, relwithdebinfo in 1–3 ms.
 - **A random edit through VST3 must leave out JUCE's MIDI CC parameters.** The controller lists 2,302 parameters, 2,080 of them "MIDI CC n|ch" (`JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS`). A value written to one arrives as a controller message and moves whatever knob the CC map gives it.
 - **A program is selected on the controller.** A VST3 host's program menu sets the controller's program parameter, which calls `setCurrentProgram()`; the same value in `process()` reaches no program (banks.md). The AU's way is `kAudioUnitProperty_PresentPreset`.
@@ -99,5 +111,6 @@ The question was whether a host's offline render reaches the engine's render ove
 - [ ] Each finding a check in the probe, or in process where the format adds nothing, labeled so the gate runs it.
 - [ ] Each check made to fail by a deliberate break, built alone, restored and touched afterwards; each term of a computed value broken too, with a case added for any break that passes.
 - [ ] A computed value checked against the engine on both edges: never under, and not far over.
+- [ ] For a window: each check independent of the mouse and focus, run many times in a row before it joins the gate.
 - [ ] The gate's added time measured; long cases scaled down, with the full ones hidden and run by hand.
 - [ ] The report's numbers recorded in the write-up's as built.

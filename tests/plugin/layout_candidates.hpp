@@ -368,6 +368,8 @@ private:
     EditorControls rows;
     ModMenus menus;
     CellSwitches switches;
+    /// Before the components: the keyboard leaves its listeners when destroyed.
+    juce::MidiKeyboardState keyState;
     std::vector<std::unique_ptr<juce::Component>> owned;
     std::vector<std::unique_ptr<anoesis::gui::Panel>> panelViews;
     std::vector<Placed> placed;
@@ -377,7 +379,6 @@ private:
     Segments stepPage;
     TabStrip tabs;
     DisplayStrip lcd;
-    juce::MidiKeyboardState keyState;
     View shown;
 };
 

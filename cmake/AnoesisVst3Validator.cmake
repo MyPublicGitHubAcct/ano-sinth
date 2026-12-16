@@ -98,7 +98,9 @@ function(anoesis_get_vst3_validator out_var)
         -DCMAKE_BUILD_TYPE=Release
         -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF
         -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF
-        -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=ON
+        # Off: the hosting examples' editorhost needs GTK 3 and gtkmm on
+        # Linux. The validator is built whatever this flag says.
+        -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF
         -DSMTG_RUN_VST_VALIDATOR=OFF
         -DSMTG_CREATE_PLUGIN_LINK=OFF)
     if(CMAKE_MAKE_PROGRAM)

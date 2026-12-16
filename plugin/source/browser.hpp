@@ -169,6 +169,8 @@ public:
     std::function<void()> onRename;
 
     void resized() override;
+    /// A screen reader skips the line itself and reads its parts.
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
     void paintPart(juce::Graphics& g, Part p, juce::Rectangle<float> area) const;

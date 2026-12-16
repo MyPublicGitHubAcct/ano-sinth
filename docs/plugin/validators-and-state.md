@@ -273,7 +273,7 @@ Stage 2 (2026-12-14) built the decision. The tests came first. The state hosts' 
 
 ### pluginval's runs
 
-[tests/pluginval/CMakeLists.txt](../../tests/pluginval/CMakeLists.txt) adds `--block-sizes 1,37,64,128,256,512,1024,4096` at the default rates. It also adds `--output-filename pluginval-VST3.txt`, so one log is replaced each run in `build/<preset>/tests/pluginval/logs/`. The seed stays random: it is the log's first line, and `--random-seed` replays a run. A debug run takes 33 s, against 29–31 s before.
+[tests/pluginval/CMakeLists.txt](../../tests/pluginval/CMakeLists.txt) adds `--block-sizes 1,37,64,128,256,512,1024,4096` at the default rates. It also adds `--output-filename pluginval-VST3.txt`, so there is one log, in `build/<preset>/tests/pluginval/logs/`. (Recorded here as replaced each run, but pluginval appends to it; since task 3 a fixture removes the last one first, [platforms-and-window.md](platforms-and-window.md#as-built).) The seed stays random: it is the log's first line, and `--random-seed` replays a run. A debug run takes 33 s, against 29–31 s before.
 
 ### The fix: a save while a load waits
 

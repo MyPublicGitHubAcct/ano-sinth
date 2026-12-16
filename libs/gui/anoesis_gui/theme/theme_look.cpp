@@ -21,6 +21,10 @@ ThemeLook::ThemeLook(const Theme& theme) : look(&theme)
     setColour(juce::PopupMenu::highlightedBackgroundColourId, c.accent);
     setColour(juce::PopupMenu::highlightedTextColourId, c.onAccent);
 
+    setColour(juce::TooltipWindow::backgroundColourId, c.lcdBack);
+    setColour(juce::TooltipWindow::textColourId, c.lcdText);
+    setColour(juce::TooltipWindow::outlineColourId, c.panelEdge);
+
     setColour(juce::ResizableWindow::backgroundColourId, c.background);
     setColour(juce::DocumentWindow::textColourId, c.heading);
 
@@ -70,6 +74,12 @@ void ThemeLook::drawCornerResizer(juce::Graphics& g, int w, int h, bool isMouseO
         const float f = 0.25f * static_cast<float>(i);
         g.drawLine(width * f, height, width, height * f, thickness);
     }
+}
+
+void ThemeLook::drawTooltip(juce::Graphics& g, const juce::String& text, int width, int height)
+{
+    g.fillAll(findColour(juce::TooltipWindow::backgroundColourId));
+    juce::LookAndFeel_V4::drawTooltip(g, text, width, height);
 }
 
 juce::Font ThemeLook::getTextButtonFont(juce::TextButton& /*button*/, int buttonHeight)

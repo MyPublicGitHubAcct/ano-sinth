@@ -272,6 +272,7 @@ constexpr std::array<std::string_view, 7> settingsButtons{
 SettingsPage::SettingsPage(PluginProcessor& p, anoesis::gui::Asker& asker, const anoesis::gui::Theme& theme)
     : processor(&p), ask(&asker), look(&theme), settings(p)
 {
+    setTitle("Settings");
     const anoesis::gui::Interaction interaction;
     for (std::size_t i = 0; i < settingCount; ++i)
     {

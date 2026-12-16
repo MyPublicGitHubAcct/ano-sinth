@@ -418,14 +418,17 @@ void MenuButton::choose(int item)
 
 void MenuButton::activate()
 {
-    menu().showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
-                         [safe = juce::Component::SafePointer<MenuButton>(this)](int item)
-                         {
-                             if (safe != nullptr)
-                             {
-                                 safe->choose(item);
-                             }
-                         });
+    auto popup = menu();
+    // A popup on the desktop takes JUCE's default look, not its target's.
+    popup.setLookAndFeel(&getLookAndFeel());
+    popup.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
+                        [safe = juce::Component::SafePointer<MenuButton>(this)](int item)
+                        {
+                            if (safe != nullptr)
+                            {
+                                safe->choose(item);
+                            }
+                        });
 }
 
 void MenuButton::paint(juce::Graphics& g)

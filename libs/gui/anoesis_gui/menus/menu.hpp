@@ -63,7 +63,10 @@ bool choose(const Menu& m, const std::vector<juce::String>& path);
 
 /// Shows the menu at `target` asynchronously (never a modal loop) and runs
 /// the chosen entry's action when the user chooses one, if `target` still
-/// exists. `minColumns` asks JUCE for at least that many columns
+/// exists when the choice arrives. The popup wears the target's LookAndFeel:
+/// whoever owns that closes its popups before it goes
+/// (PopupMenu::dismissAllActiveMenus()), since JUCE leaves a popup open when
+/// its target is deleted. `minColumns` asks JUCE for at least that many columns
 /// (PopupMenu::Options::withMinimumNumColumns): a long list fits the screen
 /// in four rather than scrolling in two (docs/gui/browser.md, table 2).
 void showMenu(Menu m, juce::Component& target, int minColumns = 1);

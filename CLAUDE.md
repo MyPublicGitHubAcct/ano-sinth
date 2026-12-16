@@ -80,6 +80,7 @@ cmake --workflow --preset debug         # configure + build + run all tests
 cmake --build --preset debug            # rebuild only
 ctest --preset debug -R "<test name>"   # run matching tests
 ctest --preset debug -L pluginval       # validate the built VST3 with pluginval (strictness 10) and Steinberg's VST3 validator (-e)
+ctest --preset debug -L window          # the editor in windows it opens on this desktop (macOS; skips elsewhere)
 ctest --preset debug -L auval           # validate the built AU with auval -strict (installs it temporarily)
 ctest --preset debug -L offsets         # the offset hosts: automation at its sample through the VST3 and AU shims
 ctest --preset debug -L contract        # the contract hosts: what a host reads (tail, latency, buses, offline) through VST3 and AU
@@ -88,6 +89,7 @@ tools/format.sh                         # clang-format 23 (--check to verify onl
 tools/tidy.sh build/debug               # clang-tidy 23 (after a build)
 tools/check-identity-leak.sh            # no private codes in tracked files/commits
 tools/check-no-published-builds.sh      # no workflow step publishes build output
+tools/check-portability.sh              # no standard library part that GCC 12's libstdc++ lacks
 tools/check.sh [--asan] [--tsan]        # the local gate: all of the above, run before every commit
 tools/bench.sh ["[area]"]               # [!benchmark] tests of both test executables in relwithdebinfo -> Markdown table (docs/performance/)
 ```

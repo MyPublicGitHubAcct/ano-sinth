@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
+#include <ranges>
 #include <span>
 #include <vector>
 
@@ -335,8 +336,9 @@ TEST_CASE("Oversampler: silence after a signal reaches exactly 0, with no subnor
     const auto output = buffer.channel(0);
     CHECK_FALSE(innerSubnormal);
     CHECK(std::ranges::none_of(output, [](float v) { return std::fpclassify(v) == FP_SUBNORMAL; }));
-    const auto nonZero = std::ranges::find_last_if(output, [](float v) { return v != 0.0f; });
-    CHECK(std::distance(output.begin(), nonZero.begin()) < 1024 + 4096);
+    const auto backwards = std::views::reverse(output);
+    const auto lastNonZero = std::ranges::find_if(backwards, [](float v) { return v != 0.0f; });
+    CHECK(std::distance(lastNonZero, backwards.end()) <= 1024 + 4096);
 }
 
 TEST_CASE("Oversampler: a decay to silence is the same at any block size", "[dsp][oversampling]")

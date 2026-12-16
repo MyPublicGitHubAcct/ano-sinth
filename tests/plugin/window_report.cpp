@@ -17,6 +17,7 @@
 #include "parameter_table.hpp"
 #include "plugin_editor.hpp"
 #include "plugin_processor.hpp"
+#include "window_support.hpp"
 
 #include <anoesis_gui/anoesis_gui.hpp>
 
@@ -56,10 +57,20 @@ namespace
 
 #ifdef __APPLE__
 
-namespace gui = anoesis::gui;
+using brutalis::test::window::block;
+using brutalis::test::window::Instance;
+using brutalis::test::window::menuWindows;
+using brutalis::test::window::modalCount;
+using brutalis::test::window::rate;
+using brutalis::test::window::roleName;
+using brutalis::test::window::runFor;
+using brutalis::test::window::runUntil;
+using brutalis::test::window::shapeOf;
+using brutalis::test::window::Shown;
+using brutalis::test::window::Tree;
+using brutalis::test::window::walk;
 
-constexpr double rate = 48000.0;
-constexpr int block = 64;
+namespace gui = anoesis::gui;
 
 std::string fixed(double v, int digits)
 {
@@ -78,30 +89,6 @@ std::string rect(juce::Rectangle<int> r)
     std::ostringstream s;
     s << r.getWidth() << " x " << r.getHeight() << " at (" << r.getX() << ", " << r.getY() << ")";
     return s.str();
-}
-
-/// Runs the main run loop (JUCE's message queue, timers and drawing) for a
-/// time: JUCE's modal loops are off in the test runners.
-void runFor(int millis)
-{
-    CFRunLoopRunInMode(kCFRunLoopDefaultMode, millis / 1000.0, 0U);
-}
-
-/// Runs the loop until `done` holds, at most `millis`; the milliseconds it
-/// took, or -1.
-double runUntil(const std::function<bool()>& done, int millis)
-{
-    const auto start = std::chrono::steady_clock::now();
-    const auto end = start + std::chrono::milliseconds(millis);
-    while (std::chrono::steady_clock::now() < end)
-    {
-        if (done())
-        {
-            return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-        }
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.005, 1U);
-    }
-    return -1.0;
 }
 
 double threadCpu()
@@ -158,221 +145,6 @@ ServerWindows serverWindows()
     }
     CFRelease(list);
     return out;
-}
-
-/// JUCE's popup menu windows on the desktop (PopupMenu's MenuWindow is a
-/// component named "menu").
-std::vector<juce::Component*> menuWindows()
-{
-    std::vector<juce::Component*> out;
-    const auto& desktop = juce::Desktop::getInstance();
-    for (int i = 0; i < desktop.getNumComponents(); ++i)
-    {
-        auto* c = desktop.getComponent(i);
-        if (c != nullptr && c->getName() == "menu" && c->isShowing())
-        {
-            out.push_back(c);
-        }
-    }
-    return out;
-}
-
-int modalCount()
-{
-    return juce::ModalComponentManager::getInstance()->getNumModalComponents();
-}
-
-/// A popup's shape on the screen: its items are its children, laid out in
-/// columns.
-struct MenuShape
-{
-    juce::Rectangle<int> bounds;
-    int items = 0;
-    int columns = 0;
-    int itemHeight = 0;
-    double screenScale = 1.0; ///< its height on the screen over its own
-    std::string look;         ///< its LookAndFeel's class
-    juce::Colour background;
-    bool fits = false;
-    juce::Rectangle<int> userArea;
-};
-
-MenuShape shapeOf(const juce::Component& menu)
-{
-    MenuShape s;
-    s.bounds = menu.getScreenBounds();
-    std::set<int> xs;
-    for (const auto* child : menu.getChildren())
-    {
-        if (child->isVisible() && child->getHeight() > 0)
-        {
-            ++s.items;
-            xs.insert(child->getX());
-            s.itemHeight = std::max(s.itemHeight, child->getHeight());
-        }
-    }
-    s.columns = static_cast<int>(xs.size());
-    const auto& lf = menu.getLookAndFeel();
-    s.look = typeid(lf).name();
-    s.background = menu.findColour(juce::PopupMenu::backgroundColourId);
-    if (menu.getHeight() > 0)
-    {
-        s.screenScale = static_cast<double>(s.bounds.getHeight()) / menu.getHeight();
-    }
-    if (const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect(s.bounds))
-    {
-        s.userArea = display->userBounds.getSmallestIntegerContainer();
-        s.fits = s.userArea.contains(s.bounds);
-    }
-    return s;
-}
-
-struct Instance
-{
-    juce::File root = juce::File::createTempFile("brutalis-window-report");
-    std::unique_ptr<brutalis::SettingsStore> store;
-    std::unique_ptr<brutalis::PluginProcessor> processor;
-
-    Instance()
-    {
-        REQUIRE(root.createDirectory());
-        store = std::make_unique<brutalis::SettingsStore>(root.getChildFile("Brutalis.settings"));
-        (void)store->setContentFolder(root.getChildFile("Content").getFullPathName().toStdString());
-        const brutalis::InstanceSettings settings;
-        const brutalis::PluginProcessor::Options options{
-            .seed = 3,
-            .store = store.get(),
-            .settings = settings,
-        };
-        processor = std::make_unique<brutalis::PluginProcessor>(options);
-        processor->setRateAndBufferSizeDetails(rate, block);
-        processor->prepareToPlay(rate, block);
-    }
-    ~Instance()
-    {
-        processor = nullptr;
-        store = nullptr;
-        (void)root.deleteRecursively();
-    }
-    Instance(const Instance&) = delete;
-    Instance& operator=(const Instance&) = delete;
-    Instance(Instance&&) = delete;
-    Instance& operator=(Instance&&) = delete;
-};
-
-/// The editor as a host shows it: a window of its own on the desktop, the
-/// system's chooser as its asker (none given), libs/gui's popups.
-struct Shown
-{
-    std::unique_ptr<brutalis::PluginEditor> editor;
-    double openMillis = 0.0;
-
-    explicit Shown(brutalis::PluginProcessor& p)
-    {
-        const auto start = std::chrono::steady_clock::now();
-        editor = std::make_unique<brutalis::PluginEditor>(p);
-        editor->setTopLeftPosition(80, 80);
-        // Borderless, as a host's view holds it: with a title bar, the
-        // editor's fixed aspect would take the bar's height out of the
-        // content and open it at 95 %.
-        editor->addToDesktop(juce::ComponentPeer::windowHasDropShadow);
-        editor->setVisible(true);
-        openMillis = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    }
-    ~Shown()
-    {
-        editor = nullptr;
-        runFor(100);
-    }
-    Shown(const Shown&) = delete;
-    Shown& operator=(const Shown&) = delete;
-    Shown(Shown&&) = delete;
-    Shown& operator=(Shown&&) = delete;
-};
-
-constexpr std::array roleNames{
-    std::pair{juce::AccessibilityRole::button, "button"},
-    std::pair{juce::AccessibilityRole::toggleButton, "toggleButton"},
-    std::pair{juce::AccessibilityRole::radioButton, "radioButton"},
-    std::pair{juce::AccessibilityRole::comboBox, "comboBox"},
-    std::pair{juce::AccessibilityRole::image, "image"},
-    std::pair{juce::AccessibilityRole::slider, "slider"},
-    std::pair{juce::AccessibilityRole::label, "label"},
-    std::pair{juce::AccessibilityRole::staticText, "staticText"},
-    std::pair{juce::AccessibilityRole::editableText, "editableText"},
-    std::pair{juce::AccessibilityRole::menuItem, "menuItem"},
-    std::pair{juce::AccessibilityRole::menuBar, "menuBar"},
-    std::pair{juce::AccessibilityRole::popupMenu, "popupMenu"},
-    std::pair{juce::AccessibilityRole::table, "table"},
-    std::pair{juce::AccessibilityRole::list, "list"},
-    std::pair{juce::AccessibilityRole::listItem, "listItem"},
-    std::pair{juce::AccessibilityRole::group, "group"},
-    std::pair{juce::AccessibilityRole::dialogWindow, "dialogWindow"},
-    std::pair{juce::AccessibilityRole::window, "window"},
-    std::pair{juce::AccessibilityRole::scrollBar, "scrollBar"},
-    std::pair{juce::AccessibilityRole::tooltip, "tooltip"},
-    std::pair{juce::AccessibilityRole::ignored, "ignored"},
-    std::pair{juce::AccessibilityRole::unspecified, "unspecified"},
-};
-
-std::string roleName(juce::AccessibilityRole r)
-{
-    for (const auto& [role, name] : roleNames)
-    {
-        if (role == r)
-        {
-            return name;
-        }
-    }
-    return "other";
-}
-
-/// What a screen reader walks: every handler under the editor's.
-struct Tree
-{
-    int nodes = 0;
-    int ignored = 0;
-    int untitled = 0; ///< not ignored, not a group, and no title
-    int withValue = 0;
-    int pressable = 0;
-    std::map<std::string, int> roles;
-    std::set<const juce::Component*> components;
-    std::vector<std::string> untitledExamples;
-};
-
-void walk(const juce::AccessibilityHandler& h, Tree& t) // NOLINT(misc-no-recursion): a tree
-{
-    for (const auto* child : h.getChildren())
-    {
-        ++t.nodes;
-        t.components.insert(&child->getComponent());
-        const auto role = child->getRole();
-        ++t.roles[roleName(role)];
-        if (child->isIgnored())
-        {
-            ++t.ignored;
-        }
-        else if (role != juce::AccessibilityRole::group && child->getTitle().isEmpty())
-        {
-            ++t.untitled;
-            const auto& component = child->getComponent();
-            const auto* value = child->getValueInterface();
-            t.untitledExamples.push_back(
-                roleName(role) + ", " + typeid(component).name() + ", description \"" +
-                child->getDescription().toStdString() + "\", value \"" +
-                (value != nullptr ? value->getCurrentValueAsString().toStdString() : std::string{}) + "\", children " +
-                std::to_string(child->getChildren().size()));
-        }
-        if (child->getValueInterface() != nullptr)
-        {
-            ++t.withValue;
-        }
-        if (child->getActions().contains(juce::AccessibilityActionType::press))
-        {
-            ++t.pressable;
-        }
-        walk(*child, t);
-    }
 }
 
 #endif

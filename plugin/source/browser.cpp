@@ -711,6 +711,11 @@ void BrowserLine::setBrowsing(bool open)
     }
 }
 
+std::unique_ptr<juce::AccessibilityHandler> BrowserLine::createAccessibilityHandler()
+{
+    return createIgnoredAccessibilityHandler(*this);
+}
+
 void BrowserLine::resized()
 {
     const int h = getHeight();
@@ -860,6 +865,7 @@ std::span<const std::string_view> BrowserPage::buttonTexts()
 BrowserPage::BrowserPage(Browser& b, const anoesis::gui::Theme& theme) : browser(&b), look(&theme)
 {
     setOpaque(true);
+    setTitle("Programs"); // a screen reader reads it before its rows
     for (std::size_t s = 0; s < banks::subBanks; ++s)
     {
         auto t = std::make_unique<anoesis::gui::Tile>("Sub-bank " + juce::String(static_cast<int>(s + 1)));

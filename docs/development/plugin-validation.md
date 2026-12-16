@@ -15,7 +15,12 @@ Many real-world plugin bugs live only in that interaction: thread-safety problem
 
 [pluginval](https://github.com/Tracktion/pluginval), by Tracktion, is the de facto open-source validator for VST3 and AU, on macOS, Linux, and Windows. Its strictness levels range from 1 to 10. Higher levels add tests (parameter thread safety, state restoration, editor automation) and more iterations.
 
-We pin **v1.0.4**, the latest stable release. The 2.0 betas were skipped. pluginval is GPLv3, but we only run it. We never link it or ship it, so its license places no obligations on Brutalis.
+We pin two releases, and `BRUTALIS_PLUGINVAL_VERSION` picks one (M1.12 task 3):
+
+- **v2.0.0-beta3** on macOS and Windows. It builds tests that v1.0.4 leaves out: "Allocations during process", "Editor stress", "Non-releasing audio processing", "Discrete parameter state restoration", a locale check, and on Windows "Editor DPI Awareness".
+- **v1.0.4**, the latest stable release, on Linux. The beta's Linux binary needs glibc 2.38 (its version requirements name `GLIBC_2.38` for libc and libm), and Ubuntu 22.04, the minimum Linux (D8) and the CI runner, has 2.35. On a newer Linux, set `-DBRUTALIS_PLUGINVAL_VERSION=2.0.0-beta3`.
+
+pluginval is GPLv3, but we only run it. We never link it or ship it, so its license places no obligations on Brutalis.
 
 ## How it is wired in
 
@@ -26,7 +31,7 @@ We pin **v1.0.4**, the latest stable release. The 2.0 betas were skipped. plugin
   - `cmake --workflow --preset debug` / `relwithdebinfo` / `release`
   - `tools/check.sh`
   - every Version CI test leg
-- **Logs.** One file, `build/<preset>/tests/pluginval/logs/pluginval-VST3.txt`, replaced each run (`--output-filename`).
+- **Logs.** One file, `build/<preset>/tests/pluginval/logs/pluginval-VST3.txt`, replaced each run. pluginval appends to a log it finds, so a CTest fixture (`pluginval:remove the last log`) removes it first.
 - **The seed** is random each run, as decided in M1.12 task 2. It is the log's first line (`Random seed: 0x…`), and `--random-seed <seed>` replays the run.
 
 ```sh
@@ -37,6 +42,7 @@ ctest --preset debug -LE pluginval         # everything except pluginval
 | Option | Default | Effect |
 |---|---|---|
 | `BRUTALIS_PLUGINVAL` | ON | Registers the pluginval test. |
+| `BRUTALIS_PLUGINVAL_VERSION` | 2.0.0-beta3; 1.0.4 on Linux | The pinned release to run. Another version stops configure: it has no SHA-256. |
 | `BRUTALIS_PLUGINVAL_EXECUTABLE` | empty | Uses this binary instead of downloading one (for offline builds or a newer pluginval). |
 | `BRUTALIS_PLUGINVAL_STRICTNESS` | 10 | Strictness level, from 1 to 10. |
 
@@ -178,7 +184,8 @@ ctest --preset debug -L state          # only the state hosts
 - **Sanitizer builds** (`asan`, `tsan`) skip pluginval, auval and the offset hosts. An ASan-instrumented plugin can't be loaded into a host that wasn't built with ASan: the ASan runtime has to be present from process start.
 - **AU through pluginval.** pluginval validates the VST3 only. auval covers the AU, and the processing code behind the two formats is the same.
 - **Steinberg's validator on Linux and Windows.** It has only been built on macOS. Version CI (M1.12 task 3) is the first to build the SDK with GCC 12 and MSVC.
-- **pluginval's DPI, allocation, larger-block and editor-stress tests.** They are in pluginval's source, but v1.0.4's build leaves them out. M1.12 task 3 decides how to get the DPI test.
+- **On Linux, pluginval's allocation and editor-stress tests.** v1.0.4's build leaves them out, and the beta that has them doesn't start there. macOS runs them in the gate.
+- **pluginval's larger-block test.** 2.0.0-beta3 skips it for VST3.
 
 ## Evidence that it works (2026-11-13)
 
@@ -195,9 +202,10 @@ auval:
 
 ## Bumping the pluginval version
 
-1. Update `ANOESIS_PLUGINVAL_VERSION` in `cmake/AnoesisPluginval.cmake`.
-2. Download the three release zips and replace the three SHA-256 values: `shasum -a 256 pluginval_*.zip`.
-3. Run `tools/check.sh`. Old cached versions in `.cache/pluginval/` can be deleted.
+1. In `cmake/AnoesisPluginval.cmake`, add the version's three SHA-256 values (`shasum -a 256 pluginval_*.zip`, each zip downloaded twice) and change the default of `BRUTALIS_PLUGINVAL_VERSION`.
+2. Read which glibc the Linux binary needs (`objdump -T pluginval | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1` on Linux). It must be no more than 2.35, or Linux keeps the older version.
+3. An existing build folder keeps the version in its cache: pass `-DBRUTALIS_PLUGINVAL_VERSION=<version>` once.
+4. Run `tools/check.sh`. Old cached versions in `.cache/pluginval/` can be deleted.
 
 ## Bumping the VST3 SDK
 

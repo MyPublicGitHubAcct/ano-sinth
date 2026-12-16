@@ -63,9 +63,13 @@ public:
     {
         return last;
     }
+    /// What a screen reader reads under the title "Voices": "3 of 16". The
+    /// meter in it is "Output level".
+    [[nodiscard]] juce::String spoken() const;
     bool update() override;
     void paint(juce::Graphics& g) override;
     void resized() override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
     const PluginProcessor* processor;
@@ -281,6 +285,8 @@ private:
         void resized() override;
         bool isInterestedInFileDrag(const juce::StringArray& files) override;
         void filesDropped(const juce::StringArray& files, int x, int y) override;
+        /// A screen reader skips it: only drawn. What is in it is read.
+        std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
     private:
         PluginEditor* editor;
@@ -355,8 +361,9 @@ private:
     std::unique_ptr<SettingsPage> settingsView;
     MenuSink sink;
     /// Shows the components' tooltips (the display line's whole notice): a
-    /// plugin's editor must make its own.
-    juce::TooltipWindow tips{this};
+    /// plugin's editor must make its own. The design's child, so the zoom
+    /// scales it (docs/plugin/platforms-and-window.md#as-built).
+    juce::TooltipWindow tips{&designView};
     std::vector<Placed> placed;
     std::vector<std::pair<const layout::PanelBox*, anoesis::gui::Panel*>> framed;
     layout::View shownView;

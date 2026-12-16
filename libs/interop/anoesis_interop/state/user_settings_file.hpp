@@ -45,7 +45,8 @@ public:
 
     /// A value as last read or set; none if it isn't there or isn't a number.
     [[nodiscard]] std::optional<double> number(std::string_view key) const;
-    /// Sets a value in memory; save() writes it.
+    /// Sets a value in memory; save() writes it. One that isn't finite removes
+    /// the key, so number() reads none.
     void setNumber(std::string_view key, double value);
 
     /// A text value as last read or set; none if it isn't there (present and

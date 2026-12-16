@@ -8,6 +8,7 @@
   3. runs the format check;
   4. runs the identity-leak check;
   5. runs the no-published-builds check;
+  6. searches for standard library parts that GCC 12 lacks ([tools/check-portability.sh](../../tools/check-portability.sh));
 
   and stops at the first failure. Add `--asan` to also run the sanitizer build. The git hooks also check formatting and identity leaks on each commit.
 - **GitHub Actions runs only for major and minor versions.** The trigger is a pushed tag `vX.Y.0`, or a manual dispatch. Patch versions (`vX.Y.Z` with Z > 0), ordinary pushes, and pull requests run nothing. This keeps hosted CI time for the points where a version is cut.
@@ -22,8 +23,8 @@ The jobs run as a chain. Each needs the one before it, so a failure skips everyt
 | # | Job | Runner | What it does |
 |---|---|---|---|
 | 1 | Version, format, and identity checks | ubuntu-latest | Checks that the tag equals `v` + `project(VERSION …)` in [CMakeLists.txt](../../CMakeLists.txt). Then runs the clang-format 23.1.5 check, the identity-leak check over tracked files and every commit message (with values from secrets), and the no-published-builds check. These need no compiler, so they use the cheapest runner. Always runs. |
-| 2 | Linux GCC 12 tests (`debug`, `asan`) | ubuntu-22.04 | `cmake --workflow --preset <preset>` under `xvfb-run`. The `debug` leg includes pluginval and the VST3 offset host. The `asan` leg runs the tests under GCC's sanitizers (see [Why debug and asan are separate builds](#why-debug-and-asan-are-separate-builds) and [Why Linux has two legs](#why-linux-has-two-legs)). Uses the placeholder identity. |
-| 3 | Windows MSVC tests (`debug`) | windows-latest | `debug` inside `vcvars64.bat` (located with `vswhere`), including pluginval and the VST3 offset host. The `asan` preset doesn't exist on Windows. Uses the placeholder identity. |
+| 2 | Linux GCC 12 tests (`debug`, `asan`) | ubuntu-22.04 | `cmake --workflow --preset <preset>` under `xvfb-run`. The `debug` leg includes pluginval 1.0.4 (2.0.0-beta3 needs a newer glibc), Steinberg's validator and the VST3 hosts. The `asan` leg runs the tests under GCC's sanitizers (see [Why debug and asan are separate builds](#why-debug-and-asan-are-separate-builds) and [Why Linux has two legs](#why-linux-has-two-legs)). Uses the placeholder identity. |
+| 3 | Windows MSVC tests (`debug`) | windows-latest | `debug` inside `vcvars64.bat` (located with `vswhere`), including pluginval 2.0.0-beta3 (with its editor DPI test, Windows only), Steinberg's validator and the VST3 hosts. The `asan` preset doesn't exist on Windows. Uses the placeholder identity. |
 | 4 | macOS tests (`debug`, `asan`) | macos-latest | The same two presets as Linux. The `debug` leg includes pluginval at strictness 10 on the VST3, `auval -strict` on the AU, and both offset hosts ([plugin-validation.md](plugin-validation.md#the-offset-hosts)), and runs clang-tidy 23.1.4. The `asan` leg runs the tests under ASan/UBSan. Uses the placeholder identity. |
 | 5 | macOS release build | macos-latest | The `release` preset (universal binary) with the real identity from secrets. The preset sets `BRUTALIS_REQUIRE_REAL_IDENTITY=ON`, so a missing secret fails configure. Builds and tests (pluginval, auval and the offset hosts check the release VST3 and AU). **Uploads nothing**: the outputs are discarded with the runner. |
 
