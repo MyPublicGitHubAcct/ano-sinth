@@ -325,7 +325,7 @@ void reportSize()
             std::size_t below = 0;
             for (std::size_t k = 0; k <= 100; ++k)
             {
-                below += expectedDecay(s, static_cast<float>(k) / 100.0f, rate) < 2.0 ? 1 : 0;
+                below += expectedDecay(s, static_cast<float>(k) / 100.0f, rate) < 2.0 ? 1U : 0U;
             }
             const double ratio = expectedDecay(s, 1.0f, rate) / expectedDecay(s, 0.9f, rate);
             std::cout << " " << below << "% | x" << fixed(ratio, 2) << " |\n";
@@ -503,7 +503,7 @@ double echoDensity(std::span<const float> h, double atSeconds)
     std::size_t outside = 0;
     for (std::size_t i = from; i < to; ++i)
     {
-        outside += std::fabs(h[i]) > sigma ? 1 : 0;
+        outside += std::fabs(h[i]) > sigma ? 1U : 0U;
     }
     // erfc(1 / sqrt 2): a Gaussian's share beyond one standard deviation.
     const double gaussian = std::erfc(1.0 / std::numbers::sqrt2);
@@ -1022,7 +1022,7 @@ void reportSilence()
                         if (v > 0.0f || v < 0.0f)
                         {
                             last = i;
-                            subnormals += std::fpclassify(v) == FP_SUBNORMAL ? 1 : 0;
+                            subnormals += std::fpclassify(v) == FP_SUBNORMAL ? 1U : 0U;
                         }
                         loud = std::fabs(v) > 0.9e-6f ? i : loud;
                     }

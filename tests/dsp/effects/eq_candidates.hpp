@@ -700,13 +700,14 @@ public:
             {
                 for (const auto& b : m)
                 {
-                    if (b.ic1 != 0.0f || b.ic2 != 0.0f)
+                    if (std::fpclassify(b.ic1) != FP_ZERO || std::fpclassify(b.ic2) != FP_ZERO)
                     {
                         return false;
                     }
                     for (const auto& st : b.sections)
                     {
-                        if (st.s != 0.0f || st.x1 != 0.0f || st.y1 != 0.0f)
+                        if (std::fpclassify(st.s) != FP_ZERO || std::fpclassify(st.x1) != FP_ZERO ||
+                            std::fpclassify(st.y1) != FP_ZERO)
                         {
                             return false;
                         }

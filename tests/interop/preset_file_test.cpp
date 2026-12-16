@@ -219,8 +219,8 @@ TEST_CASE("preset file: the shortest text reads back to the float", "[interop][p
     {
         const auto text = io::shortestNumberText(v);
         const auto back = io::readNumberText(text);
-        wrong += (back.has_value() && sameBits(back.value_or(0.0f), v)) ? 0 : 1;
-        unlikePrototype += text == pr::shortestText(v) ? 0 : 1;
+        wrong += (back.has_value() && sameBits(back.value_or(0.0f), v)) ? 0U : 1U;
+        unlikePrototype += text == pr::shortestText(v) ? 0U : 1U;
     };
     for (int i = 0; i < 1000000; ++i)
     {
@@ -558,7 +558,7 @@ TEST_CASE("preset file: a mutated file is refused or loads whole; a cut one neve
             }
             const auto& p = loaded.preset.value_or(io::Preset{}).patch;
             CHECK(whole(layout, p));
-            partial += (i % 4 == 1 && !sameBits(p, preset.patch)) ? 1 : 0;
+            partial += (i % 4 == 1 && !sameBits(p, preset.patch)) ? 1U : 0U;
         }
     }
     CHECK(partial == 0);

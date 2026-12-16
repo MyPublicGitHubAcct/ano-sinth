@@ -630,7 +630,7 @@ Timing restoresWhileRendering(CFPropertyListRef state, int count, bool onRenderT
         const auto left = renderBlock(unit, time);
         t.blocks.push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count());
         // NOLINTNEXTLINE(clang-diagnostic-float-equal): silence is exact zeros
-        if (std::ranges::all_of(left, [](float x) { return x == 0.0f; }))
+        if (std::ranges::all_of(left, [](float x) { return std::fpclassify(x) == FP_ZERO; }))
         {
             ++t.silentBlocks;
         }

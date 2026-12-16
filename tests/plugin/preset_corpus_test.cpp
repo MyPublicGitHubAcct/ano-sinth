@@ -526,7 +526,7 @@ TEST_CASE("Brutalis presets: every file of the format 1 corpus loads to its patc
     std::size_t files = 0;
     for (const auto& entry : fs::directory_iterator{folder})
     {
-        files += entry.path().extension() == presets::extension ? 1 : 0;
+        files += entry.path().extension() == presets::extension ? 1U : 0U;
     }
     // A case is never removed; a new one is added to formatOneCases.
     CHECK(files == formatOneCases.size());

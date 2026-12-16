@@ -82,7 +82,7 @@ private:
 class ThemedKeyboard final : public juce::MidiKeyboardComponent
 {
 public:
-    ThemedKeyboard(juce::MidiKeyboardState& state, const anoesis::gui::Theme& theme);
+    ThemedKeyboard(juce::MidiKeyboardState& keys, const anoesis::gui::Theme& theme);
 
     void drawWhiteNote(int note, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver,
                        juce::Colour lineColour, juce::Colour textColour) override;

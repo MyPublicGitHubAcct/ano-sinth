@@ -524,7 +524,7 @@ private:
         // The emulation: reset (which drops the arpeggiator's notes, now
         // ended, and its swallowed ends), the tempo and the keys again.
         swallow = {};
-        if (arp.stepVelocity() != 0.0f && written.values < valueOutput.size())
+        if (std::fpclassify(arp.stepVelocity()) != FP_ZERO && written.values < valueOutput.size())
         {
             // reset() drops Step Velocity to 0 without a value: send it.
             valueOutput[written.values] = {.offset = at, .value = 0.0f};

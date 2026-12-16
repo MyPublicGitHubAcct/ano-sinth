@@ -146,8 +146,8 @@ public:
             }
             const float v = chunk.values[s][i];
             ++checked;
-            mismatched += std::bit_cast<std::uint32_t>(v) == std::bit_cast<std::uint32_t>(mirror.valueAt(t)) ? 0 : 1;
-            outside += bound.contains(v) ? 0 : 1;
+            mismatched += std::bit_cast<std::uint32_t>(v) == std::bit_cast<std::uint32_t>(mirror.valueAt(t)) ? 0U : 1U;
+            outside += bound.contains(v) ? 0U : 1U;
         }
     }
 

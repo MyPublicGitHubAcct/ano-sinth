@@ -188,7 +188,7 @@ TEST_CASE("Link: a CC on one part's knob plays as the two parts' CCs do, to the 
     const auto ccs = [](bool both)
     {
         juce::MidiBuffer m = chord();
-        for (const auto [at, v] : {std::pair{0, 100}, {900, 20}, {2300, 70}})
+        for (const auto& [at, v] : {std::pair{0, 100}, {900, 20}, {2300, 70}})
         {
             m.addEvent(juce::MidiMessage::controllerEvent(1, 78, v), at); // AmpEnv A Sustain
             if (both)

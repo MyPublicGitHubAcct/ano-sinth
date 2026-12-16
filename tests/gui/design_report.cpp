@@ -5,8 +5,8 @@
 // docs/gui/design.md), printed as the write-up's tables, and the sheets the
 // owner compares, written as images outside the repo. Hidden: run in
 // relwithdebinfo with
-//   ANOESIS_DESIGN_FONTS=<folder of the candidate .ttf files> \
-//   ANOESIS_DESIGN_OUT=<folder for the images> \
+//   ANOESIS_DESIGN_FONTS=<folder of the candidate .ttf files>
+//   ANOESIS_DESIGN_OUT=<folder for the images>
 //   build/relwithdebinfo/tests/gui/anoesis_gui_tests_artefacts/RelWithDebInfo/anoesis_gui_tests
 //   "[gui-design-report]"
 // Without the fonts the system's are used; without the output folder no

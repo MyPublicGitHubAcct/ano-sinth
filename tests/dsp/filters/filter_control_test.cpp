@@ -161,7 +161,7 @@ TEST_CASE("Filter Control law: 4.5675 Hz at S = 0, 146.16 Hz for one knob at 5, 
 
     // In Hz, on the filter (44.1 kHz): 4.5675, 146.16, 4,677.12; the
     // anchor's own float rounding is one more 2^-24.
-    for (const auto [octaves, hz] :
+    for (const auto& [octaves, hz] :
          {std::pair{bottom, 4.5675}, std::pair{oneKnob, 146.16}, std::pair{defaults, 4677.12}})
     {
         CAPTURE(octaves);
@@ -313,7 +313,7 @@ TEST_CASE("Filter Control law: where the DSP's ceiling takes over, at 44.1, 48, 
     // stage-1 figures, two decimals). Above it the filter holds 0.495 fs;
     // below it the filter is the law. 0.01 unit either side is 12 cents,
     // far outside the rounding (filterRounding, about 0.002 cents).
-    for (const auto [rate, printed] :
+    for (const auto& [rate, printed] :
          {std::pair{44100.0, 12.22}, std::pair{48000.0, 12.34}, std::pair{96000.0, 13.34}, std::pair{192000.0, 14.34}})
     {
         CAPTURE(rate);

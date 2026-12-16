@@ -834,9 +834,9 @@ void RenameBox::clickElsewhere()
     inputAttemptWhenModal();
 }
 
-void RenameBox::editorAboutToBeHidden(juce::TextEditor* editor)
+void RenameBox::editorAboutToBeHidden(juce::TextEditor* box)
 {
-    juce::Label::editorAboutToBeHidden(editor);
+    juce::Label::editorAboutToBeHidden(box);
     setVisible(false);
 }
 

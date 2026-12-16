@@ -176,8 +176,8 @@ void scopes()
     std::size_t b = 0;
     for (const auto& r : rows())
     {
-        a += lk::partOf(r.id) == lk::Part::a ? 1 : 0;
-        b += lk::partOf(r.id) == lk::Part::b ? 1 : 0;
+        a += lk::partOf(r.id) == lk::Part::a ? 1U : 0U;
+        b += lk::partOf(r.id) == lk::Part::b ? 1U : 0U;
     }
     const auto all = lk::panels();
     std::map<std::string, std::pair<std::size_t, std::size_t>> counts;

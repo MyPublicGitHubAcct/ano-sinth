@@ -397,7 +397,7 @@ TEST_CASE("Banks: the session holds the bank file, the program and the changed s
         std::size_t same = 0;
         for (std::size_t s = 0; s < banks::slots; ++s)
         {
-            same += io::samePreset(b.presets[s], kept.presets[s]) ? 1 : 0;
+            same += io::samePreset(b.presets[s], kept.presets[s]) ? 1U : 0U;
         }
         CHECK(same == banks::slots);
         CHECK(b.name == bank.name);

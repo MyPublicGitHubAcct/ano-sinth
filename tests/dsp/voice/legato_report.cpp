@@ -1330,7 +1330,7 @@ void printPedal()
                                 if (e.noteOf(i) == 48)
                                 {
                                     ++onC[index];
-                                    gateC[index] += e.isGateOn(i) ? 1 : 0;
+                                    gateC[index] += e.isGateOn(i) ? 1U : 0U;
                                 }
                                 if (e.noteOf(i) == 52 && index == 1)
                                 {

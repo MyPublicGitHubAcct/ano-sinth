@@ -494,8 +494,8 @@ TEST_CASE("preset actions report", "[.preset-actions-report]")
             {
                 REQUIRE(front.select(s));
                 inst.run();
-                every += front.edited(pa::Edited::everyRow) ? 1 : 0;
-                unlocked += front.edited(pa::Edited::unlocked) ? 1 : 0;
+                every += front.edited(pa::Edited::everyRow) ? 1U : 0U;
+                unlocked += front.edited(pa::Edited::unlocked) ? 1U : 0U;
                 differing.push_back(static_cast<double>(front.differences(pa::Edited::everyRow)));
             }
             std::cout << "| " << name << " | " << percent(every, 128) << " | " << percent(unlocked, 128) << " | "

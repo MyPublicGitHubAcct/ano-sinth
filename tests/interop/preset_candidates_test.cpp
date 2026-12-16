@@ -134,8 +134,8 @@ TEST_CASE("presets: the shortest text reads back to the float, for a million hos
         const auto back = pr::readNumber(text);
         wrong +=
             (back.has_value() && std::bit_cast<std::uint32_t>(back.value_or(0.0f)) == std::bit_cast<std::uint32_t>(v))
-                ? 0
-                : 1;
+                ? 0U
+                : 1U;
     };
     for (int i = 0; i < 1000000; ++i)
     {
@@ -176,7 +176,7 @@ TEST_CASE("presets: the row's units and the panel's text don't always come back 
             const auto s = settingsFor(pr::Encoding::xml, u);
             const auto back = pr::decode(layout, bytesOf(pr::encode(layout, preset, s)), s);
             REQUIRE(back.preset.has_value());
-            differ += sameBits(back.preset.value_or(pr::Preset{}).patch, preset.patch) ? 0 : 1;
+            differ += sameBits(back.preset.value_or(pr::Preset{}).patch, preset.patch) ? 0U : 1U;
             // Every stepped, toggle and choice row is exact in any units.
             for (std::size_t r = 0; r < layout.rows.size(); ++r)
             {

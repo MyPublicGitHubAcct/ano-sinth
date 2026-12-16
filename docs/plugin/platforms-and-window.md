@@ -365,6 +365,29 @@ ThreadSanitizer reported no race. The gate's ASan and UBSan run failed three tes
 
 The last two are in test code only. The sanitizer builds run only with `--asan` and `--tsan`, not in the plain gate, so a fault like these can wait unseen between runs.
 
+### The first version run
+
+Dispatched on 2026-12-15 at 92dbd79, so without any of the fixes above (run 49674807091). It failed after 1m39s: the Linux sanitizer leg stopped compiling `libs/dsp`, and the other legs were cancelled or skipped. Stage 1 had searched for what GCC 12's *library* lacks. What stopped the build was what GCC 12's *warnings* reject, which no search had looked for.
+
+Rather than learn the rest a few errors per run, GCC 12.5 was set up on the Mac, outside the repo, and the code was compiled with it ([how](../how-to/validation.md#checking-linuxs-compiler-on-a-mac)). It reproduced both errors, then found 302 messages in `libs/dsp` and its tests and 95 in the code that needs JUCE. None was a wrong behaviour:
+
+| What GCC 12 rejects and Clang passes | The fix |
+|---|---|
+| a field without a default left out of a designated initializer (`-Wmissing-field-initializers`; 205 of the messages) | off for GCC in [AnoesisCompiler.cmake](../../cmake/AnoesisCompiler.cmake): the language value-initializes the field and the code relies on it. Clang's `-Wextra` still catches a positional list that stops short |
+| `count += x ? 1 : 0` into an unsigned counter (`-Wsign-conversion`; Clang sees the constants) | `1U : 0U` |
+| `v == 0.0f` (`-Wfloat-equal`; Clang lets an exact literal pass) | `std::fpclassify(v) == FP_ZERO`, the same answer for every value, NaN included |
+| a constructor's or an override's parameter named as a member (`-Wshadow`) | the parameter renamed |
+| `for (const auto [a, b] : {...})` (`-Wrange-loop-construct`) | `const auto&` |
+| a function's address compared with null in a constant expression, under `-fsanitize=undefined` only | the arpeggiator's mode rows checked by a test; the registry candidate's check dropped, since calling the function already proves it |
+| `memcpy` over a trivially copyable struct with default member initializers (`-Wclass-memaccess`, [published.hpp](../../libs/interop/anoesis_interop/state/published.hpp)) | through `void*` |
+| a copy constructor that names no base (`-Wextra`); a comment ending in a backslash; a `std::tuple` deduced from functions | the base named; the backslash removed; their addresses passed |
+
+**The tests that need no JUCE, built by GCC 12 and run on the Mac:** 1,020 of 1,024 passed at first. The four failures were the tests', not the synth's:
+
+- **A timed block allocated:** the benchmark's driver sorted its events with `std::stable_sort`, which takes a buffer from the heap in libstdc++ even for a few elements, and in libc++ doesn't. An insertion sort now. The synth never calls it; the plugin only where it reads a preset file.
+- **Two tests said a Noise oscillator is never centred.** At the centre its three weights come out the same to the bit under GCC on arm64 and an ulp apart under Clang. Where they are the same, left is right and the mono path is exact, so the tests now check that ([part-solo-and-skipping.md](../dsp/part-solo-and-skipping.md)).
+- **A lower bound on how long a difference of one last bit lasts:** 66 samples against Clang's 208. Only the upper bound is kept.
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.

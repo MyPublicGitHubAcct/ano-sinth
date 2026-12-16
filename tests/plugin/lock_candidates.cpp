@@ -332,7 +332,7 @@ std::size_t Locks::lockedRows() const
     std::size_t n = 0;
     for (std::size_t r = 0; r < rows.size(); ++r)
     {
-        n += row(r) ? 1 : 0;
+        n += row(r) ? 1U : 0U;
     }
     return n;
 }
@@ -342,7 +342,7 @@ std::size_t Locks::lockedMenus() const
     std::size_t n = 0;
     for (std::size_t m = 0; m < menuCount; ++m)
     {
-        n += menu(m) ? 1 : 0;
+        n += menu(m) ? 1U : 0U;
     }
     return n;
 }
@@ -665,14 +665,14 @@ void Front::checkWatch() noexcept
     for (const auto r : watchRows)
     {
         const float v = proc->parameter(r).getValue();
-        atAfter += sameBits(v, watchAfter.rows[r]) ? 1 : 0;
-        atBefore += sameBits(v, watchBefore.rows[r]) ? 1 : 0;
+        atAfter += sameBits(v, watchAfter.rows[r]) ? 1U : 0U;
+        atBefore += sameBits(v, watchBefore.rows[r]) ? 1U : 0U;
     }
     for (const auto m : watchMenus)
     {
         const float v = menuValue(*proc, m);
-        atAfter += sameBits(v, watchAfter.menus[m]) ? 1 : 0;
-        atBefore += sameBits(v, watchBefore.menus[m]) ? 1 : 0;
+        atAfter += sameBits(v, watchAfter.menus[m]) ? 1U : 0U;
+        atBefore += sameBits(v, watchBefore.menus[m]) ? 1U : 0U;
     }
     if (atAfter > 0 && atBefore > 0)
     {

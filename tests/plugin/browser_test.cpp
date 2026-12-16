@@ -965,7 +965,7 @@ TEST_CASE("Processor: export writes each slot that isn't the init preset, number
     std::size_t named = 0;
     for (const auto& p : bank.presets)
     {
-        named += anoesis::interop::samePreset(p, init) ? 0 : 1;
+        named += anoesis::interop::samePreset(p, init) ? 0U : 1U;
     }
     CHECK(brutalis::PluginProcessor::exportPresets(bank, folder) == named);
     CHECK(static_cast<std::size_t>(folder.getNumberOfChildFiles(juce::File::findFiles, "*.brutalis")) == named);

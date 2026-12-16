@@ -46,8 +46,8 @@ constexpr std::size_t length = 3000;
 class GridVoice
 {
 public:
-    /// gridFromCall: the control, a grid restarted at each process() call.
-    explicit GridVoice(bool gridFromCall) noexcept : gridFromCall(gridFromCall) {}
+    /// restarted: the control, a grid restarted at each process() call.
+    explicit GridVoice(bool restarted) noexcept : gridFromCall(restarted) {}
 
     void noteOn(const mod::Patch& patch, std::uint64_t time, bool sounding) noexcept
     {

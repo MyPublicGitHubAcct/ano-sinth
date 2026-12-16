@@ -5,7 +5,7 @@
 // stage 1; docs/gui/resizing.md), printed as the write-up's tables, and the
 // crops the owner compares, written as images outside the repo. Hidden: run
 // in relwithdebinfo with
-//   ANOESIS_RESIZE_OUT=<folder for the images> \
+//   ANOESIS_RESIZE_OUT=<folder for the images>
 //   build/relwithdebinfo/tests/gui/anoesis_gui_tests_artefacts/RelWithDebInfo/anoesis_gui_tests
 //   "[gui-resize-report]"
 // Without the output folder no image is written.

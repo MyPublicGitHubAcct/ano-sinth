@@ -406,7 +406,7 @@ PresetLoad presetFromDocument(const PresetLayout& layout, SessionState doc, std:
             }
             cellSeen[c] = 1;
             const auto k = keyIndex(cell->keys, e.text);
-            report.unknownKeys += k.has_value() ? 0 : 1;
+            report.unknownKeys += k.has_value() ? 0U : 1U;
             preset.patch.cells[c] = static_cast<float>(k.value_or(0));
         }
     }

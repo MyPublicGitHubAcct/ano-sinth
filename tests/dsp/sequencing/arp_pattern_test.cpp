@@ -371,6 +371,11 @@ TEST_CASE("Sequencing: the mode registry is placed by enum, in the menu's order,
         CHECK(std::string_view{row.key} == menu[m]);
         CHECK(std::string_view{row.key} == proto::modeRows[m].key);
         keys.insert(row.key);
+        // Not a static_assert: GCC can't compare a function's address with
+        // null in a constant expression under -fsanitize=undefined.
+        CHECK(row.length != nullptr);
+        CHECK(row.index != nullptr);
+        CHECK(row.ascending != nullptr);
     }
     CHECK(keys.size() == seq::modeCount);
 }
@@ -685,7 +690,7 @@ TEST_CASE("Sequencing: Random is reproducible from its seed, and start() is an e
     std::size_t repeats = 0;
     for (std::size_t i = 1; i < drawn.size(); ++i)
     {
-        repeats += drawn[i] == drawn[i - 1] ? 1 : 0;
+        repeats += drawn[i] == drawn[i - 1] ? 1U : 0U;
     }
     CHECK(repeats > 595);
     CHECK(repeats < 737);
@@ -938,7 +943,7 @@ TEST_CASE("Sequencing: the pattern is the prototype's on the transposes and note
                 }
                 for (std::size_t i = 0; i < 40; ++i)
                 {
-                    mismatches += twin.step(s) ? 0 : 1;
+                    mismatches += twin.step(s) ? 0U : 1U;
                 }
             }
         }

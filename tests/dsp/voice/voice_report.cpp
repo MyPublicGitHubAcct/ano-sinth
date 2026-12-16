@@ -408,7 +408,7 @@ std::vector<float> filtered(std::span<const float> x, float drive, bool warm)
 class Distortion
 {
 public:
-    Distortion(std::span<const float> input, bool warm) : x(input.begin(), input.end()), warm(warm)
+    Distortion(std::span<const float> input, bool warmDrive) : x(input.begin(), input.end()), warm(warmDrive)
     {
         const double scale = 1e-3 / std::max(peakOf(x), 1e-9);
         std::vector<float> small(x.size());
@@ -711,7 +711,7 @@ void printEngines()
                 {
                     const auto r = renderVoice(readings, e.engine, p.configure, length, noteOff, hostBlock);
                     ++renders;
-                    same += sameBits(r.out, reference.out) ? 1 : 0;
+                    same += sameBits(r.out, reference.out) ? 1U : 0U;
                     allocations += r.allocations;
                     if (r.mono)
                     {
@@ -906,7 +906,7 @@ void printAsBuilt()
         for (const std::size_t hostBlock : {std::size_t{1}, std::size_t{37}, std::size_t{4096}})
         {
             const auto r = renderBuilt(spec, length, noteOff, hostBlock);
-            same += sameBits(r.out, reference.out) ? 1 : 0;
+            same += sameBits(r.out, reference.out) ? 1U : 0U;
             allocations += r.allocations;
         }
         std::cout << "| " << spec.name << " | " << same << " of 3 | " << allocations << " |\n";

@@ -228,7 +228,7 @@ TEST_CASE("The factory bank: Factory, its Examples, every other slot the init pr
     std::size_t initSlots = 0;
     for (std::size_t s = names.size(); s < bank->presets.size(); ++s)
     {
-        initSlots += io::samePreset(bank->presets[s], init) ? 1 : 0;
+        initSlots += io::samePreset(bank->presets[s], init) ? 1U : 0U;
     }
     CHECK(initSlots == bt::banks::slots - names.size());
 }
@@ -487,7 +487,7 @@ TEST_CASE("A session on the factory bank: its version and the slots changed, res
     std::size_t same = 0;
     for (std::size_t s = 0; s < bt::banks::slots; ++s)
     {
-        same += io::samePreset(b.presets[s], kept.presets[s]) ? 1 : 0;
+        same += io::samePreset(b.presets[s], kept.presets[s]) ? 1U : 0U;
     }
     CHECK(same == bt::banks::slots);
     CHECK(stateOf(q) == saved);

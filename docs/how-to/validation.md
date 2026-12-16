@@ -51,6 +51,26 @@ The question was whether a host's offline render reaches the engine's render ove
 - **Their own CTest label,** registered from the same executable with a Catch2 test spec (`anoesis_register_tests(target TEST_SPEC "[window]" LABELS window RUN_SERIAL TRUE)`), so `ctest -LE window` leaves the desktop alone.
 - **The report and the tests share their helpers** ([window_support.hpp](../../tests/plugin/window_support.hpp)), so a number in the write-up and a check mean the same thing.
 
+## Checking Linux's compiler on a Mac
+
+Between version runs nothing here compiles with GCC, and a version run stops at its first few errors. M1.12 task 3 ran GCC 12 on the Mac instead and found about 400 messages. It shows what GCC 12 and its library reject. It doesn't link or run anything on Linux, and says nothing of MSVC.
+
+1. **Get the compiler.** `brew install gcc@12`. (Task 3 unpacked Homebrew's bottles into a temporary folder instead, to leave the machine as it was.)
+2. **The code without JUCE** (`libs/dsp`, its tests and the render tool) builds as a whole. Configure a folder outside the repo, then build past each failure:
+
+   ```sh
+   cmake -S . -B /tmp/gcc12 -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+     -DBRUTALIS_ALLOW_ANY_COMPILER=ON -DBRUTALIS_BUILD_PLUGIN=OFF \
+     -DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12 \
+     -DCMAKE_OSX_SYSROOT="$(xcrun --show-sdk-path)"
+   ninja -C /tmp/gcc12 -k 0
+   ```
+
+   Then run the tests it built (`ctest --test-dir /tmp/gcc12`): they find what libstdc++ and GCC's rounding do differently. CI's Linux is x86-64, where GCC fuses no multiply-adds by default, so build and run them again with `-DCMAKE_CXX_FLAGS=-ffp-contract=off`.
+
+3. **Again with `-DCMAKE_CXX_FLAGS=-fsanitize=undefined`** and `-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY`. GCC accepts fewer constant expressions under it, and CI's `asan` leg uses it. GCC has no sanitizer library for ARM Macs, so it compiles and doesn't link.
+4. **The code that needs JUCE** can only be checked, not built. Take each project source's `-D` and `-I` options from `build/debug/compile_commands.json`, give JUCE's folders as `-isystem` (as the Linux build does), leave out `JUCE_MAC` and the AU's definitions, and run `g++-12 -fsyntax-only` with the project's warnings and `-U__APPLE__ -U__APPLE_CC__ -U__APPLE_CPP__ -D__linux__=1 -include xlocale.h`. JUCE's headers then take their Linux side. Steinberg's headers ask for `endian.h`: a file of that name holding `#include <machine/endian.h>` stands in. Leave the AU's sources out.
+
 ## Common decisions
 
 | Decision | The options seen | What decided it |

@@ -152,7 +152,8 @@ MinBlepTable::MinBlepTable(std::size_t taps, std::size_t phases) : tapCount(taps
     for (std::size_t j = 0; j <= length; ++j)
     {
         const double x = (static_cast<double>(j) - (static_cast<double>(length) / 2.0)) / perSample;
-        const double sinc = x == 0.0 ? 1.0 : std::sin(std::numbers::pi * x) / (std::numbers::pi * x);
+        const double sinc =
+            std::fpclassify(x) == FP_ZERO ? 1.0 : std::sin(std::numbers::pi * x) / (std::numbers::pi * x);
         const double r = (2.0 * static_cast<double>(j) / static_cast<double>(length)) - 1.0;
         kernel[j] = sinc * besselI0(beta * std::sqrt(std::max(0.0, 1.0 - (r * r)))) / besselI0(beta);
     }

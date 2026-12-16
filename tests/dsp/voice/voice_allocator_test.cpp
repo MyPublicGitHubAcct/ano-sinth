@@ -103,7 +103,7 @@ std::size_t busyWith(const StubAllocator& a, int key)
     std::size_t n = 0;
     for (std::size_t i = 0; i < StubAllocator::maxVoices; ++i)
     {
-        n += a.isBusy(i) && a.noteOf(i) == key ? 1 : 0;
+        n += a.isBusy(i) && a.noteOf(i) == key ? 1U : 0U;
     }
     return n;
 }
@@ -465,7 +465,7 @@ TEST_CASE("VoiceAllocator: Polyphony 0 ignores new notes; lowered, sounding note
     std::size_t held = 0;
     for (std::size_t i = 0; i < StubAllocator::maxVoices; ++i)
     {
-        held += a->isBusy(i) && a->isKeyDown(i) ? 1 : 0;
+        held += a->isBusy(i) && a->isKeyDown(i) ? 1U : 0U;
     }
     CHECK(held == 0);
     // Out-of-range values clamp to [0, 16].

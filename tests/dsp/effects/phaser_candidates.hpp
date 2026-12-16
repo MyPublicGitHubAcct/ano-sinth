@@ -391,13 +391,13 @@ public:
         }
         for (const auto& ch : channels)
         {
-            if (ch.loopOut != 0.0f || ch.highpass != 0.0f)
+            if (std::fpclassify(ch.loopOut) != FP_ZERO || std::fpclassify(ch.highpass) != FP_ZERO)
             {
                 return false;
             }
             for (const auto& st : ch.stages)
             {
-                if (st.s1 != 0.0f || st.s2 != 0.0f)
+                if (std::fpclassify(st.s1) != FP_ZERO || std::fpclassify(st.s2) != FP_ZERO)
                 {
                     return false;
                 }

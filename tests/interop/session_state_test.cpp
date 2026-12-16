@@ -179,7 +179,7 @@ TEST_CASE("Published: a reader gets the last value whole, never two publishes mi
             {
                 const auto s = published.read();
                 ++reads;
-                mixed += isWhole(s) ? 0 : 1;
+                mixed += isWhole(s) ? 0U : 1U;
                 forward = forward && s.block >= last;
                 last = s.block;
             }

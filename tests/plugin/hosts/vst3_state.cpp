@@ -385,7 +385,7 @@ std::size_t valuesDiffering(const std::string& a, const std::string& b)
         }
         const auto ae = a.find('"', ai + 1);
         const auto be = b.find('"', bj + 1);
-        n += a.substr(ai, ae - ai) == b.substr(bj, be - bj) ? 0 : 1;
+        n += a.substr(ai, ae - ai) == b.substr(bj, be - bj) ? 0U : 1U;
         i = ae + 1;
         j = be + 1;
     }
@@ -592,7 +592,7 @@ void printCorpus(IPluginFactory* factory, const fs::path& corpus, Checks& check)
             for (const auto& [id, bits] : rows)
             {
                 const auto got = static_cast<float>(p.controller->getParamNormalized(juceId(id.c_str())));
-                exact += std::bit_cast<std::uint32_t>(got) == bits ? 1 : 0;
+                exact += std::bit_cast<std::uint32_t>(got) == bits ? 1U : 0U;
             }
             first = p.save();
         }
@@ -674,7 +674,7 @@ Timing restoresWhileProcessing(IPluginFactory* factory, const std::vector<char>&
         p.processor->process(data);
         t.blocks.push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count());
         // NOLINTNEXTLINE(clang-diagnostic-float-equal): silence is exact zeros
-        if (std::ranges::all_of(left, [](float x) { return x == 0.0f; }))
+        if (std::ranges::all_of(left, [](float x) { return std::fpclassify(x) == FP_ZERO; }))
         {
             ++t.silentBlocks;
         }

@@ -172,8 +172,8 @@ void encodings()
             for (std::size_t r = 0; r < p.patch.rows.size(); ++r)
             {
                 notExact += (back.patch.rows.size() == p.patch.rows.size() && same(back.patch.rows[r], p.patch.rows[r]))
-                                ? 0
-                                : 1;
+                                ? 0U
+                                : 1U;
             }
         }
         auto knob = preset;
@@ -318,7 +318,7 @@ void kinds()
             break;
         }
         ++k[i].count;
-        k[i].placeholders += r.placeholder.empty() ? 0 : 1;
+        k[i].placeholders += r.placeholder.empty() ? 0U : 1U;
     }
     for (const auto& x : k)
     {

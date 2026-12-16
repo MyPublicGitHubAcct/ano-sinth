@@ -252,8 +252,8 @@ TEST_CASE("Zoom: the theme draws the editor's corner", "[gui][zoom]")
         for (int x = 0; x < image.getWidth(); ++x)
         {
             const auto c = image.getPixelAt(x, y);
-            edge += (c == theme.colour.panelEdge) ? 1 : 0;
-            jucesOwn += (c == juce::Colours::lightgrey || c == juce::Colours::darkgrey) ? 1 : 0;
+            edge += (c == theme.colour.panelEdge) ? 1U : 0U;
+            jucesOwn += (c == juce::Colours::lightgrey || c == juce::Colours::darkgrey) ? 1U : 0U;
         }
     }
     CHECK(edge > 20);

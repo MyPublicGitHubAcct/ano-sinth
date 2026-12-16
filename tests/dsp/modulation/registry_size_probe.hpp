@@ -5,7 +5,7 @@
 // (registry_size_{table,table_dsp,functions,types}.cpp), so that their code size can
 // be measured on its own (docs/dsp/modulation.md, deliverable 1):
 //
-//   clang++ -std=c++23 -Os -fno-exceptions -fno-rtti -Ilibs/dsp/include \
+//   clang++ -std=c++23 -Os -fno-exceptions -fno-rtti -Ilibs/dsp/include
 //       -c tests/dsp/modulation/registry_size_table.cpp -o /tmp/a.o
 //   size -m /tmp/a.o
 //

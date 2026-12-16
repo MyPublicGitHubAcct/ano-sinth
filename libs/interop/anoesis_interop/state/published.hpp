@@ -73,7 +73,9 @@ public:
             if (sequence.load(std::memory_order_relaxed) == before)
             {
                 T value{};
-                std::memcpy(&value, w.data(), sizeof(T));
+                // Through void*: T may have default member initializers, and GCC
+                // warns of a copy over those though T is trivially copyable.
+                std::memcpy(static_cast<void*>(&value), w.data(), sizeof(T));
                 return value;
             }
         }

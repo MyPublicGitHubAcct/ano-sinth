@@ -477,7 +477,7 @@ void restSection()
             if (wrap != 0)
             {
                 ++wrapped;
-                isWrap += (wrap % p == 0) ? 1 : 0;
+                isWrap += (wrap % p == 0) ? 1U : 0U;
             }
         }
         std::ranges::sort(periods);
@@ -1105,7 +1105,7 @@ void clockSection()
         {
             if (lr.levels[i].at < lastUp && lr.levels[i - 1].at >= pressAt[0])
             {
-                cut += lr.levels[i].at - lr.levels[i - 1].at < 5400 ? 1 : 0;
+                cut += lr.levels[i].at - lr.levels[i - 1].at < 5400 ? 1U : 0U;
             }
         }
         std::cout << "| " << clockName(c, s) << " | " << cr.sourceStarts << " | " << second << " | " << lr.sourceStarts
@@ -1195,7 +1195,7 @@ void clockSection()
             if (l.at < 52000 || (l.at >= 60000 && l.at < 90000))
             {
                 ++all;
-                on += noteEdges.contains(l.at) ? 1 : 0;
+                on += noteEdges.contains(l.at) ? 1U : 0U;
             }
         }
         std::cout << "| " << clockName(c, s) << " | "
@@ -1332,7 +1332,7 @@ void renderSection()
                 spec.steps.steps[3].transpose = 7;
                 const auto r = render(spec, busyScript());
                 ++neutral;
-                neutralSame += sameEvents(r.events, libraryEvents(spec, busyScript())) ? 1 : 0;
+                neutralSame += sameEvents(r.events, libraryEvents(spec, busyScript())) ? 1U : 0U;
             }
         }
     }

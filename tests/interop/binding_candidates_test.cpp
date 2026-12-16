@@ -194,7 +194,7 @@ TEST_CASE("under concurrent writers the audio thread ends with every row's last 
     std::size_t wrong = 0;
     for (std::size_t r = 0; r < table.size(); ++r)
     {
-        wrong += bd::same(seen[r], binding.current(static_cast<std::uint32_t>(r))) ? 0 : 1;
+        wrong += bd::same(seen[r], binding.current(static_cast<std::uint32_t>(r))) ? 0U : 1U;
     }
     if (binding.dropped() == 0)
     {

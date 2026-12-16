@@ -224,7 +224,7 @@ TEST_CASE("Session corpus: every session of every version restores as its build 
         std::size_t files = 0;
         for (const auto& entry : fs::directory_iterator{folder})
         {
-            files += entry.path().extension() == ".session" ? 1 : 0;
+            files += entry.path().extension() == ".session" ? 1U : 0U;
         }
         // A case is never removed; a new one is added to its version's list.
         CHECK(files == cases.size());

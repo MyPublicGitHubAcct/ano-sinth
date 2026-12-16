@@ -155,7 +155,7 @@ TEST_CASE("bank report", "[.bank-report]")
             const auto& b = l.bank.value_or(bk::Bank{});
             for (std::size_t s = 0; s < bk::slots; ++s)
             {
-                n += sameBits(b.presets[s].patch, bank.presets[s].patch) ? 1 : 0;
+                n += sameBits(b.presets[s].patch, bank.presets[s].patch) ? 1U : 0U;
             }
         }
         return n;
@@ -251,7 +251,7 @@ TEST_CASE("bank report", "[.bank-report]")
             std::size_t same = 0;
             for (std::size_t s = 0; s < small.presets.size(); ++s)
             {
-                same += sameBits(b.presets[s].patch, small.presets[s].patch) ? 1 : 0;
+                same += sameBits(b.presets[s].patch, small.presets[s].patch) ? 1U : 0U;
             }
             const auto missingOrRefused = l.refusedSlots.size() + (l.missing - (bk::slots - small.presets.size()));
             lost += static_cast<double>(missingOrRefused);

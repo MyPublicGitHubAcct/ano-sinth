@@ -167,8 +167,8 @@ TEST_CASE("Brutalis banks: a bank of 512 presets round-trips in each store", "[p
         {
             same += (sameBits(b.presets[s].patch, bank.presets[s].patch) &&
                      b.presets[s].meta.name == bank.presets[s].meta.name)
-                        ? 1
-                        : 0;
+                        ? 1U
+                        : 0U;
         }
         CHECK(same == bk::slots);
         CHECK(b.subBankNames == bank.subBankNames);
@@ -327,7 +327,7 @@ TEST_CASE("Brutalis banks: the session's three candidates", "[plugin][bank]")
         std::size_t same = 0;
         for (std::size_t s = 0; s < bk::slots; ++s)
         {
-            same += sameBits(restored.browser.bank.presets[s].patch, browser.bank.presets[s].patch) ? 1 : 0;
+            same += sameBits(restored.browser.bank.presets[s].patch, browser.bank.presets[s].patch) ? 1U : 0U;
         }
         CHECK(same == bk::slots);
         CHECK(sameBits(reopened.processor->patch(), inst.processor->patch()));
@@ -362,7 +362,7 @@ TEST_CASE("Brutalis banks: the session's three candidates", "[plugin][bank]")
         std::size_t same = 0;
         for (std::size_t s = 0; s < bk::slots; ++s)
         {
-            same += sameBits(found.browser.bank.presets[s].patch, browser.bank.presets[s].patch) ? 1 : 0;
+            same += sameBits(found.browser.bank.presets[s].patch, browser.bank.presets[s].patch) ? 1U : 0U;
         }
         CHECK(same == bk::slots); // slot 40's edit included
         CHECK(std::bit_cast<std::uint32_t>(found.browser.bank.presets[40].patch.rows[cutoff]) ==

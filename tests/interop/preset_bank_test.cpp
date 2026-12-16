@@ -161,7 +161,7 @@ void checkWholeBank(const io::BankLoad& loaded, const io::Bank& original)
     std::size_t same = 0;
     for (std::size_t s = 0; s < b.presets.size(); ++s)
     {
-        same += io::samePreset(b.presets[s], original.presets[s]) ? 1 : 0;
+        same += io::samePreset(b.presets[s], original.presets[s]) ? 1U : 0U;
     }
     CHECK(same == original.presets.size());
     CHECK(std::ranges::count(loaded.held, std::uint8_t{1}) == static_cast<std::ptrdiff_t>(original.presets.size()));
@@ -254,7 +254,7 @@ TEST_CASE("bank file: a refused preset leaves its slot at the init preset, the o
     std::size_t same = 0;
     for (std::size_t s = 0; s < bk::slots; ++s)
     {
-        same += (s != broken && io::samePreset(b.presets[s], bank.presets[s])) ? 1 : 0;
+        same += (s != broken && io::samePreset(b.presets[s], bank.presets[s])) ? 1U : 0U;
     }
     CHECK(same == bk::slots - 1);
 }

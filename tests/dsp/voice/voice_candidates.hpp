@@ -198,9 +198,9 @@ public:
 
     /// `seed` as dsp::Voice's (0, the default, gives the sequences task 1
     /// measured).
-    PrototypeVoice(const dsp::MinBlepTable& table, const Readings& readings, const Engine& engine,
+    PrototypeVoice(const dsp::MinBlepTable& table, const Readings& read, const Engine& built,
                    std::uint64_t seed = 0) noexcept
-        : slots{Slot{table}, Slot{table}, Slot{table}, Slot{table}}, readings(readings), engine(engine)
+        : slots{Slot{table}, Slot{table}, Slot{table}, Slot{table}}, readings(read), engine(built)
     {
         for (std::size_t s = 0; s < slotCount; ++s)
         {

@@ -667,7 +667,7 @@ TEST_CASE("Program change: the message thread selecting while program changes ar
     std::size_t changed = 0;
     for (std::size_t s = 0; s < banks::slots; ++s)
     {
-        changed += sameBits(now.presets[s].patch, i.bank.presets[s].patch) ? 0 : 1;
+        changed += sameBits(now.presets[s].patch, i.bank.presets[s].patch) ? 0U : 1U;
     }
     CHECK(changed == 0);
     CHECK(sameBits(i.p().patch(), i.slotPatch(i.p().currentProgram())));

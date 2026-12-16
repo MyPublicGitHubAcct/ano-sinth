@@ -812,7 +812,7 @@ Loaded fromDocument(const Layout& layout, Document doc, const Settings& settings
                 }
                 cellSeen[c] = 1;
                 const auto k = keyIndex(layout.cells[c].keys, e.text);
-                report.unknownKeys += k.has_value() ? 0 : 1;
+                report.unknownKeys += k.has_value() ? 0U : 1U;
                 preset.patch.cells[c] = static_cast<float>(k.value_or(0));
             }
             report.unknown += known ? 0 : 1;

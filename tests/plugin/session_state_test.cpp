@@ -165,7 +165,7 @@ std::size_t differing(const std::vector<float>& a, const std::vector<float>& b)
     std::size_t count = a.size() == b.size() ? 0 : 1;
     for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i)
     {
-        count += sameBits(a[i], b[i]) ? 0 : 1;
+        count += sameBits(a[i], b[i]) ? 0U : 1U;
     }
     return count;
 }
@@ -354,8 +354,8 @@ TEST_CASE("Session state: a session restores into a new instance: every row's ho
     std::size_t valueDiffers = 0;
     for (std::size_t r = 0; r < rowCount(); ++r)
     {
-        hostDiffers += sameBits(a.parameter(r).getValue(), b.parameter(r).getValue()) ? 0 : 1;
-        valueDiffers += sameBits(a.parameter(r).value(), b.parameter(r).value()) ? 0 : 1;
+        hostDiffers += sameBits(a.parameter(r).getValue(), b.parameter(r).getValue()) ? 0U : 1U;
+        valueDiffers += sameBits(a.parameter(r).value(), b.parameter(r).value()) ? 0U : 1U;
     }
     CHECK(hostDiffers == 0);
     CHECK(valueDiffers == 0);
@@ -695,7 +695,7 @@ TEST_CASE("Session state: the session's persisted names are in the tracked list"
         std::istringstream fields{line};
         std::pair<std::string, std::string> e;
         fields >> e.first >> e.second;
-        duplicates += list.insert(e).second ? 0 : 1;
+        duplicates += list.insert(e).second ? 0U : 1U;
     }
     CHECK(duplicates == 0);
     std::set<std::pair<std::string, std::string>> inPlugin;

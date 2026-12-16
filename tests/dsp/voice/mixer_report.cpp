@@ -1126,8 +1126,8 @@ Level levelOf(const Buffer& b, std::size_t from, std::size_t n)
         for (std::size_t i = 0; i < b.numSamples(); ++i)
         {
             const float v = b.channel(c)[i];
-            l.nonFinite += std::isfinite(v) ? 0 : 1;
-            l.subnormal += std::fpclassify(v) == FP_SUBNORMAL ? 1 : 0;
+            l.nonFinite += std::isfinite(v) ? 0U : 1U;
+            l.subnormal += std::fpclassify(v) == FP_SUBNORMAL ? 1U : 0U;
             if (i >= from && i < from + n)
             {
                 l.peak = std::max(l.peak, static_cast<double>(std::abs(v)));
@@ -1243,7 +1243,7 @@ void printLevels()
             for (std::size_t i = 0; i < copy.size(); ++i)
             {
                 changed +=
-                    std::bit_cast<std::uint32_t>(copy[i]) != std::bit_cast<std::uint32_t>(r.channel(c)[i]) ? 1 : 0;
+                    std::bit_cast<std::uint32_t>(copy[i]) != std::bit_cast<std::uint32_t>(r.channel(c)[i]) ? 1U : 0U;
             }
         }
     }

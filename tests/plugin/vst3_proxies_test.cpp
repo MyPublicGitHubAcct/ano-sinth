@@ -134,15 +134,16 @@ class FakeComponent final : public Vst::IComponent, public Vst::IAudioProcessor,
 public:
     FakeComponent(Seen& s, const Sink& k) noexcept : seen(s), sink(k) {}
 
-    tresult PLUGIN_API queryInterface(const TUID iid, void** obj) override
+    tresult PLUGIN_API queryInterface(const TUID wanted, void** obj) override
     {
-        if (v3::same(iid, FUnknown::iid) || v3::same(iid, IPluginBase::iid) || v3::same(iid, Vst::IComponent::iid))
+        if (v3::same(wanted, FUnknown::iid) || v3::same(wanted, IPluginBase::iid) ||
+            v3::same(wanted, Vst::IComponent::iid))
         {
             *obj = static_cast<Vst::IComponent*>(this);
             retain();
             return kResultOk;
         }
-        if (v3::same(iid, Vst::IAudioProcessor::iid))
+        if (v3::same(wanted, Vst::IAudioProcessor::iid))
         {
             *obj = static_cast<Vst::IAudioProcessor*>(this);
             retain();
@@ -247,9 +248,9 @@ private:
 class FakeOther final : public FUnknown, public Counted
 {
 public:
-    tresult PLUGIN_API queryInterface(const TUID iid, void** obj) override
+    tresult PLUGIN_API queryInterface(const TUID wanted, void** obj) override
     {
-        if (v3::same(iid, FUnknown::iid))
+        if (v3::same(wanted, FUnknown::iid))
         {
             *obj = static_cast<FUnknown*>(this);
             retain();
@@ -272,9 +273,9 @@ class FakeFactory final : public IPluginFactory, public Counted
 public:
     FakeFactory(Seen& s, Sink& k, juce::AudioProcessor& p) noexcept : seen(s), sink(k), processor(p) {}
 
-    tresult PLUGIN_API queryInterface(const TUID iid, void** obj) override
+    tresult PLUGIN_API queryInterface(const TUID wanted, void** obj) override
     {
-        if (v3::same(iid, FUnknown::iid) || v3::same(iid, IPluginFactory::iid))
+        if (v3::same(wanted, FUnknown::iid) || v3::same(wanted, IPluginFactory::iid))
         {
             *obj = static_cast<IPluginFactory*>(this);
             retain();
@@ -304,7 +305,7 @@ public:
         *info = PClassInfo{otherClass, PClassInfo::kManyInstances, kVstComponentControllerClass, "Other"};
         return kResultOk;
     }
-    tresult PLUGIN_API createInstance(FIDString cid, FIDString iid, void** obj) override
+    tresult PLUGIN_API createInstance(FIDString cid, FIDString wanted, void** obj) override
     {
         creatingDuringCall = brutalis::shim::creatingShim() != nullptr;
         FUnknown* made = nullptr;
@@ -317,7 +318,7 @@ public:
         {
             made = new FakeOther;
         }
-        const auto result = made->queryInterface(iid, obj);
+        const auto result = made->queryInterface(wanted, obj);
         made->release();
         return result;
     }
@@ -335,7 +336,7 @@ class Queue final : public Vst::IParamValueQueue
 {
 public:
     Queue(Vst::ParamID i, std::vector<std::pair<int32, Vst::ParamValue>> p) : id(i), points(std::move(p)) {}
-    tresult PLUGIN_API queryInterface(const TUID /*iid*/, void** obj) override
+    tresult PLUGIN_API queryInterface(const TUID /*wanted*/, void** obj) override
     {
         *obj = nullptr;
         return kNoInterface;
@@ -375,7 +376,7 @@ private:
 class Changes final : public Vst::IParameterChanges
 {
 public:
-    tresult PLUGIN_API queryInterface(const TUID /*iid*/, void** obj) override
+    tresult PLUGIN_API queryInterface(const TUID /*wanted*/, void** obj) override
     {
         *obj = nullptr;
         return kNoInterface;

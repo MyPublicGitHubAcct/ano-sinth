@@ -114,7 +114,7 @@
 ///     skipped (OscillatorSlot::skip(), its phase advanced) when no gain
 ///     ramp in it moves. Its skip, too, starts only at a grid point.
 ///   - The mono path: at a note-on from silence, if every sounding slot is
-///     centred (OscillatorSlot::isCentred(); Noise never is), the filters'
+///     centred (OscillatorSlot::isCentred(); Noise seldom is), the filters'
 ///     inputs, the filters and the output stage run on channel 0 alone, the
 ///     output written to both channels with the stereo path's own
 ///     expression (so a compiler that fuses it into a multiply-add does so

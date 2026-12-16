@@ -43,6 +43,7 @@
 #include <functional>
 #include <numbers>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace anoesis::test::filter_control
@@ -131,7 +132,7 @@ struct Run
 class KnobRamps
 {
 public:
-    KnobRamps(const Knobs& knobs, double rate) : knobs(knobs)
+    KnobRamps(Knobs source, double rate) : knobs(std::move(source))
     {
         for (auto* r : all())
         {

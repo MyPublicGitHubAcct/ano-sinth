@@ -76,8 +76,8 @@ juce::AccessibilityRole roleOf(Control::Role r)
 class ControlHandler final : public juce::AccessibilityHandler
 {
 public:
-    ControlHandler(Control& c, juce::AccessibilityActions actions)
-        : juce::AccessibilityHandler(c, roleOf(c.role()), std::move(actions),
+    ControlHandler(Control& c, juce::AccessibilityActions offered)
+        : juce::AccessibilityHandler(c, roleOf(c.role()), std::move(offered),
                                      Interfaces{std::make_unique<ControlValue>(c)}),
           control(&c)
     {

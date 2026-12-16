@@ -184,7 +184,7 @@ TEST_CASE("Delay line: tap() is the sample that many writes ago, to the bit", "[
             if (n >= 2)
             {
                 const float h = line.read<fx::HermiteInterpolator>(static_cast<float>(n));
-                inexact += h < written[written.size() - n] || h > written[written.size() - n] ? 1 : 0;
+                inexact += h < written[written.size() - n] || h > written[written.size() - n] ? 1U : 0U;
             }
         }
     }

@@ -472,7 +472,7 @@ void reportTransients()
                     const double in = std::fabs(x[i - shift]);
                     const double inDb = db(in);
                     const double allowed = inDb > -20.0 ? -20.0 + ((inDb + 20.0) / 100.0) : inDb;
-                    over += in > 0.0 && db(std::fabs(out.channel(0)[i])) > allowed + 1.0 ? 1 : 0;
+                    over += in > 0.0 && db(std::fabs(out.channel(0)[i])) > allowed + 1.0 ? 1U : 0U;
                 }
                 std::cout << " " << fixed(db(peak), 1) << " (" << fixed(1000.0 * static_cast<double>(over) / rate, 1)
                           << ") |";
@@ -838,8 +838,8 @@ void reportSilence()
                     const auto& d = p.detectorState(0);
                     subnormals += isSubnormal(d.reduction) || isSubnormal(d.level) || isSubnormal(d.meanSquare) ||
                                           isSubnormal(d.held)
-                                      ? 1
-                                      : 0;
+                                      ? 1U
+                                      : 0U;
                     rest = p.isAtRest() ? i + 1 : 0;
                 }
                 std::cout << "| " << detectorName(row.detector) << " | " << ballisticsName(row.ballistics) << " | "

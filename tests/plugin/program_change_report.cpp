@@ -289,7 +289,9 @@ TEST_CASE("program change report", "[.program-change-report]")
             {
                 const auto d = measureDelays(handOff, block, speed);
                 std::cout << "| " << (handOff == pr::HandOff::timer ? "timer (30 Hz)" : "before the block") << " | "
-                          << block << " | " << (speed == 1.0 ? std::string{"real time"} : fixed(speed, 0) + "x")
+                          << block << " | "
+                          << (std::fpclassify(speed - 1.0) == FP_ZERO ? std::string{"real time"}
+                                                                      : fixed(speed, 0) + "x")
                           << " | " << d.landed << " of " << d.events << " | " << fixed(d.minimum, 2) << " | "
                           << fixed(d.median, 2) << " | " << fixed(d.maximum, 2) << " |\n";
             }

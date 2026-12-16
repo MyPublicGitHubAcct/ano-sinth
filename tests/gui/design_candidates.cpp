@@ -811,8 +811,8 @@ juce::AccessibilityRole roleOf(ThemedControl::Role r)
 class ControlHandler final : public juce::AccessibilityHandler
 {
 public:
-    ControlHandler(ThemedControl& c, juce::AccessibilityActions actions)
-        : juce::AccessibilityHandler(c, roleOf(c.role()), std::move(actions),
+    ControlHandler(ThemedControl& c, juce::AccessibilityActions offered)
+        : juce::AccessibilityHandler(c, roleOf(c.role()), std::move(offered),
                                      Interfaces{std::make_unique<ControlValue>(c)}),
           control(&c)
     {

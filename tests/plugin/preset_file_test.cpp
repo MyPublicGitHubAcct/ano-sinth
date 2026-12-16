@@ -162,7 +162,7 @@ TEST_CASE("Brutalis presets: the layout: every row, the 18 menus of names by key
         CHECK(l.rows[r].id == rows[r].id);
         const auto keys = brutalis::menus::menuRowKeys(rows[r].labels);
         CHECK(std::ranges::equal(l.rowKeys[r], keys));
-        keyed += keys.empty() ? 0 : 1;
+        keyed += keys.empty() ? 0U : 1U;
     }
     CHECK(keyed == 18);
     REQUIRE(l.cells.size() == brutalis::patchCells);

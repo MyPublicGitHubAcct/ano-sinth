@@ -490,7 +490,7 @@ TEST_CASE("Ladder filter: silence stays silent at any resonance", "[dsp][filter]
 {
     auto f = makeFilter(48000.0, {.cutoff = 440.0, .k = 8.0f});
     const auto y = render(f, std::vector<float>(48000, 0.0f));
-    CHECK(std::ranges::all_of(y, [](float v) { return v == 0.0f; }));
+    CHECK(std::ranges::all_of(y, [](float v) { return std::fpclassify(v) == FP_ZERO; }));
 }
 
 TEST_CASE("Ladder filter: the passband against resonance", "[dsp][filter]")
@@ -796,7 +796,7 @@ TEST_CASE("Ladder filter: stereo channels are independent and identical", "[dsp]
     std::ranges::copy(x, quiet.channel(0).begin());
     dsp::processInChunks(half, quiet.block(), 4096);
     CHECK(bitIdentical(quiet.channel(0), buffer.channel(0)));
-    CHECK(std::ranges::all_of(quiet.channel(1), [](float v) { return v == 0.0f; }));
+    CHECK(std::ranges::all_of(quiet.channel(1), [](float v) { return std::fpclassify(v) == FP_ZERO; }));
 }
 
 TEST_CASE("Ladder filter: the loop is solved: a double-precision reference agrees", "[dsp][filter]")
@@ -967,7 +967,8 @@ TEST_CASE("Ladder filter: silence after a sound reaches exactly 0, with no subno
         const auto y = buffer.channel(0);
         CHECK(std::ranges::none_of(y, [](float v) { return std::fpclassify(v) == FP_SUBNORMAL; }));
         CHECK(static_cast<double>(restAt) / rate < 2.0);
-        CHECK(std::all_of(y.begin() + static_cast<std::ptrdiff_t>(restAt), y.end(), [](float v) { return v == 0.0f; }));
+        CHECK(std::all_of(y.begin() + static_cast<std::ptrdiff_t>(restAt), y.end(),
+                          [](float v) { return std::fpclassify(v) == FP_ZERO; }));
     }
 }
 

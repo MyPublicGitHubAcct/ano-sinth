@@ -287,7 +287,7 @@ void switchOn()
                 notes +=
                     (e.at >= at && e.at < at + (4 * stepLength) && e.event.kind == dsp::VoiceEventKind::noteOn) ? 1 : 0;
             }
-            sameSource += sameLevels(before.levels, r.levels) ? 1 : 0;
+            sameSource += sameLevels(before.levels, r.levels) ? 1U : 0U;
         }
         std::cout << "| " << name(rule) << " | "
                   << (played == 0 ? std::string{"none while held"} : fixed(delay / static_cast<double>(played), 0))
@@ -347,8 +347,8 @@ void switchOff()
             tail += static_cast<double>(lastEnd - at);
             drySound += std::ranges::any_of(r.events, [&](const Timed& e)
                                             { return e.at == at && e.event.kind == dsp::VoiceEventKind::noteOn; })
-                            ? 1
-                            : 0;
+                            ? 1U
+                            : 0U;
             cut += r.counts.dryCuts > 0 ? 1 : 0;
             open += openNotes(r.events);
             busy += r.busyAtEnd;
@@ -598,7 +598,7 @@ void sameKey()
             std::size_t glides = 0;
             for (const auto& on : ons)
             {
-                glides += (on.at + 24 < r.glide.size() && r.glide[on.at + 24] > 0.05f) ? 1 : 0;
+                glides += (on.at + 24 < r.glide.size() && r.glide[on.at + 24] > 0.05f) ? 1U : 0U;
             }
             std::cout << "| " << kinds[static_cast<std::size_t>(kind)] << " | "
                       << (rule == Overrun::asIs ? "as is" : "ended at the tick") << " | " << ons.size() << " | "

@@ -419,7 +419,7 @@ void printStepBase()
             std::size_t follow = 0;
             for (const auto& st : steps)
             {
-                follow += st.notes.count > 0 && st.notes.notes[0].key == newestAt(script, st.at) ? 1 : 0;
+                follow += st.notes.count > 0 && st.notes.notes[0].key == newestAt(script, st.at) ? 1U : 0U;
             }
             std::cout << " " << percent(follow, steps.size()) << " |";
         }
@@ -621,8 +621,8 @@ void printChanges()
                         reference.next(held, ideal, ref);
                         if (i == 0)
                         {
-                            repeats += notes.notes[0].key == played.back() ? 1 : 0;
-                            off += notes.notes[0].key != ref.notes[0].key ? 1 : 0;
+                            repeats += notes.notes[0].key == played.back() ? 1U : 0U;
+                            off += notes.notes[0].key != ref.notes[0].key ? 1U : 0U;
                         }
                         played.push_back(notes.notes[0].key);
                     }
@@ -811,10 +811,10 @@ void printLoose()
                     const auto keys = firstKeys(stepsOf(s, script, 40000));
                     std::vector<int> first(keys.begin(), keys.begin() + 3);
                     std::ranges::sort(first);
-                    whole[ci] += first == std::vector<int>{c3, e3, g3} ? 1 : 0;
+                    whole[ci] += first == std::vector<int>{c3, e3, g3} ? 1U : 0U;
                     if (ci == 1)
                     {
-                        lowest += keys[0] == c3 ? 1 : 0;
+                        lowest += keys[0] == c3 ? 1U : 0U;
                         delay = stepsOf(s, script, 40000)[0].at;
                     }
                 }
@@ -944,7 +944,7 @@ void printRenders()
                 const auto x = render(s, script, length, 4096);
                 const auto y = render(s, script, length, 37);
                 const auto z = render(s, script, length, 1);
-                same += bitIdentical(x.out, y.out) && bitIdentical(x.out, z.out) ? 1 : 0;
+                same += bitIdentical(x.out, y.out) && bitIdentical(x.out, z.out) ? 1U : 0U;
                 allocations += x.allocations + y.allocations + z.allocations;
                 ++total;
             }

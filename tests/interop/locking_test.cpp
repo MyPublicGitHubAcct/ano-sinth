@@ -306,7 +306,7 @@ TEST_CASE("Locking: dropping waits while the audio thread applies a load, and ne
     for (int i = 0; i < 4000; ++i)
     {
         slot.post(patchOf(0.25f, 1.0f), none);
-        dropped += slot.drop() ? 1 : 0;
+        dropped += slot.drop() ? 1U : 0U;
         // Either way, nothing waits after a drop.
         CHECK(slot.settled());
     }
@@ -366,10 +366,10 @@ TEST_CASE("Locking: a load is taken whole while the message thread posts others"
                 const float first = load.values.rows.front();
                 for (const float v : load.values.rows)
                 {
-                    torn += same(v, first) ? 0 : 1;
+                    torn += same(v, first) ? 0U : 1U;
                 }
                 const float cell = load.values.cells.front();
-                torn += same(cell, same(first, 0.25f) ? 1.0f : 2.0f) ? 0 : 1;
+                torn += same(cell, same(first, 0.25f) ? 1.0f : 2.0f) ? 0U : 1U;
             });
     }
     poster.join();

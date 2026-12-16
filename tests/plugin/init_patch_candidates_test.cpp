@@ -216,7 +216,7 @@ TEST_CASE("Init patch candidates: the init patch's own engine inputs invert to i
             const std::array<float, 2> v{bt::rowValueOf(t.rows[a], p.rows[a]), bt::rowValueOf(t.rows[b], p.rows[b])};
             return o.law(v[0], o.b < 0 ? 0.0f : v[1]);
         };
-        differing += sameFloat(value(inv.patch), value(init)) ? 0 : 1;
+        differing += sameFloat(value(inv.patch), value(init)) ? 0U : 1U;
     }
     CHECK(differing == 0);
 }

@@ -169,7 +169,7 @@ void lawsTable()
     std::size_t bipolar = 0;
     for (const auto& row : rows())
     {
-        bipolar += mc::isBipolar(row) ? 1 : 0;
+        bipolar += mc::isBipolar(row) ? 1U : 0U;
     }
     std::cout << rows().size() << " rows, " << bipolar << " bipolar.\n\n";
     std::cout << "| Law | Step law | Bipolar rows whose 0 a CC reaches | Rows whose default a CC reaches | "
@@ -201,7 +201,7 @@ void lawsTable()
                         ++perStep[k];
                     }
                 }
-                zeros += mc::isBipolar(row) && zero ? 1 : 0;
+                zeros += mc::isBipolar(row) && zero ? 1U : 0U;
                 defaults += def ? 1 : 0;
                 if (row.kind == brutalis::Kind::stepped && row.steps > 1)
                 {

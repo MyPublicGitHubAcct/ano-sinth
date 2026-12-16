@@ -8,7 +8,7 @@
 // candidate; the file actions' time on the message thread; the lock marks'
 // contrast; with the views the owner compares written as images outside the
 // repo. Hidden: run in relwithdebinfo with
-//   ANOESIS_BROWSER_OUT=<folder for the images> \
+//   ANOESIS_BROWSER_OUT=<folder for the images>
 //   build/relwithdebinfo/tests/plugin/brutalis_plugin_tests_artefacts/RelWithDebInfo/brutalis_plugin_tests
 //   "[browser-report]"
 
@@ -240,11 +240,11 @@ TEST_CASE("The browser, menus and settings candidates report", "[.][browser-repo
                     std::size_t n = 0;
                     for (std::size_t r = 0; r < brutalis::parameterTable().rows.size(); ++r)
                     {
-                        n += l.row(r) ? 1 : 0;
+                        n += l.row(r) ? 1U : 0U;
                     }
                     for (std::size_t c = 0; c < brutalis::patchCells; ++c)
                     {
-                        n += l.cell(c) ? 1 : 0;
+                        n += l.cell(c) ? 1U : 0U;
                     }
                     REQUIRE(n < 1000);
                 },

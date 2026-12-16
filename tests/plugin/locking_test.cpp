@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
@@ -318,7 +319,7 @@ TEST_CASE("Locking: the plugin's load is the stage-1 prototype as decided, to th
             p.load(asPatch(patch));
             plugin = render(p, 40, chord());
         }
-        REQUIRE(std::ranges::any_of(plugin, [](float x) { return x != 0.0f; }));
+        REQUIRE(std::ranges::any_of(plugin, [](float x) { return std::fpclassify(x) != FP_ZERO; }));
         CHECK(std::ranges::equal(plugin, prototype, sameBits));
     }
 }
@@ -490,7 +491,7 @@ TEST_CASE("Locking: the host hears of each row a load changed once, from the mes
     std::size_t changed = 0;
     for (std::size_t r = 0; r < rows().size(); ++r)
     {
-        changed += (!locks.row(r) && !sameBits(before.rows[r], target.rows[r])) ? 1 : 0;
+        changed += (!locks.row(r) && !sameBits(before.rows[r], target.rows[r])) ? 1U : 0U;
     }
     CHECK(changed > 150);
     CHECK(afterBlocks == 0);
@@ -559,8 +560,8 @@ TEST_CASE("Locking: a load is taken whole while the message thread loads", "[plu
                               for (const auto r : differ)
                               {
                                   const float v = p.parameter(r).getValue();
-                                  atA += sameBits(v, a.rows[r]) ? 1 : 0;
-                                  atB += sameBits(v, b.rows[r]) ? 1 : 0;
+                                  atA += sameBits(v, a.rows[r]) ? 1U : 0U;
+                                  atB += sameBits(v, b.rows[r]) ? 1U : 0U;
                               }
                               ((atA > 0 && atB > 0) ? torn : whole) += 1;
                           }

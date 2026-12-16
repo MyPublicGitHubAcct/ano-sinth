@@ -646,7 +646,8 @@ void reportStability()
             const auto subnormals =
                 std::ranges::count_if(yd, [](float v) { return std::fpclassify(v) == FP_SUBNORMAL; });
             const auto backwards = std::views::reverse(yd);
-            const auto lastNonZero = std::ranges::find_if(backwards, [](float v) { return v != 0.0f; });
+            const auto lastNonZero =
+                std::ranges::find_if(backwards, [](float v) { return std::fpclassify(v) != FP_ZERO; });
             const auto silentFrom = static_cast<double>(std::distance(lastNonZero, backwards.end())) / rate;
             std::cout << "| " << label(warm, factor) << " | " << fixed(a, 2) << " | " << fixed(b, 2) << " | "
                       << fixed(cPeak, 2) << " | " << subnormals << " | " << fixed(silentFrom, 2) << " s |\n";

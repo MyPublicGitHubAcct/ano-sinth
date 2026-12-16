@@ -281,7 +281,7 @@ TEST_CASE("MIDI control: the laws are the prototype's at the decided settings, e
         CHECK(io::isBipolar(specs[r]) == mc::isBipolar(rows()[r]));
         for (int v = 0; v < 128; ++v)
         {
-            differ += sameBits(io::hostValueForCc(specs[r], v), mc::hostValueOf(rows()[r], v, decided)) ? 0 : 1;
+            differ += sameBits(io::hostValueForCc(specs[r], v), mc::hostValueOf(rows()[r], v, decided)) ? 0U : 1U;
         }
     }
     CHECK(differ == 0);

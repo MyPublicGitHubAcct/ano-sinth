@@ -136,7 +136,7 @@ void checkWholeBank(const bk::BankLoad& loaded, const bk::Bank& original)
     std::size_t same = 0;
     for (std::size_t s = 0; s < bk::slots; ++s)
     {
-        same += sameStoredPreset(b.presets[s], original.presets[s]) ? 1 : 0;
+        same += sameStoredPreset(b.presets[s], original.presets[s]) ? 1U : 0U;
     }
     CHECK(same == bk::slots);
 }
@@ -211,7 +211,7 @@ TEST_CASE("banks: a broken preset inside a bank leaves the others loaded", "[int
         std::size_t same = 0;
         for (std::size_t s = 0; s < bk::slots; ++s)
         {
-            same += (s != broken && sameStoredPreset(b.presets[s], bank.presets[s])) ? 1 : 0;
+            same += (s != broken && sameStoredPreset(b.presets[s], bank.presets[s])) ? 1U : 0U;
         }
         CHECK(same == bk::slots - 1);
     };

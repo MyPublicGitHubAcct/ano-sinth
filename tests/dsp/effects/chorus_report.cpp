@@ -864,7 +864,7 @@ void reportSilence()
                         if (y[i] > 0.0f || y[i] < 0.0f)
                         {
                             last = i;
-                            subnormals += std::fpclassify(y[i]) == FP_SUBNORMAL ? 1 : 0;
+                            subnormals += std::fpclassify(y[i]) == FP_SUBNORMAL ? 1U : 0U;
                         }
                         loud = std::fabs(y[i]) > 0.9e-6f ? i : loud;
                     }

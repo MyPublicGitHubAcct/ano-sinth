@@ -200,7 +200,7 @@ public:
     void clickElsewhere();
 
 protected:
-    void editorAboutToBeHidden(juce::TextEditor* editor) override;
+    void editorAboutToBeHidden(juce::TextEditor* box) override;
 
 private:
     Browser* browser;

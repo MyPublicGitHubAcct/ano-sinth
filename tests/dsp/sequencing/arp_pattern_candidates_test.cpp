@@ -223,7 +223,7 @@ TEST_CASE("Arp pattern: Random's draws", "[arp-pattern]")
         std::size_t n = 0;
         for (std::size_t i = 1; i < keys.size(); ++i)
         {
-            n += keys[i] == keys[i - 1] ? 1 : 0;
+            n += keys[i] == keys[i - 1] ? 1U : 0U;
         }
         return static_cast<double>(n) / static_cast<double>(keys.size() - 1);
     };
@@ -387,7 +387,7 @@ TEST_CASE("Arp pattern: notes past the MIDI range", "[arp-pattern]")
 {
     auto s = mode(Mode::up);
     s.octaves = 2;
-    for (const auto [rule, top] :
+    for (const auto& [rule, top] :
          {std::pair{OutOfRange::skip, -1}, std::pair{OutOfRange::clamp, 127}, std::pair{OutOfRange::fold, 120}})
     {
         s.outOfRange = rule;

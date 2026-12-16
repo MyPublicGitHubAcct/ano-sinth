@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -427,7 +428,7 @@ TEST_CASE("Lock candidates: an immediate load plays as a restored session does, 
             f.load(patch, lk::Locks{});
             (d == lk::Delivery::snapshotImmediate ? immediate : ramped) = render(f, 40, chord());
         }
-        REQUIRE(std::ranges::any_of(restored, [](float x) { return x != 0.0f; }));
+        REQUIRE(std::ranges::any_of(restored, [](float x) { return std::fpclassify(x) != FP_ZERO; }));
         CHECK(std::ranges::equal(immediate, restored, sameBits));
         CHECK_FALSE(std::ranges::equal(ramped, restored, sameBits));
     }

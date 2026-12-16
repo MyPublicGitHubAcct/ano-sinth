@@ -110,7 +110,7 @@ std::size_t LockSet::lockedRows() const noexcept
     std::size_t n = 0;
     for (std::size_t r = 0; r < rowsOwn.size(); ++r)
     {
-        n += row(r) ? 1 : 0;
+        n += row(r) ? 1U : 0U;
     }
     return n;
 }
@@ -120,7 +120,7 @@ std::size_t LockSet::lockedCells() const noexcept
     std::size_t n = 0;
     for (std::size_t c = 0; c < cellsOwn.size(); ++c)
     {
-        n += cell(c) ? 1 : 0;
+        n += cell(c) ? 1U : 0U;
     }
     return n;
 }

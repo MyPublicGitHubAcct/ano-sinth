@@ -83,7 +83,7 @@ std::size_t differing(std::span<const float> a, std::span<const float> b)
     std::size_t d = 0;
     for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i)
     {
-        d += std::bit_cast<std::uint32_t>(a[i]) == std::bit_cast<std::uint32_t>(b[i]) ? 0 : 1;
+        d += std::bit_cast<std::uint32_t>(a[i]) == std::bit_cast<std::uint32_t>(b[i]) ? 0U : 1U;
     }
     return d + std::max(a.size(), b.size()) - std::min(a.size(), b.size());
 }

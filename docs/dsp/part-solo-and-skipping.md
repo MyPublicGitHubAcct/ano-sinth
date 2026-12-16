@@ -400,7 +400,7 @@ Stage 2 (2026-11-22) built the decision in `libs/dsp`, test-first, against the s
   - Not `clearState()`: only the rejected alternative (cleared at the return) needed it.
 - **[oscillator_slot.hpp](../../libs/dsp/include/anoesis/dsp/oscillators/oscillator_slot.hpp), `OscillatorSlot`:**
   - `isSilent()`: every voice it renders has its gains settled at exactly 0 (Volume 0, or nothing sounding), or, for Noise, the noise mix has.
-  - `isCentred()`: every voice it renders has its gains, now and at their target, equal left and right to the bit. Never for Noise.
+  - `isCentred()`: every voice it renders has its gains, now and at their target, equal left and right to the bit. For Noise, only where its three weights are the same to the bit. At the centre rounding decides that: Apple Clang's differ, GCC 12's on arm64 are the same, and then left is right and the mono path is as exact as for any other slot (found 2026-12-16).
   - `canSkip()`: no ramp it renders with moves: the voices' gains, a voice fading out included, or for Noise the noise mix's.
   - `skip(n, note)` and `skip(notes)`: each running oscillator's phase steps added up in `uint32` (2³² per cycle, so the sum is exact), a voice that has faded out dropped as `process()` drops it, and the noise's draws made.
   - At the next `process()`, `noteOn()` or `setVoices()`, each oscillator jumps to the phase it would have had with `MinBlepOscillator::jumpTo()`, band-limited. `stop()` forgets a pending skip.

@@ -188,8 +188,8 @@ TEST_CASE("a row stored in its own units can come back one rounding off; a host 
         std::size_t valueDiffers = 0;
         for (std::size_t r = 0; r < brutalis::parameterTable().rows.size(); ++r)
         {
-            hostDiffers += sameBits(a.parameter(r).getValue(), b.parameter(r).getValue()) ? 0 : 1;
-            valueDiffers += sameBits(a.parameter(r).value(), b.parameter(r).value()) ? 0 : 1;
+            hostDiffers += sameBits(a.parameter(r).getValue(), b.parameter(r).getValue()) ? 0U : 1U;
+            valueDiffers += sameBits(a.parameter(r).value(), b.parameter(r).value()) ? 0U : 1U;
         }
         INFO("host values differing " << hostDiffers << ", row values differing " << valueDiffers);
         if (v == st::Values::hostValue)

@@ -527,7 +527,7 @@ void printSteals()
         const auto events = sorted({on(0, oldNote), on(at, newNote)});
         const auto built = run<BuiltVoice, 4>(s, events);
         s.engine.keepFiltersOnRetrigger = true;
-        same += sameBits(built.out, run<PrototypeAdapter, 4>(s, events).out) ? 1 : 0;
+        same += sameBits(built.out, run<PrototypeAdapter, 4>(s, events).out) ? 1U : 0U;
     }
     std::cout << "\ndsp::Voice (a note-on on a sounding voice keeps the filters and grid, as decided) against the "
                  "prototype voice that keeps them, each patch held: identical to the bit in "
@@ -1018,14 +1018,14 @@ void printPolicies()
               << "| Fade | strummed: 32 / 20 / 17 voices | one sample: 32 / 20 / 17 voices |\n|---|---|---|\n";
     const auto chord = [](std::size_t spacing)
     {
-        std::vector<Event> e;
+        std::vector<Event> played;
         for (int k = 0; k < 32; ++k)
         {
             const auto at =
                 k < 16 ? static_cast<std::size_t>(k) * 96 : samples(0.5) + (static_cast<std::size_t>(k - 16) * spacing);
-            e.push_back(on(at, 36 + k));
+            played.push_back(on(at, 36 + k));
         }
-        return sorted(e);
+        return sorted(played);
     };
     for (const float fade : {0.005f, 0.010f})
     {
@@ -1146,7 +1146,7 @@ void printRealTime()
         {
             s.hostBlock = block;
             const auto r = run<BuiltVoice>(s, e);
-            same += sameBits(r.out, reference.out) ? 1 : 0;
+            same += sameBits(r.out, reference.out) ? 1U : 0U;
             allocations += r.allocations;
         }
         std::cout << "| " << c.name << " | " << same << " of 3 | " << allocations << " | " << reference.stats.steals

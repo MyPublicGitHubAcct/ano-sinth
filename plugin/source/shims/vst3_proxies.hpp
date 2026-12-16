@@ -95,7 +95,7 @@ public:
     }
 
     // FUnknown
-    tresult PLUGIN_API queryInterface(const TUID iid, void** obj) override
+    tresult PLUGIN_API queryInterface(const TUID wanted, void** obj) override
     {
         const auto give = [&](auto* self)
         {
@@ -103,28 +103,28 @@ public:
             addRef();
             return kResultOk;
         };
-        if (same(iid, FUnknown::iid) || same(iid, IPluginBase::iid) || same(iid, Vst::IComponent::iid))
+        if (same(wanted, FUnknown::iid) || same(wanted, IPluginBase::iid) || same(wanted, Vst::IComponent::iid))
         {
             return give(static_cast<Vst::IComponent*>(this));
         }
-        if (processor != nullptr && same(iid, Vst::IAudioProcessor::iid))
+        if (processor != nullptr && same(wanted, Vst::IAudioProcessor::iid))
         {
             return give(static_cast<Vst::IAudioProcessor*>(this));
         }
-        if (units != nullptr && same(iid, Vst::IUnitInfo::iid))
+        if (units != nullptr && same(wanted, Vst::IUnitInfo::iid))
         {
             return give(static_cast<Vst::IUnitInfo*>(this));
         }
-        if (connection != nullptr && same(iid, Vst::IConnectionPoint::iid))
+        if (connection != nullptr && same(wanted, Vst::IConnectionPoint::iid))
         {
             return give(static_cast<Vst::IConnectionPoint*>(this));
         }
-        if (requirements != nullptr && same(iid, Vst::IProcessContextRequirements::iid))
+        if (requirements != nullptr && same(wanted, Vst::IProcessContextRequirements::iid))
         {
             return give(static_cast<Vst::IProcessContextRequirements*>(this));
         }
         // JUCE's own interfaces (its class ID, ARA): JUCE's objects.
-        return component->queryInterface(iid, obj);
+        return component->queryInterface(wanted, obj);
     }
     uint32 PLUGIN_API addRef() override
     {
@@ -361,11 +361,11 @@ public:
     FactoryProxy(FactoryProxy&&) = delete;
     FactoryProxy& operator=(FactoryProxy&&) = delete;
 
-    tresult PLUGIN_API queryInterface(const TUID iid, void** obj) override
+    tresult PLUGIN_API queryInterface(const TUID wanted, void** obj) override
     {
-        if (same(iid, FUnknown::iid) || same(iid, IPluginFactory::iid) ||
-            (inner2 != nullptr && same(iid, IPluginFactory2::iid)) ||
-            (inner3 != nullptr && same(iid, IPluginFactory3::iid)))
+        if (same(wanted, FUnknown::iid) || same(wanted, IPluginFactory::iid) ||
+            (inner2 != nullptr && same(wanted, IPluginFactory2::iid)) ||
+            (inner3 != nullptr && same(wanted, IPluginFactory3::iid)))
         {
             *obj = static_cast<IPluginFactory3*>(this);
             addRef();
@@ -413,11 +413,11 @@ public:
         return inner3 != nullptr ? inner3->setHostContext(context) : kNotImplemented;
     }
 
-    tresult PLUGIN_API createInstance(FIDString cid, FIDString iid, void** obj) override
+    tresult PLUGIN_API createInstance(FIDString cid, FIDString wanted, void** obj) override
     {
         if (!isAudioComponent(cid))
         {
-            return inner->createInstance(cid, iid, obj);
+            return inner->createInstance(cid, wanted, obj);
         }
         // The proxy waits while JUCE's component is made: the processor's
         // constructor attaches to it.
@@ -435,7 +435,7 @@ public:
             return result;
         }
         proxy->adopt(static_cast<Vst::IComponent*>(made));
-        const auto answer = proxy->queryInterface(iid, obj);
+        const auto answer = proxy->queryInterface(wanted, obj);
         proxy->release();
         return answer;
     }

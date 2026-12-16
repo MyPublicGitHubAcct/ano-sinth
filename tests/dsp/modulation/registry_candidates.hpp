@@ -434,15 +434,18 @@ inline constexpr std::array<SourceEntry, sourceCount> sources{
     },
 };
 
-// Compile-time: every entry points at its own row and has its functions,
-// and each destination's function adds into its own target and parts only.
+// Compile-time: every entry points at its own row, and each destination's
+// function adds into its own target and parts only. A null one couldn't be
+// called here, so nothing compares it with null, which GCC can't do in a
+// constant expression under -fsanitize=undefined. modulation_test.cpp calls
+// every source's bound.
 static_assert(
     []
     {
         for (std::size_t i = 0; i < destinations.size(); ++i)
         {
             const auto& e = destinations[i];
-            if (e.info != &destinationRows[i] || e.accumulate == nullptr)
+            if (e.info != &destinationRows[i])
             {
                 return false;
             }
@@ -455,7 +458,7 @@ static_assert(
         }
         for (std::size_t i = 0; i < sources.size(); ++i)
         {
-            if (sources[i].info != &sourceRows[i] || sources[i].bound == nullptr)
+            if (sources[i].info != &sourceRows[i])
             {
                 return false;
             }

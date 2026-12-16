@@ -7,7 +7,7 @@
 // drawing it, the scales at which it fits common displays, and the cutoff's
 // Hz texts; with the views the owner compares written as images outside the
 // repo. Hidden: run in relwithdebinfo with
-//   ANOESIS_LAYOUT_OUT=<folder for the images> \
+//   ANOESIS_LAYOUT_OUT=<folder for the images>
 //   build/relwithdebinfo/tests/plugin/brutalis_plugin_tests_artefacts/RelWithDebInfo/brutalis_plugin_tests
 //   "[layout-report]"
 // Stage 2's editor as built: "[layout-built-report]", the same way.

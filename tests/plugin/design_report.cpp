@@ -5,7 +5,7 @@
 // docs/gui/design.md): whether every row's name and every value text it
 // shows fit a 64-pixel control in each direction's type. Hidden: run in
 // relwithdebinfo with
-//   ANOESIS_DESIGN_FONTS=<folder of the candidate .ttf files> \
+//   ANOESIS_DESIGN_FONTS=<folder of the candidate .ttf files>
 //   build/relwithdebinfo/tests/plugin/brutalis_plugin_tests_artefacts/RelWithDebInfo/brutalis_plugin_tests
 //   "[design-report]"
 

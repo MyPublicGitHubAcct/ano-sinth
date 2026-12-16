@@ -497,7 +497,7 @@ TEST_CASE("Modulation routing: AB is both parts, except Cutoff AB and Reso AB; r
         CHECK(sameBits(sums.at(row.target, 0), row.unitsPerAmount));
         CHECK(sameBits(sums.at(row.target, 1), row.unitsPerAmount));
     }
-    for (const auto [d, own, control] : {
+    for (const auto& [d, own, control] : {
              std::tuple{mod::Destination::cutoffAB, mod::Target::cutoff, mod::Target::controlCutoff},
              std::tuple{mod::Destination::resonanceAB, mod::Target::resonance, mod::Target::controlResonance},
          })

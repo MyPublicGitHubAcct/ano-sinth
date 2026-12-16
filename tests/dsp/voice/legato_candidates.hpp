@@ -1304,7 +1304,7 @@ private:
             }
         }
         counters.glides += g.glide ? 1 : 0;
-        counters.retriggers += v.isActive() ? 1 : 0;
+        counters.retriggers += v.isActive() ? 1U : 0U;
         records[chosen] = {.busy = true, .keyDown = true, .sustained = false, .note = key, .age = ++counter};
         v.noteOn(static_cast<float>(key), knobs, g, velocity);
         newest = chosen;
@@ -1502,7 +1502,7 @@ private:
         }
         else
         {
-            counters.retriggers += v.isActive() ? 1 : 0;
+            counters.retriggers += v.isActive() ? 1U : 0U;
             v.noteOn(static_cast<float>(key), knobs, g, velocity);
         }
         records[0] = {.busy = true, .keyDown = true, .sustained = false, .note = key, .age = ++counter};

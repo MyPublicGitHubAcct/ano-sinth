@@ -557,8 +557,8 @@ public:
     static constexpr std::size_t poolSize = Pool;
     static constexpr std::size_t freeLogSize = 256;
 
-    Allocator(const Context& context, const Policy& policy) noexcept
-        : voices(make(context, std::make_index_sequence<Pool>{})), policy(policy)
+    Allocator(const Context& context, const Policy& rules) noexcept
+        : voices(make(context, std::make_index_sequence<Pool>{})), policy(rules)
     {
     }
 
@@ -951,7 +951,7 @@ private:
             }
             return;
         }
-        statistics.stolenHeld += records[i].keyDown ? 1 : 0;
+        statistics.stolenHeld += records[i].keyDown ? 1U : 0U;
         steal(i, note, age, at);
     }
 

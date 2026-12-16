@@ -41,6 +41,12 @@ endfunction()
 #   -Wshadow            no local that hides a member or outer variable
 # MSVC's /W4 already covers the conversion warnings (C4244, C4267, C4456-8).
 #
+# GCC's -Wextra also warns of a field left out of a designated initializer,
+# which the language value-initializes and this code relies on
+# (`ArpInput{.tempo = t}`). Clang keeps that apart from the positional case
+# (-Wmissing-designated-field-initializers, off), so GCC skips the warning and
+# Clang's -Wextra still catches a positional list that stops short.
+#
 # Targets that compile JUCE module sources (the plugin and the JUCE-based test
 # runners) also compile those sources with these flags. JUCE headers are
 # included as ordinary (non-system) headers, so they are held to the same
@@ -58,7 +64,8 @@ function(anoesis_set_warnings target)
     else()
         target_compile_options(${target} PRIVATE
             -Wall -Wextra -Wpedantic
-            -Wfloat-equal -Wconversion -Wsign-conversion -Wshadow)
+            -Wfloat-equal -Wconversion -Wsign-conversion -Wshadow
+            $<$<CXX_COMPILER_ID:GNU>:-Wno-missing-field-initializers>)
         if(BRUTALIS_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE -Werror)
         endif()

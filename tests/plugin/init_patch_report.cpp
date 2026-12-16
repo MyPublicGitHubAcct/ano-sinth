@@ -123,7 +123,7 @@ TEST_CASE("Init patch report", "[.][init-patch-report]")
         std::size_t placeholders = 0;
         for (const auto& r : rows)
         {
-            placeholders += r.placeholder.empty() ? 0 : 1;
+            placeholders += r.placeholder.empty() ? 0U : 1U;
         }
         std::cout << "\nRows " << rows.size() << "; rows carrying a placeholder (law or default) " << placeholders
                   << ".\n";
@@ -207,7 +207,7 @@ TEST_CASE("Init patch report", "[.][init-patch-report]")
             exact += inv.exact;
             none += inv.notARow;
             missed += inv.misses.size();
-            whole += inv.misses.empty() && inv.notARow == 0 ? 1 : 0;
+            whole += inv.misses.empty() && inv.notARow == 0 ? 1U : 0U;
         }
         std::cout << "| **all " << cases.size() << "** | " << all << " | " << exact << " | " << none << " | " << missed
                   << " |\n\nCases the table reaches whole: " << whole << " of " << cases.size() << ".\n";

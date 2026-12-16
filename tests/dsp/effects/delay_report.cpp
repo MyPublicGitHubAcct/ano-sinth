@@ -1069,7 +1069,7 @@ void reportSilence()
                         if (v > 0.0f || v < 0.0f)
                         {
                             last = from + i;
-                            subnormals += std::fpclassify(v) == FP_SUBNORMAL ? 1 : 0;
+                            subnormals += std::fpclassify(v) == FP_SUBNORMAL ? 1U : 0U;
                         }
                         loud = std::fabs(v) > 0.9e-6f ? from + i : loud;
                     }

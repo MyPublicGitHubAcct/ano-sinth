@@ -52,7 +52,7 @@ std::string fmt(std::string_view pattern, double v)
     for (std::size_t i = 0; i < rest.size(); ++i)
     {
         out << rest[i];
-        i += rest[i] == '%' ? 1 : 0;
+        i += rest[i] == '%' ? 1U : 0U;
     }
     return out.str();
 }

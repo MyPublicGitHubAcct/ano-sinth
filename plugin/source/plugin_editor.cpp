@@ -157,8 +157,8 @@ void ReadoutDisplay::paint(juce::Graphics& g)
 // ---------------------------------------------------------------------------
 // ThemedKeyboard
 
-ThemedKeyboard::ThemedKeyboard(juce::MidiKeyboardState& state, const anoesis::gui::Theme& theme)
-    : juce::MidiKeyboardComponent(state, juce::KeyboardComponentBase::horizontalKeyboard), look(&theme)
+ThemedKeyboard::ThemedKeyboard(juce::MidiKeyboardState& keys, const anoesis::gui::Theme& theme)
+    : juce::MidiKeyboardComponent(keys, juce::KeyboardComponentBase::horizontalKeyboard), look(&theme)
 {
     const auto& c = theme.colour;
     setColour(whiteNoteColourId, c.keyWhite);

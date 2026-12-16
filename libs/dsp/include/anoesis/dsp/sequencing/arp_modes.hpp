@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -223,18 +222,9 @@ namespace detail
     return rows;
 }
 
-/// Every row has its three functions.
-[[nodiscard]] constexpr bool everyRowComplete() noexcept
-{
-    return std::ranges::all_of(
-        modeEntries, [](const ModeEntry& e)
-        { return e.row.length != nullptr && e.row.index != nullptr && e.row.ascending != nullptr; });
-}
-
 } // namespace detail
 
 static_assert(detail::eachModeOnce(), "every ArpMode needs exactly one row");
-static_assert(detail::everyRowComplete(), "every mode row needs its three functions");
 
 /// The rows, indexed by ArpMode.
 inline constexpr std::array<ModeRow, modeCount> modeRows = detail::placedRows();

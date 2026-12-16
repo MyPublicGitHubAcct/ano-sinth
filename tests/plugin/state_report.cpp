@@ -182,8 +182,8 @@ void values()
             {
                 return std::bit_cast<std::uint32_t>(x) == std::bit_cast<std::uint32_t>(y);
             };
-            host += same(a.parameter(r).getValue(), b.parameter(r).getValue()) ? 0 : 1;
-            value += same(a.parameter(r).value(), b.parameter(r).value()) ? 0 : 1;
+            host += same(a.parameter(r).getValue(), b.parameter(r).getValue()) ? 0U : 1U;
+            value += same(a.parameter(r).value(), b.parameter(r).value()) ? 0U : 1U;
         }
         std::cout << "| " << ((v == st::Values::hostValue) ? "the host value" : "the row's value in its units") << " | "
                   << host << " of " << rows.size() << " | " << value << " |\n";

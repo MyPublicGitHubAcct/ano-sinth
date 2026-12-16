@@ -417,8 +417,8 @@ TEST_CASE("Mixer: CPU", "[!benchmark][mixer]")
 
     // 16 voices.
     for (const auto& [configure, engineConfigure, patch] : {
-             std::tuple{initPatch<dsp::Voice<>>, initPatch<MixEngine::Voice>, "init"},
-             std::tuple{worstPatch<dsp::Voice<>>, worstPatch<MixEngine::Voice>, "worst"},
+             std::tuple{&initPatch<dsp::Voice<>>, &initPatch<MixEngine::Voice>, "init"},
+             std::tuple{&worstPatch<dsp::Voice<>>, &worstPatch<MixEngine::Voice>, "worst"},
          })
     {
         LibraryChord lib{configure};

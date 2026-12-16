@@ -632,8 +632,8 @@ public:
     /// Whether the left channel it adds is its right, to the bit, for as long
     /// as no control changes: every voice it renders has its gains, now and
     /// at their target, equal left and right (pan and stereo spread at the
-    /// centre). Never for Noise, which mixes two independent draws into the
-    /// two channels.
+    /// centre). For Noise, which mixes two independent draws into the two
+    /// channels, only where its three weights are the same to the bit.
     [[nodiscard]] bool isCentred() const noexcept
     {
         const auto same = [](float a, float b)

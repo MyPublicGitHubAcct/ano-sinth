@@ -132,7 +132,7 @@ SessionSection sectionOf(const juce::XmlElement& element)
         std::size_t count = 0;
         for (const auto* c : from.getChildIterator())
         {
-            count += c->isTextElement() ? 0 : 1;
+            count += c->isTextElement() ? 0U : 1U;
         }
         to.children.resize(count);
     };
@@ -155,8 +155,9 @@ SessionSection sectionOf(const juce::XmlElement& element)
     return root;
 }
 
-// NOLINTNEXTLINE(bugprone-copy-constructor-init): the base's copy would recurse; the loop copies.
-SessionSections::SessionSections(const SessionSections& other)
+// The base's copy would recurse, so the loop copies. GCC's -Wextra wants the base named.
+// NOLINTNEXTLINE(bugprone-copy-constructor-init,readability-redundant-member-init)
+SessionSections::SessionSections(const SessionSections& other) : std::vector<SessionSection>()
 {
     // Without recursion: each list's sections made with their own entries,
     // then each one's children queued.

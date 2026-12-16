@@ -820,7 +820,7 @@ void reportSilence()
                     {
                         quiet = i + 1;
                     }
-                    if (v != 0.0f && zero == total)
+                    if (std::fpclassify(v) != FP_ZERO && zero == total)
                     {
                         zero = i + 1;
                     }
@@ -829,7 +829,7 @@ void reportSilence()
                 {
                     for (const auto v : b.channel(c))
                     {
-                        subnormals += std::fpclassify(v) == FP_SUBNORMAL ? 1 : 0;
+                        subnormals += std::fpclassify(v) == FP_SUBNORMAL ? 1U : 0U;
                     }
                 }
                 const auto ms = [&](std::size_t i)

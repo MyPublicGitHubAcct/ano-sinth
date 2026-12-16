@@ -212,8 +212,15 @@ void appendAutomation(std::span<const Automation> automation, std::size_t start,
             out.push_back(e);
         }
     }
-    std::stable_sort(out.begin() + static_cast<std::ptrdiff_t>(first), out.end(),
-                     [](const lib::EngineEvent& x, const lib::EngineEvent& y) { return x.offset < y.offset; });
+    // An insertion sort: stable, and std::stable_sort allocates its buffer in
+    // libstdc++ even for a few events, inside the timed block.
+    const auto begin = out.begin() + static_cast<std::ptrdiff_t>(first);
+    for (auto it = begin; it != out.end(); ++it)
+    {
+        std::rotate(std::upper_bound(begin, it, *it, [](const lib::EngineEvent& x, const lib::EngineEvent& y)
+                                     { return x.offset < y.offset; }),
+                    it, it + 1);
+    }
 }
 
 std::vector<BenchPatch> benchmarkPatches()

@@ -516,7 +516,7 @@ void prototypeAgainstLibrary()
                 }
                 const auto r = render(library, ref, seq.events);
                 const auto c = render(m, cand, seq.events);
-                same += sameBits(r.out, c.out) ? 1 : 0;
+                same += sameBits(r.out, c.out) ? 1U : 0U;
                 ++total;
                 allocations += c.allocations;
             }
@@ -655,7 +655,7 @@ void toggles()
             const Setup s{.patch = tc.patch, .linked = !on, .polyphony = tc.polyphony, .length = length};
             auto events = tc.notes;
             events.push_back(linkEvent(tc.toggle, on));
-            same += sameBits(render(paramSnap, s, events).out, render(sharedSnap, s, events).out) ? 1 : 0;
+            same += sameBits(render(paramSnap, s, events).out, render(sharedSnap, s, events).out) ? 1U : 0U;
             ++total;
         }
     }
