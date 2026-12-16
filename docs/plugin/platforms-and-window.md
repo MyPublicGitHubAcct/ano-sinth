@@ -7,7 +7,7 @@ M1.12 task 3: what the plugin is on Linux and Windows, which only Version CI bui
 - **The prototype:** Steinberg's validator rebuilt as Linux needs it; the project's own code compiled for C++23 features GCC 12 lacks; pluginval 2.0.0-beta3 on the plugin; a hidden report that opens the editor in a window on the desktop ([window_report.cpp](../../tests/plugin/window_report.cpp)).
 - **What it measured**, **the recommendations** for the project owner, and what stage 2 needs.
 
-**Status:** stage 1 done (2026-12-15): the evidence gathered and the candidates measured, but for the version run itself, which the project owner starts (below). Waiting for the project owner's decision.
+**Status:** stage 1 done (2026-12-15): the evidence gathered and the candidates measured, but for the version run itself, which the project owner starts (below). The project owner chose every recommendation on 2026-12-15, the five choices included ([the decision](#the-project-owners-decision-2026-12-15)).
 
 ## Theory
 
@@ -286,6 +286,20 @@ The four automated rows are Cutoff A, Resonance A, Osc A1 Volume and Mix A, all 
 | 10 | **Where the window checks run** *(a choice)* | **A `window` label, run by `tools/check.sh` and CTest as every other test, macOS only:** the tree (table 3), MENU pressed through its handler (table 4), the popups' size and look (table 5, with 5's fix), the editor closed under a popup (with 6's) and under a chooser (table 6), and the tip as it first shows (table 7, with 7's), built from the report: about 8 s, each popup and tip measured as it first shows, the chooser's waits shortened. The CPU stays a hidden report. On Linux and Windows the cases skip. | pluginval already opens the editor in a window four times a gate run, so a window on the desktop during the gate isn't new. What they check doesn't depend on focus or the mouse. | **Their own label, run by `tools/check.sh --window` only.** **Hidden reports only,** by hand. |
 | 11 | **What only focus and the mouse decide** | **Task 4, by hand:** a popup's and a tooltip's life, a tooltip by hovering, VoiceOver listened to, all in hosts. | A test runner can't be the active application on macOS 14 and later; the results vary run to run (table 4). | |
 | 12 | **The Standalone** | **Built by every leg (as now); launched by hand in task 4 on macOS.** Linux and Windows recorded as not yet seen. | No test can launch it without a desktop session and the user's own settings file. | A launch test that runs it with a temporary settings folder for 2 s. |
+
+## The project owner's decision (2026-12-15)
+
+The project owner chose every recommendation, the five choices included (Decisions log):
+- **Before the run (1): the three fixed** — the SDK configured with `SMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF`, `std::ranges::contains` and `std::ranges::find_last_if` replaced by what GCC 12 has.
+- **The guard (2): `tools/check-portability.sh`, run by `tools/check.sh`**, failing on a C++23 library part libstdc++ 12 lacks in `libs/`, `plugin/` or `tests/`.
+- **The version run (3): a dispatch of every job started by the project owner**, each failure fixed on `main` and the failing legs dispatched again until all pass; then `project(VERSION 0.2.0)` and the `v0.2.0` tag.
+- **pluginval (4): 2.0.0-beta3, pinned by tag and SHA-256**, on every platform with the gate's options; `BRUTALIS_PLUGINVAL_VERSION` keeps 1.0.4 one setting away.
+- **The popups (5, 6):** `showMenu()` gives each popup its target's LookAndFeel; the editor closes its popups when it is destroyed.
+- **The tooltip (7): themed and zoomed** — the LCD's colours, and the design's child.
+- **The accessibility tree (8):** a title for each of the eight, the display line with a read-only value, the purely visual parts marked ignored.
+- **The chooser (9): nothing to change**, its case kept as a test.
+- **The window checks (10): a `window` label, run by `tools/check.sh` and CTest, macOS only**; the CPU stays a hidden report.
+- **Focus, hover and the Standalone (11, 12): by hand in task 4.**
 
 ## References
 
