@@ -407,6 +407,12 @@ Dispatched on 2026-12-18 at 47b4a93 (run 50308342806). Both Linux legs compiled 
 
 After the fixes, all 162 sources passed, with the sanitizer and without it.
 
+### The fourth version run
+
+Dispatched on 2026-12-18 at e432153 (run 50323369200). Everything compiled. The `debug` leg then failed at step 698 of 704, linking the VST3, and the `asan` leg was cancelled with it. The Standalone, the VST3 hosts and every test executable had linked.
+
+**`anoesis_dsp` wasn't position-independent.** The VST3 is a shared object, and on Linux the code linked into one must be compiled with `-fPIC`. `libs/dsp` is a static library with no such setting, so `ld` refused `synth.cpp`'s reference to `Decimator::maxRatio` and stopped. macOS compiles everything position-independent, so the gate can't see it, and GCC on the Mac compiles but doesn't link for Linux. [plugin/CMakeLists.txt](../../plugin/CMakeLists.txt) now turns on `POSITION_INDEPENDENT_CODE` for `anoesis_dsp`. It is set there, not in `libs/dsp`, which keeps the flag out of the library's other uses (STM32 later). JUCE's binary-data libraries set it themselves. On the Mac, `synth.cpp`'s compile command gained `-fPIC`. Only the next run can show the link.
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.

@@ -47,6 +47,12 @@ target_link_libraries(brutalis_plugin_common INTERFACE
     brutalis_factory_data
     brutalis_fonts)
 
+# The VST3 is a shared object, and on Linux everything linked into one must be
+# position-independent; macOS compiles that way anyway. Set here rather than in
+# libs/dsp, which stays free of it for its other targets (STM32 later). JUCE's
+# binary data libraries set it themselves.
+set_target_properties(anoesis_dsp PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # The factory banks (M1.10 task 5; docs/interop/init-patch.md#as-built): each
 # released version's tracked file, embedded whole. A session names its
 # version, so every released file stays; a change is a new version's file.
