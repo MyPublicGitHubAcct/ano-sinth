@@ -10,6 +10,7 @@
 
 #include "allocation_counter.hpp"
 
+#include <anoesis/test/uniform.hpp>
 #include <anoesis_interop/anoesis_interop.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -248,7 +249,7 @@ TEST_CASE("the binding delivers what the prototype delivered, to the bit", "[int
 
     CHECK(drainLibrary(binding).empty()); // the defaults count as delivered
     std::mt19937 rng{7};                  // NOLINT(bugprone-random-generator-seed): the same changes every run
-    std::uniform_real_distribution<float> value{-0.1f, 1.1f};
+    const anoesis::test::UniformReal<float> value{.a = -0.1f, .b = 1.1f};
     for (int block = 0; block < 200; ++block)
     {
         const auto changes = static_cast<int>(rng() % 12);
@@ -332,7 +333,7 @@ TEST_CASE("under concurrent writers the audio thread ends with every row's last 
     const auto writer = [&](std::uint32_t seed, std::size_t first)
     {
         std::mt19937 rng{seed};
-        std::uniform_real_distribution<float> value{0.0f, 1.0f};
+        const anoesis::test::UniformReal<float> value{.a = 0.0f, .b = 1.0f};
         for (int i = 0; i < 20000; ++i)
         {
             const auto r = first + (static_cast<std::size_t>(rng()) % ((specs.size() / 2) - 1));

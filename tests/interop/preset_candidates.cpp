@@ -3,6 +3,8 @@
 
 #include "preset_candidates.hpp"
 
+#include <anoesis/test/uniform.hpp>
+
 #include <juce_core/juce_core.h>
 #include <juce_data_structures/juce_data_structures.h>
 
@@ -106,6 +108,13 @@ std::optional<Document> readXml(std::span<const char> bytes, std::string_view ro
         return std::nullopt;
     }
     const auto text = juce::String::fromUTF8(bytes.data(), static_cast<int>(bytes.size()));
+    // The built decoder's check (preset_file.cpp): JUCE reads text cut inside
+    // the root's start tag as an empty root. Stage 1's draws never cut there;
+    // the portable draws of M1.12 task 3 did.
+    if (!text.trimEnd().endsWith("</" + juceText(root) + ">"))
+    {
+        return std::nullopt;
+    }
     const auto xml = juce::parseXMLIfTagMatches(text, juceText(root));
     if (xml == nullptr || !xml->hasAttribute("format"))
     {
@@ -867,7 +876,7 @@ io::Patch defaults(const Layout& layout)
 io::Patch randomPatch(const Layout& layout, std::uint64_t seed)
 {
     std::mt19937_64 rng{seed};
-    std::uniform_real_distribution<float> unit{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> unit{.a = 0.0f, .b = 1.0f};
     io::Patch p;
     p.rows.reserve(layout.rows.size());
     for (std::size_t r = 0; r < layout.rows.size(); ++r)
@@ -883,7 +892,7 @@ io::Patch randomPatch(const Layout& layout, std::uint64_t seed)
             // One of the real entries, as a preset stores it.
             const auto real = std::max<std::size_t>(
                 {std::size_t{1}, row.labels.size(), layout.rowKeys.empty() ? 0 : layout.rowKeys[r].size()});
-            std::uniform_int_distribution<std::size_t> entry{0, real - 1};
+            const anoesis::test::UniformInt<std::size_t> entry{.a = 0, .b = real - 1};
             p.rows.push_back(io::normalise(row, static_cast<float>(entry(rng))));
             continue;
         }
@@ -892,7 +901,7 @@ io::Patch randomPatch(const Layout& layout, std::uint64_t seed)
     p.cells.reserve(layout.cells.size());
     for (const auto& cell : layout.cells)
     {
-        std::uniform_int_distribution<std::size_t> entry{0, cell.keys.size() - 1};
+        const anoesis::test::UniformInt<std::size_t> entry{.a = 0, .b = cell.keys.size() - 1};
         p.cells.push_back(static_cast<float>(entry(rng)));
     }
     return p;

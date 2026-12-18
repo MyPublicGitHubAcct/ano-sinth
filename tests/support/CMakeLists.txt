@@ -17,6 +17,12 @@ add_library(anoesis_test_support STATIC
     src/window.cpp)
 add_library(anoesis::test_support ALIAS anoesis_test_support)
 
+# The portable uniform draws alone (uniform.hpp, header only), for the test
+# targets that don't link the rest: the interop tests and the state hosts.
+add_library(anoesis_test_uniform INTERFACE)
+add_library(anoesis::test_uniform ALIAS anoesis_test_uniform)
+target_include_directories(anoesis_test_uniform INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+
 target_include_directories(anoesis_test_support PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(anoesis_test_support PUBLIC anoesis::dsp)
@@ -34,7 +40,8 @@ add_executable(anoesis_test_support_tests
     test/golden_test.cpp
     test/lifecycle_test.cpp
     test/measure_test.cpp
-    test/spectrum_test.cpp)
+    test/spectrum_test.cpp
+    test/uniform_test.cpp)
 target_link_libraries(anoesis_test_support_tests PRIVATE anoesis::test_support Catch2::Catch2WithMain)
 anoesis_set_warnings(anoesis_test_support_tests)
 anoesis_register_tests(anoesis_test_support_tests)

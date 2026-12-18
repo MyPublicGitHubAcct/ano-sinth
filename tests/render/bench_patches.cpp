@@ -7,6 +7,7 @@
 #include "render.hpp"
 
 #include <anoesis/dsp/control/lfo.hpp>
+#include <anoesis/dsp/effects/compressor.hpp>
 #include <anoesis/dsp/effects/distortion.hpp>
 #include <anoesis/dsp/filters/ladder_filter.hpp>
 #include <anoesis/dsp/modulation/registry.hpp>
@@ -310,8 +311,10 @@ std::vector<BenchPatch> benchmarkPatches()
         // differs from the engine as constructed: the voicing and the Sync,
         // then the effects' own settings, heard only with an effect on. A
         // value written in hex is what the table's law gives its default (the
-        // chorus's Rate, the delay's times, the compressor's threshold,
-        // ratio and attack), to the bit.
+        // chorus's Rate, the delay's times, the compressor's ratio and
+        // attack), to the bit on every platform. The threshold is the law's
+        // own arithmetic, computed: -30 + 30 x 0.6 rounds to -11.999999 as one
+        // fused multiply-add (arm64) and to -12 as two roundings (x86-64).
         auto p = make("init-patch", "the init patch as decided: one saw on A1, Polyphony 3, every effect off");
         initVoices(p.base);
         Patch{p.base}
@@ -340,7 +343,7 @@ std::vector<BenchPatch> benchmarkPatches()
             .set(Param::delayTime, 0x1.0270bp-4f, 1)
             .set(Param::delayFeedback, 0.3f)
             .set(Param::delayMix, 0.25f)
-            .set(Param::compressorThreshold, -0x1.7ffffep+3f)
+            .set(Param::compressorThreshold, dsp::effects::compressorThresholdDbFor((-12.0f + 30.0f) / 30.0f))
             .set(Param::compressorRatio, 0x1.00064cp+2f)
             .set(Param::compressorAttack, 0x1.47b5dap-7f);
         p.keys = sixteenKeys();

@@ -11,6 +11,7 @@
 
 #include "preset_candidates.hpp"
 
+#include <anoesis/test/uniform.hpp>
 #include <anoesis_interop/anoesis_interop.hpp>
 
 #include <juce_core/juce_core.h>
@@ -212,7 +213,7 @@ TEST_CASE("preset file: the init patch is every row's default and every cell's f
 TEST_CASE("preset file: the shortest text reads back to the float", "[interop][preset-file]")
 {
     std::mt19937_64 rng{77}; // NOLINT(bugprone-random-generator-seed): a fixed corpus
-    std::uniform_real_distribution<float> unit{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> unit{.a = 0.0f, .b = 1.0f};
     std::size_t wrong = 0;
     std::size_t unlikePrototype = 0;
     const auto check = [&](float v)
@@ -530,7 +531,7 @@ TEST_CASE("preset file: a mutated file is refused or loads whole; a cut one neve
         for (int i = 0; i < 2000; ++i)
         {
             auto bytes = original;
-            std::uniform_int_distribution<std::size_t> at{0, bytes.size() - 1};
+            const anoesis::test::UniformInt<std::size_t> at{.a = 0, .b = bytes.size() - 1};
             switch (i % 4)
             {
             case 0:

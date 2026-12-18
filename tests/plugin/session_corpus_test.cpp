@@ -16,6 +16,7 @@
 #include "preset_layout.hpp"
 
 #include <anoesis/test/golden.hpp>
+#include <anoesis/test/uniform.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -130,7 +131,7 @@ void build(std::string_view name, brutalis::PluginProcessor& p)
     // "edited": every row moved, menus, the link, the interface, the
     // settings and locks.
     std::mt19937_64 random{20261208}; // NOLINT(bugprone-random-generator-seed): repeatable
-    std::uniform_real_distribution<float> unit{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> unit{.a = 0.0f, .b = 1.0f};
     for (std::size_t r = 0; r < brutalis::parameterTable().rows.size(); ++r)
     {
         p.parameter(r).setValueNotifyingHost(unit(random));

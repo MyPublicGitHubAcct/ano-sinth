@@ -14,6 +14,7 @@
 #include "bank_candidates.hpp"
 #include "preset_candidates.hpp"
 
+#include <anoesis/test/uniform.hpp>
 #include <anoesis_interop/anoesis_interop.hpp>
 
 #include <juce_core/juce_core.h>
@@ -366,8 +367,8 @@ TEST_CASE("bank file: mutated files never crash and never load a preset in part"
     std::mt19937_64 random{20261208}; // NOLINT(bugprone-random-generator-seed): repeatable
     const auto mutate = [&random](std::string s)
     {
-        std::uniform_int_distribution<std::size_t> pos{0, s.size() - 1};
-        std::uniform_int_distribution<int> byte{0, 255};
+        const anoesis::test::UniformInt<std::size_t> pos{.a = 0, .b = s.size() - 1};
+        const anoesis::test::UniformInt<int> byte{.a = 0, .b = 255};
         switch (random() % 4)
         {
         case 0:

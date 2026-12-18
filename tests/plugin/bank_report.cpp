@@ -13,6 +13,8 @@
 #include "preset_file_candidates.hpp"
 #include "preset_layout.hpp"
 
+#include <anoesis/test/uniform.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <juce_core/juce_core.h>
@@ -206,8 +208,8 @@ TEST_CASE("bank report", "[.bank-report]")
     std::mt19937_64 random{20261208}; // NOLINT(bugprone-random-generator-seed): repeatable
     const auto mutate = [&random](std::string s)
     {
-        std::uniform_int_distribution<std::size_t> pos{0, s.size() - 1};
-        std::uniform_int_distribution<int> byte{0, 255};
+        const anoesis::test::UniformInt<std::size_t> pos{.a = 0, .b = s.size() - 1};
+        const anoesis::test::UniformInt<int> byte{.a = 0, .b = 255};
         switch (random() % 4)
         {
         case 0:

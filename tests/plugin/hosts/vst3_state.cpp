@@ -24,6 +24,8 @@
 #include <pluginterfaces/vst/ivsteditcontroller.h>
 #include <pluginterfaces/vst/ivstmessage.h>
 
+#include <anoesis/test/uniform.hpp>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -227,7 +229,7 @@ bool isBypass(const Param& p)
 std::map<ParamID, float> edit(const Plugin& p, std::uint32_t seed, int program, bool blockAfter)
 {
     std::mt19937 rng{seed};
-    std::uniform_real_distribution<double> u{0.0, 1.0};
+    const anoesis::test::UniformReal<double> u{.a = 0.0, .b = 1.0};
     std::vector<std::pair<ParamID, ParamValue>> points;
     std::map<ParamID, float> sent;
     const auto params = paramsOf(p);

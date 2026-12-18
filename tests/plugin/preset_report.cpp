@@ -12,6 +12,8 @@
 #include "parameter_table.hpp"
 #include "session_layout.hpp"
 
+#include <anoesis/test/uniform.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <juce_core/juce_core.h>
@@ -390,7 +392,7 @@ void evolution()
 
 std::string mutate(std::string bytes, int i, std::mt19937_64& rng)
 {
-    std::uniform_int_distribution<std::size_t> at{0, bytes.size() - 1};
+    const anoesis::test::UniformInt<std::size_t> at{.a = 0, .b = bytes.size() - 1};
     switch (i % 4)
     {
     case 0:

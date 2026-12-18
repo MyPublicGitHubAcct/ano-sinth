@@ -6,6 +6,8 @@
 #include "earlier_settings.hpp"
 #include "menu_keys.hpp"
 
+#include <anoesis/test/uniform.hpp>
+
 #include <algorithm>
 #include <bit>
 #include <random>
@@ -111,7 +113,7 @@ Patch initPatch()
 Patch randomPatch(std::uint64_t seed)
 {
     std::mt19937_64 rng{seed};
-    std::uniform_real_distribution<float> unit{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> unit{.a = 0.0f, .b = 1.0f};
     Patch p;
     p.rows.reserve(tableRows().size());
     for (const auto& r : tableRows())
@@ -123,7 +125,7 @@ Patch randomPatch(std::uint64_t seed)
     {
         const auto n = m < brutalis::destinationMenus ? brutalis::menus::destinationKeys.size()
                                                       : brutalis::menus::sourceKeys.size();
-        std::uniform_int_distribution<std::size_t> entry{0, n - 1};
+        const anoesis::test::UniformInt<std::size_t> entry{.a = 0, .b = n - 1};
         p.menus[m] = static_cast<float>(entry(rng));
     }
     return p;

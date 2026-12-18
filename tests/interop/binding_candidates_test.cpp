@@ -10,6 +10,8 @@
 
 #include "allocation_counter.hpp"
 
+#include <anoesis/test/uniform.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
@@ -176,7 +178,7 @@ TEST_CASE("under concurrent writers the audio thread ends with every row's last 
     const auto writer = [&](std::uint32_t seed, std::size_t first)
     {
         std::mt19937 rng{seed};
-        std::uniform_real_distribution<float> value{0.0f, 1.0f};
+        const anoesis::test::UniformReal<float> value{.a = 0.0f, .b = 1.0f};
         for (int i = 0; i < 20000; ++i)
         {
             const auto r = first + (static_cast<std::size_t>(rng()) % (table.size() / 2));

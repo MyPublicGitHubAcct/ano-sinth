@@ -6,6 +6,8 @@
 
 #include "preset_candidates.hpp"
 
+#include <anoesis/test/uniform.hpp>
+
 #include <juce_core/juce_core.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -124,7 +126,7 @@ TEST_CASE("presets: host values come back to the bit in every encoding, the meta
 TEST_CASE("presets: the shortest text reads back to the float, for a million host values and the extremes", "[preset]")
 {
     std::mt19937_64 rng{77}; // NOLINT(bugprone-random-generator-seed): a fixed corpus
-    std::uniform_real_distribution<float> unit{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> unit{.a = 0.0f, .b = 1.0f};
     std::size_t wrong = 0;
     std::size_t longest = 0;
     const auto check = [&](float v)
@@ -362,7 +364,7 @@ TEST_CASE("presets: a mutated file is refused or loads whole; a truncated one lo
         for (int i = 0; i < 2000; ++i)
         {
             auto bytes = original;
-            std::uniform_int_distribution<std::size_t> at{0, bytes.size() - 1};
+            const anoesis::test::UniformInt<std::size_t> at{.a = 0, .b = bytes.size() - 1};
             switch (i % 4)
             {
             case 0:

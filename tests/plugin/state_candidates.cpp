@@ -8,6 +8,7 @@
 #include "plugin_processor.hpp"
 
 #include <anoesis/dsp/modulation/routing.hpp>
+#include <anoesis/test/uniform.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -1225,7 +1226,7 @@ void setRow(const StateProcessor& p, std::size_t r, float value)
 void randomiseRows(const StateProcessor& p, std::uint64_t seed)
 {
     std::mt19937_64 random{seed};
-    std::uniform_real_distribution<float> unit{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> unit{.a = 0.0f, .b = 1.0f};
     const auto& rows = brutalis::parameterTable().rows;
     for (std::size_t r = 0; r < rows.size(); ++r)
     {

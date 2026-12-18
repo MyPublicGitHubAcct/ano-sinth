@@ -15,6 +15,7 @@
 #include "render_script.hpp"
 
 #include <anoesis/test/golden.hpp>
+#include <anoesis/test/uniform.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -106,7 +107,7 @@ juce::MemoryBlock readFile(const fs::path& path)
 void edit(const Instance& inst, std::uint32_t seed)
 {
     std::mt19937 rng{seed};
-    std::uniform_real_distribution<float> u{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> u{.a = 0.0f, .b = 1.0f};
     for (std::size_t r = 0; r < brutalis::parameterTable().rows.size(); ++r)
     {
         inst.plugin().parameter(r).setValueNotifyingHost(u(rng));

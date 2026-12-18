@@ -20,6 +20,7 @@
 #include "session_layout.hpp"
 
 #include <anoesis/test/golden.hpp>
+#include <anoesis/test/uniform.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -62,7 +63,7 @@ bool sameBits(const io::Patch& a, const io::Patch& b)
 io::Preset randomPreset(std::uint64_t seed, std::string name)
 {
     std::mt19937_64 random{seed};
-    std::uniform_real_distribution<float> unit{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> unit{.a = 0.0f, .b = 1.0f};
     io::Preset p;
     p.meta.name = std::move(name);
     p.meta.author = "Tests";
@@ -518,7 +519,7 @@ TEST_CASE("Banks: the state read back after programs selected at random is the s
     brutalis::PluginProcessor p{folder.options(19)};
     prepare(p);
     std::mt19937_64 random{20261208}; // NOLINT(bugprone-random-generator-seed): repeatable
-    std::uniform_real_distribution<float> unit{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> unit{.a = 0.0f, .b = 1.0f};
     for (std::size_t r = 0; r < brutalis::parameterTable().rows.size(); ++r)
     {
         p.parameter(r).setValueNotifyingHost(unit(random));

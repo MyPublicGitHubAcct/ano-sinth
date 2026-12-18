@@ -10,6 +10,8 @@
 
 #include "parameter_table.hpp"
 
+#include <anoesis/test/uniform.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -268,7 +270,7 @@ TornResult tornLoads(lk::Delivery d, int block, double listenerUs, int loads)
                           }
                       }};
     std::mt19937 rng{5}; // NOLINT(bugprone-random-generator-seed): repeatable gaps between loads
-    std::uniform_int_distribution<int> gapUs{0, 20000};
+    const anoesis::test::UniformInt<int> gapUs{.a = 0, .b = 20000};
     std::vector<double> times;
     for (int i = 0; i < loads; ++i)
     {

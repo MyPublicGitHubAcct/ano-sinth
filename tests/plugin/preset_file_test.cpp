@@ -21,6 +21,7 @@
 #include "session_layout.hpp"
 
 #include <anoesis/test/golden.hpp>
+#include <anoesis/test/uniform.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -318,7 +319,7 @@ TEST_CASE("Brutalis presets: a refused file changes nothing and says why; a muta
     for (int i = 0; i < 300; ++i)
     {
         auto bytes = original;
-        std::uniform_int_distribution<std::size_t> at{0, bytes.size() - 1};
+        const anoesis::test::UniformInt<std::size_t> at{.a = 0, .b = bytes.size() - 1};
         if (i % 2 == 0)
         {
             bytes[at(rng)] = static_cast<char>(rng() & 0xFFU);

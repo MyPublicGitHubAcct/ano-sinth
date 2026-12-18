@@ -413,6 +413,21 @@ Dispatched on 2026-12-18 at e432153 (run 50323369200). Everything compiled. The 
 
 **`anoesis_dsp` wasn't position-independent.** The VST3 is a shared object, and on Linux the code linked into one must be compiled with `-fPIC`. `libs/dsp` is a static library with no such setting, so `ld` refused `synth.cpp`'s reference to `Decimator::maxRatio` and stopped. macOS compiles everything position-independent, so the gate can't see it, and GCC on the Mac compiles but doesn't link for Linux. [plugin/CMakeLists.txt](../../plugin/CMakeLists.txt) now turns on `POSITION_INDEPENDENT_CODE` for `anoesis_dsp`. It is set there, not in `libs/dsp`, which keeps the flag out of the library's other uses (STM32 later). JUCE's binary-data libraries set it themselves. On the Mac, `synth.cpp`'s compile command gained `-fPIC`. Only the next run can show the link.
 
+### The fifth version run
+
+Dispatched on 2026-12-18 at d720b71 (run 50339175283). Everything built and linked, and the Linux `debug` leg ran the whole suite for the first time: **1,647 of 1,653 passed**, pluginval (1.0.4), Steinberg's validator and the offset, contract and state hosts among them. The window tests skip there, as decided. The `asan` leg was cancelled. Six tests failed, in five test cases. None was the synth's behaviour; each was a test's assumption about the platform.
+
+**Random test data differed.** The tests drew random patches and fuzz mutations through `std::uniform_real_distribution` and `uniform_int_distribution`, whose output the standard leaves to each library: the same seed gave libstdc++ another patch than libc++. A preset test's patch was nearly silent on Linux (2 failures), and the candidate preset formats' fuzz test cut a file where macOS's draws never had. The 38 uses in the tests now draw through [uniform.hpp](../../tests/support/include/anoesis/test/uniform.hpp), the same values from the same seed in every library (checked with GCC's libstdc++ and Apple's libc++: the same sequence). A real draw rounds its scaled fraction before adding the range's start, so Apple Clang can't fuse the two (see below) and leave the last bit to the platform. On macOS the draws changed too, so every random test ran on new data. One more thing came out of that: the stage-1 XML candidate loaded a file cut inside its root's start tag, which JUCE reads as an empty root. The built format has refused that since M1.10 ([preset-format.md](../interop/preset-format.md#as-built)); the candidate now has the same check.
+
+**Fused multiply-add.** Apple Clang on arm64 fuses `a + b * c` into one rounding, and GCC on x86-64 rounds twice. A build of the tests on the Mac with `-ffp-contract=off` reproduced two failures:
+
+- **The init-patch benchmark's compressor threshold** was written as `-0x1.7ffffep+3`, what `-30 + 30 x 0.6` gives fused; unfused it is exactly -12, and the benchmark's render differed from the table's at -139 dB. It is now computed with the law's own function. Its other hex values are one multiplication of a correctly rounded `pow` each, the same on both (checked against `pow` in double precision).
+- **The count of off-grid defaults** is 5 fused and 4 unfused; the test now asks for at least 4, and still checks every one it finds.
+
+**The maths library.** A solo test's last differing sample after a resonant filter's return came 2,250 samples after it on Linux, against 1,622 here, past its bound of 25 % more. It passed in the unfused build, so the difference is glibc's. The bound is now twice stage 1's figure: a state that came back wrong differs for the rest of the second.
+
+With the changes, the plugin, interop and DSP tests passed in both builds on the Mac, the normal one and the unfused one.
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.

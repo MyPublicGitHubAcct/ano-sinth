@@ -7,6 +7,7 @@
 #include "plugin_processor.hpp"
 
 #include <anoesis/dsp/core/process_spec.hpp>
+#include <anoesis/test/uniform.hpp>
 
 #include <algorithm>
 #include <array>
@@ -772,8 +773,8 @@ Session sparseSession(std::uint32_t seed)
     };
     const auto& table = brutalis::parameterTable();
     std::mt19937 random{seed};
-    std::uniform_int_distribution<int> when{1000, s.length - 8000};
-    std::uniform_real_distribution<float> value{0.0f, 1.0f};
+    const anoesis::test::UniformInt<int> when{.a = 1000, .b = s.length - 8000};
+    const anoesis::test::UniformReal<float> value{.a = 0.0f, .b = 1.0f};
     for (const std::string_view id : ids)
     {
         const auto r = row(id);

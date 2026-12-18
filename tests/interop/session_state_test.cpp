@@ -10,6 +10,7 @@
 
 #include "allocation_counter.hpp"
 
+#include <anoesis/test/uniform.hpp>
 #include <anoesis_interop/anoesis_interop.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -207,7 +208,7 @@ TEST_CASE("session state: sections by name, every float back to the bit, text as
     state.version = 3;
     auto& numbers = state.add("numbers");
     std::mt19937 random{11}; // NOLINT(bugprone-random-generator-seed): the same values every run
-    std::uniform_real_distribution<float> unit{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> unit{.a = 0.0f, .b = 1.0f};
     std::vector<float> values;
     values.reserve(308);
     for (int i = 0; i < 300; ++i)

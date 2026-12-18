@@ -17,6 +17,8 @@
 
 #include "au_host.hpp"
 
+#include <anoesis/test/uniform.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -181,7 +183,7 @@ void selectPreset(AudioUnit unit, SInt32 number)
 std::map<AudioUnitParameterID, float> edit(AudioUnit unit, std::uint32_t seed, int preset, bool blockAfter)
 {
     std::mt19937 rng{seed};
-    std::uniform_real_distribution<float> u{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> u{.a = 0.0f, .b = 1.0f};
     std::map<AudioUnitParameterID, float> sent;
     prepare(unit);
     for (const auto id : paramsOf(unit))

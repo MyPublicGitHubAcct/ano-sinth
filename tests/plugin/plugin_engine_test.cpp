@@ -17,6 +17,8 @@
 #include "binding_candidates.hpp"
 #include "render_script.hpp"
 
+#include <anoesis/test/uniform.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
@@ -241,7 +243,7 @@ TEST_CASE("under host and message-thread writers the engine ends with every row'
     const auto writer = [&](std::uint32_t seed)
     {
         std::mt19937 rng{seed};
-        std::uniform_real_distribution<float> value{0.0f, 1.0f};
+        const anoesis::test::UniformReal<float> value{.a = 0.0f, .b = 1.0f};
         for (int i = 0; i < 5000; ++i)
         {
             plugin.parameter(static_cast<std::size_t>(rng()) % rows).setValueNotifyingHost(value(rng));

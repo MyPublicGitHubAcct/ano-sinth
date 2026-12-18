@@ -53,6 +53,6 @@ target_sources(anoesis_interop_tests PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/dsp/support/allocation_counter.cpp)
 target_include_directories(anoesis_interop_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests/dsp/support)
 
-target_link_libraries(anoesis_interop_tests PRIVATE anoesis::anoesis_interop Catch2::Catch2WithMain)
+target_link_libraries(anoesis_interop_tests PRIVATE anoesis::anoesis_interop anoesis::test_uniform Catch2::Catch2WithMain)
 anoesis_configure_juce_target(anoesis_interop_tests)
 anoesis_register_tests(anoesis_interop_tests)

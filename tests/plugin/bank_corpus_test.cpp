@@ -16,6 +16,7 @@
 #include "preset_layout.hpp"
 
 #include <anoesis/test/golden.hpp>
+#include <anoesis/test/uniform.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -75,7 +76,7 @@ std::string hexOf(float v)
 io::Preset randomPreset(std::uint64_t seed, std::string name)
 {
     std::mt19937_64 random{seed};
-    std::uniform_real_distribution<float> unit{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> unit{.a = 0.0f, .b = 1.0f};
     const auto& layout = presets::layout();
     io::Preset p;
     p.meta = io::PresetMetadata{

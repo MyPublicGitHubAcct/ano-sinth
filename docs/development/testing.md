@@ -39,6 +39,7 @@ Name test files `<unit>_test.cpp`. Tag test cases with the library (`[dsp]`) plu
 | `fft.hpp`, `window.hpp`, `spectrum.hpp` | radix-2 FFT (D5), analysis windows, normalised power spectra |
 | `measure.hpp` | THD, aliasing, and frequency response (by sine or impulse) |
 | `golden.hpp` | float WAV I/O and golden-file comparison |
+| `uniform.hpp` | `UniformReal` and `UniformInt`, drop-in for the standard's distributions, and `bits64()`: the same values from the same seed on every standard library. Also a header-only target of its own, `anoesis::test_uniform`, for test targets that don't link the rest |
 
 How the measurements work and how to use them: [How we measure DSP quality](../dsp/measuring-dsp.md).
 
@@ -55,6 +56,21 @@ One piece of support lives beside the DSP tests instead: [tests/dsp/support/allo
 ```sh
 cmake --build --preset debug --target anoesis_dsp_tests && ./build/debug/tests/dsp/anoesis_dsp_tests "[smoke]"
 ```
+
+## Random test data
+
+Seed a standard engine (`std::mt19937_64`, `std::mt19937`), whose sequence the standard fixes, and draw from it through [uniform.hpp](../../tests/support/include/anoesis/test/uniform.hpp), never `std::uniform_real_distribution` or `std::uniform_int_distribution`. The standard leaves what a distribution makes of the engine's words to each library, so libc++ (macOS), libstdc++ (Linux) and Microsoft's library give one seed different values. Nor `std::default_random_engine`, whose engine is the library's choice. A test whose seed happens to make a patch that sounds on macOS made one that was nearly silent on Linux (M1.12 task 3, [the fifth version run](../plugin/platforms-and-window.md#the-fifth-version-run)).
+
+The draws are aggregates, so declare them `const` with designated initializers, as clang-tidy asks: `const anoesis::test::UniformInt<std::size_t> at{.a = 0, .b = bytes.size() - 1};`, then `at(engine)` for each value. Like the standard's distributions, `a` and `b` are both reached for integers, and reals fall in `[a, b)`.
+
+## Results that depend on the platform
+
+Two things change a float's last bits between the platforms, though the code is the same:
+
+- **Fused multiply-add.** Apple Clang on arm64 compiles `a + b * c` to one instruction with one rounding (`-ffp-contract=on`); GCC and MSVC on x86-64 round twice. A value written down from a macOS run, or a count of values that land exactly on something, can differ on Linux and Windows. Build with `-DCMAKE_CXX_FLAGS=-ffp-contract=off` (in a folder outside the repo) to see the other platforms' rounding on a Mac.
+- **The maths library.** `std::pow`, `std::exp` and the rest come from Apple's library on macOS, glibc on Linux and Microsoft's on Windows. They agree where both round correctly, and may not elsewhere.
+
+So a test that compares two results computed on the same platform can ask for the same bits. A test that compares against a number measured on one platform can't: compute that number with the same code instead, or bound it with a stated margin.
 
 ## Comparing floating-point values
 

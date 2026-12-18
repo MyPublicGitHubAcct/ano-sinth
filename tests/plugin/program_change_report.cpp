@@ -13,6 +13,8 @@
 #include "parameter_table.hpp"
 #include "plugin_processor.hpp"
 
+#include <anoesis/test/uniform.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <juce_core/juce_core.h>
@@ -126,7 +128,7 @@ Delays measureDelays(pr::HandOff handOff, int block, double speed)
                      static_cast<std::int64_t>(random() % static_cast<std::uint64_t>(spacing / 2)));
     }
     const double tickPeriod = 1.0 / tickHz;
-    double nextTick = std::uniform_real_distribution<double>{0.0, tickPeriod}(random);
+    double nextTick = anoesis::test::UniformReal<double>{.a = 0.0, .b = tickPeriod}(random);
     std::vector<double> delays;
     std::size_t next = 0;
     std::optional<std::int64_t> waiting;

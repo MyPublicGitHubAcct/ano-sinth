@@ -7,6 +7,7 @@
 #include "plugin_processor.hpp"
 
 #include <anoesis/dsp/modulation/routing.hpp>
+#include <anoesis/test/uniform.hpp>
 
 #include <algorithm>
 #include <array>
@@ -85,7 +86,7 @@ script::Script tableScript(const Table& t, std::uint32_t seed)
 {
     auto s = script::busyScript(0);
     std::mt19937 random{seed};
-    std::uniform_real_distribution<float> uniform{0.0f, 1.0f};
+    const anoesis::test::UniformReal<float> uniform{.a = 0.0f, .b = 1.0f};
     const auto rowCount = t.rows.size();
     const auto total = 4 * rowCount;
     for (std::size_t i = 0; i < total; ++i)

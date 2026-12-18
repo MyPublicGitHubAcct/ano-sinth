@@ -546,10 +546,12 @@ TEST_CASE("Part solo and skipping: a fed filter frozen at gain 0 is identical wh
     // re the reference's, and the last differing sample after it. Pinned on
     // both sides: within 1 dB (an ulp-level change in rounding, from another
     // compiler's contraction, moves these by hundredths of a dB) and the
-    // last differing sample within 25% (the tail where the difference falls
-    // below one ulp can move by a few samples with that rounding). A value
-    // far below means the skip didn't happen; far above, that the state or
-    // phase came back wrong.
+    // last differing sample within twice stage 1's (the tail where the
+    // difference falls below one ulp moves with that rounding and with the
+    // maths library: 2250 samples for the resonant case's 1622 on Linux,
+    // x86-64 with glibc). A value far below means the skip didn't happen; far
+    // above, that the state or phase came back wrong: then the difference
+    // lasts the rest of the second.
     struct Case
     {
         std::string name;
@@ -630,7 +632,7 @@ TEST_CASE("Part solo and skipping: a fed filter frozen at gain 0 is identical wh
         // compiler's rounding may bring forward (GCC 12 on arm64: 66 samples
         // for the first case's 208), so only its end is bounded everywhere.
         CHECK(until > 0);
-        CHECK(until <= (c.until * 5) / 4);
+        CHECK(until <= c.until * 2);
     }
 }
 

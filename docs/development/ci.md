@@ -119,6 +119,8 @@ The third (run 50308342806, 2026-12-18 at `47b4a93`) compiled for 11 minutes and
 
 The fourth (run 50323369200, 2026-12-18 at `e432153`) compiled everything and failed linking the VST3: `anoesis_dsp`, a static library inside a shared object, wasn't compiled position-independent, which Linux requires and macOS does anyway ([the fourth run](../plugin/platforms-and-window.md#the-fourth-version-run)).
 
+The fifth (run 50339175283, 2026-12-18 at `d720b71`) built, linked and ran the Linux `debug` leg's tests: 1,647 of 1,653 passed, pluginval and the VST3 hosts included. The six failures were tests' assumptions about the platform: random data through the standard's distributions, and results measured with Apple's fused multiply-add and maths library ([the fifth run](../plugin/platforms-and-window.md#the-fifth-version-run); [testing.md](testing.md#results-that-depend-on-the-platform)).
+
 Commit `92a62d4` made the jobs a selectable chain and took the plugin's shared code and format wrappers out of the default sanitizer build. A Linux-only dispatch on `main` at `352ab66` (run 43536705167, `-f macos=false -f windows=false -f release=false`) checked both changes. The checks job and both Linux legs ran and passed. macOS, Windows, and the release build were skipped, and Linux still ran after the skipped macOS job, as intended. The new CTest check `plugin targets are built unless sanitizing` passed in both legs (96 tests in `debug`, 95 in `asan`, which skips pluginval). Compared with the Linux legs of the `v0.1.0` tag run (43529431143):
 
 | Linux leg | Build steps (Ninja) | Build phase | Whole job |
