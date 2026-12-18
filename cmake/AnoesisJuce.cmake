@@ -14,7 +14,23 @@ function(anoesis_configure_juce_target target)
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
     anoesis_set_warnings(${target})
+    _anoesis_drop_juce_missing_field_warning_on_gcc()
     _anoesis_exempt_juce_units_from_gcc_conversion(${target})
+endfunction()
+
+# GCC only: anoesis_set_warnings turns -Wmissing-field-initializers off (it
+# says why), but JUCE's recommended flags name it, and a linked library's
+# options come after the target's own, so theirs would win. Adding the -Wno-
+# form again after them doesn't work either: CMake drops a repeated option and
+# keeps the first. So it leaves JUCE's list, which only our targets link.
+function(_anoesis_drop_juce_missing_field_warning_on_gcc)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        return()
+    endif()
+    get_target_property(options juce_recommended_warning_flags INTERFACE_COMPILE_OPTIONS)
+    list(REMOVE_ITEM options -Wmissing-field-initializers)
+    set_target_properties(juce_recommended_warning_flags PROPERTIES
+        INTERFACE_COMPILE_OPTIONS "${options}")
 endfunction()
 
 # GCC only: compile JUCE's own module units without -Wconversion.

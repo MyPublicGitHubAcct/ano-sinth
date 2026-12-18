@@ -307,7 +307,7 @@ Stage 2 (2026-12-15) built the decision, but for the version run, which the proj
 
 **Two things differ from the decision or from stage 1:**
 
-- **pluginval on Linux stays at 1.0.4.** The decision was 2.0.0-beta3 on every platform. Its Linux binary needs glibc 2.38, and Ubuntu 22.04, the minimum Linux (D8) and the CI runner, has 2.35, so it can't start there. The DPI test that the beta was chosen for runs only on Windows, so nothing decided is lost but the beta's allocation and stress tests on Linux. macOS runs those in every gate.
+- **pluginval on Linux stays at 1.0.4.** The decision was 2.0.0-beta3 on every platform. Its Linux binary needs glibc 2.38, and Ubuntu 22.04, the minimum Linux (D8) and the CI runner, has 2.35, so it can't start there. The DPI test that the beta was chosen for runs only on Windows, so nothing decided is lost but the beta's allocation and stress tests on Linux. macOS runs those in every gate. The project owner confirmed it on 2026-12-18.
 - **A popup's choice could run after the editor was gone.** Stage 1 found that a popup left open by a closed editor "runs nothing (`withDeletionCheck`)". That holds for a choice made after the editor closes. It doesn't for one made just before. JUCE checks the target when the popup closes, then delivers the choice by the message loop, and an editor deleted in between had its menu's action run on it. In the test the program changed from 0 to 41 through a deleted editor.
 
 ### Before the version run
@@ -387,6 +387,14 @@ Rather than learn the rest a few errors per run, GCC 12.5 was set up on the Mac,
 - **A timed block allocated:** the benchmark's driver sorted its events with `std::stable_sort`, which takes a buffer from the heap in libstdc++ even for a few elements, and in libc++ doesn't. An insertion sort now. The synth never calls it; the plugin only where it reads a preset file.
 - **Two tests said a Noise oscillator is never centred.** At the centre its three weights come out the same to the bit under GCC on arm64 and an ulp apart under Clang. Where they are the same, left is right and the mono path is exact, so the tests now check that ([part-solo-and-skipping.md](../dsp/part-solo-and-skipping.md)).
 - **A lower bound on how long a difference of one last bit lasts:** 66 samples against Clang's 208. Only the upper bound is kept.
+
+### The second version run
+
+Dispatched on 2026-12-17 at f642f72, with the fixes above (run 49938777197). The checks passed, and the Linux legs compiled for four minutes this time; the `debug` leg then failed in the plugin's own sources, on the warning just turned off. Its message, about `Row`'s fields in [parameter_table.hpp](../../plugin/source/parameter_table.hpp), was one the check on the Mac had already passed.
+
+**The flag hadn't reached the targets that build JUCE.** `-Wno-missing-field-initializers` was one of our target's own options, and JUCE's recommended warnings, a library the target links, name `-Wmissing-field-initializers`. A linked library's options come after the target's, and GCC takes the last one given. Naming the `-Wno-` form a second time after JUCE's doesn't help: CMake drops an option it has already seen and keeps the first. [AnoesisJuce.cmake](../../cmake/AnoesisJuce.cmake) now takes the flag out of JUCE's list on GCC. A scratch project with GCC 12 built a designated initializer that leaves out a field: refused before the change, accepted after, with the same options as CI's command, in the same order, the one flag apart.
+
+**The check on the Mac had used our warnings, not JUCE's.** Run again with JUCE's GCC set in CI's order (`-Wcast-align`, `-Wredundant-decls`, `-Wzero-as-null-pointer-constant` and the rest), it found one more: the VST3 shim declared JUCE's renamed factory a second time, after the SDK's header had declared it under the new name (`-Wredundant-decls`, which Clang doesn't have). The declaration is gone. With those two changes, every source that needs JUCE passed the check, but the AU's, which Linux doesn't build.
 
 ### What it cost
 

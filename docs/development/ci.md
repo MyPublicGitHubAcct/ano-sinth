@@ -113,6 +113,8 @@ The first version run (run 43516389668, tag `v0.1.0`) passed the checks and both
 
 The next version run (run 49674807091, dispatched 2026-12-15 on `main` at `92dbd79`, for 0.2.0) stopped after 1m39s: GCC 12's warnings, as errors, refused `libs/dsp` in the `asan` leg. Months of work had never met GCC. The rest was found by running GCC 12 on the Mac and fixed in one go ([platforms-and-window.md](../plugin/platforms-and-window.md#the-first-version-run); [how to repeat it](../how-to/validation.md#checking-linuxs-compiler-on-a-mac)).
 
+The run after it (run 49938777197, 2026-12-17 at `f642f72`) compiled for four minutes and failed in the plugin's sources on the warning those fixes had turned off: JUCE's recommended warnings, linked and so later on the command line, turned it back on. The check on the Mac had used our flags only; with JUCE's too it found one more error ([the second run](../plugin/platforms-and-window.md#the-second-version-run)).
+
 Commit `92a62d4` made the jobs a selectable chain and took the plugin's shared code and format wrappers out of the default sanitizer build. A Linux-only dispatch on `main` at `352ab66` (run 43536705167, `-f macos=false -f windows=false -f release=false`) checked both changes. The checks job and both Linux legs ran and passed. macOS, Windows, and the release build were skipped, and Linux still ran after the skipped macOS job, as intended. The new CTest check `plugin targets are built unless sanitizing` passed in both legs (96 tests in `debug`, 95 in `asan`, which skips pluginval). Compared with the Linux legs of the `v0.1.0` tag run (43529431143):
 
 | Linux leg | Build steps (Ninja) | Build phase | Whole job |
