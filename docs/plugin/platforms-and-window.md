@@ -396,6 +396,17 @@ Dispatched on 2026-12-17 at f642f72, with the fixes above (run 49938777197). The
 
 **The check on the Mac had used our warnings, not JUCE's.** Run again with JUCE's GCC set in CI's order (`-Wcast-align`, `-Wredundant-decls`, `-Wzero-as-null-pointer-constant` and the rest), it found one more: the VST3 shim declared JUCE's renamed factory a second time, after the SDK's header had declared it under the new name (`-Wredundant-decls`, which Clang doesn't have). The declaration is gone. With those two changes, every source that needs JUCE passed the check, but the AU's, which Linux doesn't build.
 
+### The third version run
+
+Dispatched on 2026-12-18 at 47b4a93 (run 50308342806). Both Linux legs compiled for 11 minutes, `debug` to step 548 of 704. The `asan` leg then failed in a test, and the `debug` leg was cancelled with it.
+
+**What GCC rejects only under `-fsanitize=undefined`, in the code that needs JUCE.** The first run's sanitizer errors had been looked for in `libs/dsp` and its tests only. Checked again with `-fsanitize=undefined` over the 162 sources that need JUCE, GCC 12 gave two kinds of error, in two places each:
+
+- **`n += (i % 4 == 1 && partial) ? 1 : 0` into an unsigned counter** (`-Wsign-conversion`), in two tests. The sanitizer checks the `%`, and the result is then no longer folded to a 0 or 1 that GCC knows is never negative. Plain GCC passes the same line. `1U : 0U`, as in the first run.
+- **The parameter table's coverage `static_assert`** ([parameter_table.hpp](../../plugin/source/parameter_table.hpp), and its candidate in the tests) compared each output's law, a function pointer, with null: the first run's `libs/dsp` error again. The `static_assert` is the project owner's decision (M1.9 task 2), so it stays. The null check now runs only at run time (`!std::is_constant_evaluated() && o.law == nullptr`), where the tests run it on the built table. A new check in each table test removes a law and expects two errors. With the null check disabled both checks failed, then passed once it was restored. Clang refused the first form, a `const bool` set from `std::is_constant_evaluated()`, because that initializer is itself evaluated as a constant, where the call is always true (`-Wconstant-evaluated`). The call sits in the `if` instead.
+
+After the fixes, all 162 sources passed, with the sanitizer and without it.
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.

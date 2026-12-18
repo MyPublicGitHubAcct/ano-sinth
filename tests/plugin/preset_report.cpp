@@ -454,7 +454,7 @@ void fuzz()
                                std::ranges::equal(p.cells, preset.patch.cells, same);
             asWritten += equal ? 1 : 0;
             other += equal ? 0 : 1;
-            partial += (!equal && i % 4 == 1) ? 1 : 0;
+            partial += (!equal && i % 4 == 1) ? 1U : 0U;
         }
         std::cout << "| " << encodingName(e) << " | " << refused << " | " << asWritten << " | " << other << " | "
                   << partial << " | " << notWhole << " | 0 |\n";

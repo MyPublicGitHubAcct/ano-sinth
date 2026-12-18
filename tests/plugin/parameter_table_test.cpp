@@ -171,6 +171,10 @@ TEST_CASE("every engine input is one row's output or excluded, and the check cat
     auto unread = table();
     unread.rows.push_back(unread.rows.front());
     CHECK(brutalis::coverageErrors(unread) == 1);
+    // Checked only at run time (coverageErrors() says why).
+    auto lawless = table();
+    lawless.outputs.front().law = nullptr;
+    CHECK(brutalis::coverageErrors(lawless) == 2); // the output, and the input it no longer reaches
 }
 
 TEST_CASE("the IDs are permanent IDs' form and unique, the names unique, the defaults legal", "[plugin][table]")

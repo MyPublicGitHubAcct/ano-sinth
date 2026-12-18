@@ -15,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -655,9 +656,12 @@ struct Names
     int errors = 0;
     for (const auto& o : t.outputs)
     {
+        // A law's null check runs only at run time (the tests): GCC can't
+        // compare a function's address with null in a constant expression
+        // under -fsanitize=undefined, and the static_assert below would fail.
         const auto p = static_cast<std::size_t>(o.param);
-        if (p >= paramCount || o.index >= indexCount(o.param) || o.law == nullptr || o.a < 0 ||
-            std::cmp_greater_equal(o.a, t.rows.size()) || std::cmp_greater_equal(o.b, t.rows.size()))
+        if (p >= paramCount || o.index >= indexCount(o.param) || (!std::is_constant_evaluated() && o.law == nullptr) ||
+            o.a < 0 || std::cmp_greater_equal(o.a, t.rows.size()) || std::cmp_greater_equal(o.b, t.rows.size()))
         {
             ++errors;
             continue;

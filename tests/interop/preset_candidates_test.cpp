@@ -388,7 +388,7 @@ TEST_CASE("presets: a mutated file is refused or loads whole; a truncated one lo
                 // A cut that leaves the preset as written (a trailing newline) is
                 // no load in part.
                 const bool partial = !sameBits(loaded.preset.value_or(pr::Preset{}).patch, preset.patch);
-                truncatedLoads += (i % 4 == 1 && partial) ? 1 : 0;
+                truncatedLoads += (i % 4 == 1 && partial) ? 1U : 0U;
             }
             else
             {

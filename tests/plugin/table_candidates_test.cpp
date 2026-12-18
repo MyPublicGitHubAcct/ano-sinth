@@ -91,6 +91,9 @@ TEST_CASE("the coverage check catches a missing, a doubled and an unread input",
     auto unread = t;
     unread.rows.push_back(unread.rows.front());
     CHECK(tb::coverageErrors(unread) == 1);
+    auto lawless = t;
+    lawless.outputs.front().law = nullptr;
+    CHECK(tb::coverageErrors(lawless) == 2); // the output, and the input it no longer reaches
 }
 
 TEST_CASE("the IDs are permanent IDs' form, unique, and the names unique", "[table]")
