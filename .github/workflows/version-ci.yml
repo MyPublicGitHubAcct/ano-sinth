@@ -127,6 +127,11 @@ jobs:
   # Windows: Ninja needs cl.exe on PATH, so everything runs inside the Visual
   # Studio developer environment (vcvars64.bat), which also provides Ninja.
   # Debug only: the asan preset is not available on Windows.
+  #
+  # The workflow preset's three steps, spelled out so the build can keep going
+  # past a file that fails (ninja -k 0): one run lists every MSVC error, not
+  # the first few. The tests still run only if everything built. In cmd a
+  # failing command doesn't end the script, hence each || exit /b 1.
   windows:
     name: Windows MSVC tests (debug)
     needs: linux
@@ -141,7 +146,9 @@ jobs:
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%i"
           call "%VSINSTALL%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          cmake --workflow --preset debug
+          cmake --preset debug || exit /b 1
+          cmake --build --preset debug -- -k 0 || exit /b 1
+          ctest --preset debug || exit /b 1
 
   # macOS: Apple Clang. The debug leg also runs clang-tidy, and pluginval and
   # auval on the VST3 and AU.

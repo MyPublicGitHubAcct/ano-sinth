@@ -24,7 +24,7 @@ The jobs run as a chain. Each needs the one before it, so a failure skips everyt
 |---|---|---|---|
 | 1 | Version, format, and identity checks | ubuntu-latest | Checks that the tag equals `v` + `project(VERSION …)` in [CMakeLists.txt](../../CMakeLists.txt). Then runs the clang-format 23.1.5 check, the identity-leak check over tracked files and every commit message (with values from secrets), and the no-published-builds check. These need no compiler, so they use the cheapest runner. Always runs. |
 | 2 | Linux GCC 12 tests (`debug`, `asan`) | ubuntu-22.04 | `cmake --workflow --preset <preset>` under `xvfb-run`. The `debug` leg includes pluginval 1.0.4 (2.0.0-beta3 needs a newer glibc), Steinberg's validator and the VST3 hosts. The `asan` leg runs the tests under GCC's sanitizers (see [Why debug and asan are separate builds](#why-debug-and-asan-are-separate-builds) and [Why Linux has two legs](#why-linux-has-two-legs)). Uses the placeholder identity. |
-| 3 | Windows MSVC tests (`debug`) | windows-latest | `debug` inside `vcvars64.bat` (located with `vswhere`), including pluginval 2.0.0-beta3 (with its editor DPI test, Windows only), Steinberg's validator and the VST3 hosts. The `asan` preset doesn't exist on Windows. Uses the placeholder identity. |
+| 3 | Windows MSVC tests (`debug`) | windows-latest | `debug` inside `vcvars64.bat` (located with `vswhere`), its build kept going past a failing file (`ninja -k 0`) so one run lists every MSVC error; including pluginval 2.0.0-beta3 (with its editor DPI test, Windows only), Steinberg's validator and the VST3 hosts. The `asan` preset doesn't exist on Windows. Uses the placeholder identity. |
 | 4 | macOS tests (`debug`, `asan`) | macos-latest | The same two presets as Linux. The `debug` leg includes pluginval at strictness 10 on the VST3, `auval -strict` on the AU, and both offset hosts ([plugin-validation.md](plugin-validation.md#the-offset-hosts)), and runs clang-tidy 23.1.4. The `asan` leg runs the tests under ASan/UBSan. Uses the placeholder identity. |
 | 5 | macOS release build | macos-latest | The `release` preset (universal binary) with the real identity from secrets. The preset sets `BRUTALIS_REQUIRE_REAL_IDENTITY=ON`, so a missing secret fails configure. Builds and tests (pluginval, auval and the offset hosts check the release VST3 and AU). **Uploads nothing**: the outputs are discarded with the runner. |
 
@@ -32,7 +32,7 @@ The two-leg jobs are fail-fast matrices: if one leg fails, the other is cancelle
 
 The run page shows the legs as `macOS tests (debug)`, `Linux GCC 12 tests (asan)`, and so on. The workflow's `name:` fields contain no `${{ matrix.preset }}`: GitHub appends the matrix values to each leg's name by itself. A job that its `if:` skips is never expanded, so an expression in its name is shown literally (run 43536705167 listed `macOS tests (${{ matrix.preset }})`). Without one, a skipped matrix job reads plainly as `macOS tests`.
 
-Within each job, steps stop at the first failure (the GitHub default). `concurrency` cancels an older run of the same ref if a newer one starts.
+Within each job, steps stop at the first failure (the GitHub default). Builds stop at the first failing file too, except on Windows, which keeps going (`cmake --build --preset debug -- -k 0`): MSVC is the one compiler nothing on the Mac stands in for, so a failing run should show all of its errors. The tests run only if everything built. `concurrency` cancels an older run of the same ref if a newer one starts.
 
 ### Cutting a major or minor version
 
@@ -54,7 +54,10 @@ A tag push always runs every job. A manual dispatch (Actions → Version CI → 
 gh workflow run version-ci.yml                                      # everything
 gh workflow run version-ci.yml -f windows=false -f macos=false -f release=false   # Linux only
 gh workflow run version-ci.yml -f asan=false -f release=false       # debug legs on all three platforms
+gh workflow run version-ci.yml -f linux=false                       # all but Linux
 ```
+
+After a failed run, switch off the jobs that already passed at that commit, so the next dispatch starts at the one that failed. The jobs after it run too, since they haven't run yet. A finer split, down to the tests that failed, isn't offered: a fresh runner keeps nothing from the last run, and a fix for one platform can break another. The tag run that cuts the version runs every job, which catches that.
 
 | Input | Job it controls |
 |---|---|
@@ -120,6 +123,8 @@ The third (run 50308342806, 2026-12-18 at `47b4a93`) compiled for 11 minutes and
 The fourth (run 50323369200, 2026-12-18 at `e432153`) compiled everything and failed linking the VST3: `anoesis_dsp`, a static library inside a shared object, wasn't compiled position-independent, which Linux requires and macOS does anyway ([the fourth run](../plugin/platforms-and-window.md#the-fourth-version-run)).
 
 The fifth (run 50339175283, 2026-12-18 at `d720b71`) built, linked and ran the Linux `debug` leg's tests: 1,647 of 1,653 passed, pluginval and the VST3 hosts included. The six failures were tests' assumptions about the platform: random data through the standard's distributions, and results measured with Apple's fused multiply-add and maths library ([the fifth run](../plugin/platforms-and-window.md#the-fifth-version-run); [testing.md](testing.md#results-that-depend-on-the-platform)).
+
+The sixth (run 50380621890, 2026-12-18 at `5df3cc3`) passed both Linux legs, `asan` included, and stopped Windows after 5 minutes on MSVC's C4459: a library template's local against a test's namespace-scope name of the same spelling, in another namespace. C4459 is now off for MSVC, and the Windows build keeps going past a failing file ([the sixth run](../plugin/platforms-and-window.md#the-sixth-version-run)).
 
 Commit `92a62d4` made the jobs a selectable chain and took the plugin's shared code and format wrappers out of the default sanitizer build. A Linux-only dispatch on `main` at `352ab66` (run 43536705167, `-f macos=false -f windows=false -f release=false`) checked both changes. The checks job and both Linux legs ran and passed. macOS, Windows, and the release build were skipped, and Linux still ran after the skipped macOS job, as intended. The new CTest check `plugin targets are built unless sanitizing` passed in both legs (96 tests in `debug`, 95 in `asan`, which skips pluginval). Compared with the Linux legs of the `v0.1.0` tag run (43529431143):
 

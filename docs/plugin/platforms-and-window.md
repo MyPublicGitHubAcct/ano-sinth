@@ -428,6 +428,16 @@ Dispatched on 2026-12-18 at d720b71 (run 50339175283). Everything built and link
 
 With the changes, the plugin, interop and DSP tests passed in both builds on the Mac, the normal one and the unfused one.
 
+### The sixth version run
+
+Dispatched on 2026-12-18 at 5df3cc3 (run 50380621890). **Both Linux legs passed**: `debug` in 1h09m with pluginval, Steinberg's validator and every VST3 host, and `asan` in 2h07m, the first time GCC's sanitizers ran the whole suite. So did the checks job.
+
+**Windows stopped after 5 minutes**, 251 of 709 files compiled, on MSVC warning C4459, "declaration of 'rate' hides global declaration", in two test sources. The local is in `Voice::beginSegment` ([voice.hpp](../../libs/dsp/include/anoesis/dsp/voice/voice.hpp)); the "global" was a test's own `rate`, once in an anonymous namespace and once in `anoesis::test::arp_pattern`, which `Voice`'s code can't even see. MSVC checks a template where it is instantiated, against every namespace-scope name the source has declared by then, in any namespace. GCC and Clang check where the template is written, and only names it can see: neither warns about the same code, even with `-Wshadow-all`.
+
+A scan of every source against the templates it includes found about 72 template locals and 128 outer names that could meet that way, some of them public constants in `libs/interop` and the plugin (`slot`, `index`, `rows`, `root`). Rather than rename names on either side, **C4459 is off for MSVC** (`/wd4459` in [AnoesisCompiler.cmake](../../cmake/AnoesisCompiler.cmake)), chosen by the project owner. Real hiding is still an error: C4456, C4457 and C4458 on MSVC (a local that hides a local, a parameter or a member), and `-Wshadow` on GCC and Clang. JUCE's recommended `/W4` comes later on the command line, but CMake drops the repeat, so it can't undo the `/wd`.
+
+**The Windows build now keeps going** past a file that fails (`ninja -k 0`), also chosen by the project owner: Ninja stopped after the first two errors, and MSVC is the one compiler nothing on the Mac stands in for. The next failing run lists every MSVC error at once. Linux, already green at this commit, is switched off for the next dispatch ([running selected jobs](../development/ci.md#running-selected-jobs)); the tag run at 0.2.0 runs every job again.
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.

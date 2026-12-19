@@ -47,6 +47,14 @@ endfunction()
 # (-Wmissing-designated-field-initializers, off), so GCC skips the warning and
 # Clang's -Wextra still catches a positional list that stops short.
 #
+# MSVC skips C4459, "declaration hides global declaration". It checks each
+# template where it is instantiated, against every namespace-scope name the
+# source file has declared by then, in any namespace: a local `rate` in
+# anoesis::dsp::Voice "hides" anoesis::test::arp_pattern::rate, which it can't
+# even see. A source's names would have to avoid every local of every library
+# template it uses. Real hiding is still caught: C4456-8 on MSVC (a local
+# hiding a local, a parameter or a member), and -Wshadow on GCC and Clang.
+#
 # Targets that compile JUCE module sources (the plugin and the JUCE-based test
 # runners) also compile those sources with these flags. JUCE headers are
 # included as ordinary (non-system) headers, so they are held to the same
@@ -57,7 +65,7 @@ endfunction()
 # CMakeLists.txt).
 function(anoesis_set_warnings target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /permissive-)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /wd4459)
         if(BRUTALIS_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE /WX)
         endif()
