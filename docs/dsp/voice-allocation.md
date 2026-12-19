@@ -418,7 +418,7 @@ Chosen by the project owner on 2026-11-21, after the voice's part: every remaini
 [voice_allocator.hpp](../../libs/dsp/include/anoesis/dsp/voice/voice_allocator.hpp): `VoiceAllocator<V, MaxVoices = 16>`, `VoiceEvent` (`noteOn`, `noteOff`, `polyphony` at a sample offset), the `AllocatableVoice` concept, and `voiceSeed()`.
 
 - **What it holds:**
-  - the voices, constructed in place as `V{args..., voiceSeed(seed, i)}`, so `VoiceAllocator<Voice<>> a{seed, table}` builds 16 `dsp::Voice`s (about 400 KB, to be created off the audio thread);
+  - the voices, constructed in place as `V(args..., voiceSeed(seed, i))`, so `VoiceAllocator<Voice<>> a{seed, table}` builds 16 `dsp::Voice`s (about 570 KB today, to be created off the audio thread). Each is built in its own `std::optional` slot, one at a time, so none is ever a temporary: built as one array from a pack expansion, MSVC's debug build reserved stack for all 16 at once, over the 1 MB of a Windows thread ([the eighth version run](../plugin/platforms-and-window.md#the-eighth-version-run));
   - a record per voice: busy, key down, key, note-on order, samples since its last check point;
   - the limit and two counters (steals, notes ignored at Polyphony 0).
 - **What it needs from a voice (`AllocatableVoice`):**

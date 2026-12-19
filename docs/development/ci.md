@@ -128,6 +128,8 @@ The sixth (run 50380621890, 2026-12-18 at `5df3cc3`) passed both Linux legs, `as
 
 The seventh (run 50490100673, 2026-12-19 at `b88c698`, `-f linux=false`) was the first to compile every file on Windows, thanks to keep-going: 14 of 709 failed, all in tests and the test hosts, on `windows.h`'s `min` and `max` macros, a `return` after `FAIL`, an `auto*` iterator, a braced list in a generic lambda and a narrowing vector constructor ([the seventh run](../plugin/platforms-and-window.md#the-seventh-version-run)).
 
+The eighth (run 50510954251, 2026-12-19 at `4acb1eb`, `-f linux=false`) ran the Windows tests for the first time: 1,096 of 1,657 passed, and nearly every failure, pluginval and the VST3 hosts among them, was the plugin overflowing its stack while being created. MSVC's debug build reserved over 1 MB for the 16 voices that Clang builds in place ([the eighth run](../plugin/platforms-and-window.md#the-eighth-version-run)).
+
 Commit `92a62d4` made the jobs a selectable chain and took the plugin's shared code and format wrappers out of the default sanitizer build. A Linux-only dispatch on `main` at `352ab66` (run 43536705167, `-f macos=false -f windows=false -f release=false`) checked both changes. The checks job and both Linux legs ran and passed. macOS, Windows, and the release build were skipped, and Linux still ran after the skipped macOS job, as intended. The new CTest check `plugin targets are built unless sanitizing` passed in both legs (96 tests in `debug`, 95 in `asan`, which skips pluginval). Compared with the Linux legs of the `v0.1.0` tag run (43529431143):
 
 | Linux leg | Build steps (Ninja) | Build phase | Whole job |

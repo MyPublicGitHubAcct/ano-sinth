@@ -452,6 +452,16 @@ Dispatched on 2026-12-19 at b88c698 with Linux off (run 50490100673; an earlier 
 
 Clang and GCC accept all of them: the `FAIL` and the vector constructor aren't warned about there, and the rest are MSVC's library and parser. Turning C4459 off (the sixth run) let the build reach these.
 
+### The eighth version run
+
+Dispatched on 2026-12-19 at 4acb1eb with Linux off (run 50510954251). **Windows built everything and ran the tests for the first time: 1,096 of 1,657 passed.** 554 of the 561 failures were stack overflows, and so were pluginval's, Steinberg's validator's and the three VST3 hosts': **the plugin itself overflowed its stack while being created**, a real bug, only on Windows.
+
+pluginval's stack trace ended in `VoiceAllocator<Voice<64>, 16>::make<0, ..., 15>`, called from the allocator's constructor inside `Synth`'s. `make` built the 16 voices as one `std::array` from a pack expansion, `return {V{args..., voiceSeed(seed, I)}...};`, and returned it. The language builds each voice straight into the array and the array straight into the allocator, and Clang does: nothing about it shows on macOS or Linux. MSVC's debug build reserved stack for them anyway: a `Voice<64>` is 35.5 KB, the allocator 578 KB, and `make`'s frame went past the 1 MB of the thread pluginval created the plugin on. The `Synth` was already on the heap; the stack only held the construction.
+
+**The voices are now built one at a time, each in its own `std::optional` slot** (`emplace`), in [voice_allocator.hpp](../../libs/dsp/include/anoesis/dsp/voice/voice_allocator.hpp), so none is ever a temporary on any compiler; `voice(i)` reads them. The test that would have caught it runs where a host would: "Synth: made and played on a host's thread, whose stack may be 512 KB" builds the engine and plays a chord on a thread with that stack ([stack.hpp](../../tests/support/include/anoesis/test/stack.hpp), `runWithStack()`). It passes on macOS with the old code too, since Clang never needed the stack; MSVC is where it would have failed. A Clang build with `-Wframe-larger-than=65536` found no frame over 64 KB in the plugin or the libraries; the largest are four test cases, at 73 to 441 KB.
+
+The other failure: the `AllocationCounter` test counted 3 allocations for a `std::unique_ptr` and a `std::vector`, where macOS counts 2. MSVC's debug library gives each vector one more, for checking iterators; the test now counts the two apart and asks the vector for at least one.
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.

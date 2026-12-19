@@ -16,12 +16,21 @@ TEST_CASE("AllocationCounter counts heap allocations made while it is alive", "[
     {
         const AllocationCounter counter;
         const auto one = std::make_unique<int>(1);
-        const std::vector<float> many(100);
         counted = counter.count();
         static_cast<void>(one);
+    }
+    CHECK(counted == 1);
+
+    // At least one: MSVC's debug library gives each vector a second, small
+    // allocation of its own, for checking iterators.
+    std::size_t forVector = 0;
+    {
+        const AllocationCounter counter;
+        const std::vector<float> many(100);
+        forVector = counter.count();
         static_cast<void>(many);
     }
-    CHECK(counted == 2);
+    CHECK(forVector >= 1);
 
     std::size_t none = 1;
     {

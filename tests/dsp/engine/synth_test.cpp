@@ -14,6 +14,7 @@
 #include <anoesis/dsp/engine/synth.hpp>
 
 #include <anoesis/test/buffer.hpp>
+#include <anoesis/test/stack.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -337,6 +338,27 @@ TEST_CASE("Synth: an empty block applies its events", "[engine][synth]")
     const auto r = renderThrough(*engine, s, {});
     CHECK(energy(r.out) > 1.0);
     CHECK(sameBits(r.out, renderSynth(s, atZero).out));
+}
+
+TEST_CASE("Synth: made and played on a host's thread, whose stack may be 512 KB", "[engine][synth][stack]")
+{
+    // A host creates and plays the plugin on threads of its own, with the
+    // stack it chose. MSVC's debug build once needed over 1 MB to construct
+    // the voices (M1.12 task 3, the eighth version run).
+    Setup s;
+    s.patch = pad;
+    s.length = 4800;
+    s.hostBlock = 512;
+    const std::vector<EngineEvent> chord{noteOn(0, 48), noteOn(0, 55), noteOn(0, 60), noteOn(0, 64)};
+    double played = 0.0;
+    const bool ran = runWithStack(hostThreadStack,
+                                  [&]
+                                  {
+                                      const auto engine = makeSynth(s);
+                                      played = energy(renderThrough(*engine, s, chord).out);
+                                  });
+    REQUIRE(ran);
+    CHECK(played > 1.0);
 }
 
 TEST_CASE("Synth: reset() gives a fresh engine's output and keeps the knobs", "[engine][synth]")

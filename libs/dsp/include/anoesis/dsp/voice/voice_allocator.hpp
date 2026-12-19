@@ -14,6 +14,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -158,11 +159,18 @@ public:
     /// from its latest note-on (and at every event).
     static constexpr std::size_t checkSamples = 32;
 
-    /// Voice i is constructed as V{args..., voiceSeed(seed, i)}.
+    /// Voice i is constructed as V(args..., voiceSeed(seed, i)), in place.
     template <typename... Args>
     explicit VoiceAllocator(std::uint64_t seed, const Args&... args) noexcept
-        : voices(make(seed, std::make_index_sequence<MaxVoices>{}, args...))
     {
+        // One at a time, each in its own slot, so no voice is ever a
+        // temporary. Built as one array from a pack expansion, MSVC's debug
+        // build reserved stack for all 16 (over 1 MB, the whole of a Windows
+        // thread's) and the plugin overflowed it while being created.
+        for (std::size_t i = 0; i < MaxVoices; ++i)
+        {
+            voices[i].emplace(args..., voiceSeed(seed, i));
+        }
     }
 
     VoiceAllocator(const VoiceAllocator&) = delete;
@@ -173,11 +181,11 @@ public:
 
     [[nodiscard]] V& voice(std::size_t index) noexcept
     {
-        return voices[index];
+        return *voices[index]; // NOLINT(bugprone-unchecked-optional-access): the constructor fills every slot
     }
     [[nodiscard]] const V& voice(std::size_t index) const noexcept
     {
-        return voices[index];
+        return *voices[index]; // NOLINT(bugprone-unchecked-optional-access): the constructor fills every slot
     }
 
     /// Calls `configure` on every voice (a patch, the same on all).
@@ -186,16 +194,16 @@ public:
     {
         for (std::size_t i = 0; i < MaxVoices; ++i)
         {
-            configure(voices[i]);
+            configure(voice(i));
         }
     }
 
     /// Prepares every voice; then as reset().
     void prepare(const ProcessSpec& spec) noexcept
     {
-        for (auto& v : voices)
+        for (std::size_t i = 0; i < MaxVoices; ++i)
         {
-            v.prepare(spec);
+            voice(i).prepare(spec);
         }
         for (auto& b : bends)
         {
@@ -209,9 +217,9 @@ public:
     /// portamento, Bend Range) kept.
     void reset() noexcept
     {
-        for (auto& v : voices)
+        for (std::size_t i = 0; i < MaxVoices; ++i)
         {
-            v.reset();
+            voice(i).reset();
         }
         clear();
     }
@@ -241,7 +249,7 @@ public:
             auto& r = records[i];
             if (r.busy && (r.keyDown || r.sustained))
             {
-                voices[i].noteOff();
+                voice(i).noteOff();
             }
             r.keyDown = false;
             r.sustained = false;
@@ -336,13 +344,13 @@ public:
         std::size_t total = 0;
         for (std::size_t i = 0; i < MaxVoices; ++i)
         {
-            total += records[i].busy ? static_cast<std::size_t>(voices[i].activeOscillatorVoices()) : 0;
+            total += records[i].busy ? static_cast<std::size_t>(voice(i).activeOscillatorVoices()) : 0;
         }
         return total;
     }
     [[nodiscard]] std::size_t maximumVoices() const noexcept
     {
-        return static_cast<std::size_t>(voices[0].oscillatorVoicesPerNote()) * limit;
+        return static_cast<std::size_t>(voice(0).oscillatorVoicesPerNote()) * limit;
     }
 
     /// A voice's state: busy (playing a note, its key down or released), its
@@ -392,13 +400,6 @@ private:
         std::size_t sinceCheck = 0; ///< samples since the last check point
     };
 
-    template <std::size_t... I, typename... Args>
-    static std::array<V, MaxVoices> make(std::uint64_t seed, std::index_sequence<I...> /*indices*/,
-                                         const Args&... args) noexcept
-    {
-        return {V{args..., voiceSeed(seed, I)}...};
-    }
-
     void clear() noexcept
     {
         records = {};
@@ -422,7 +423,7 @@ private:
 
     void free(std::size_t i) noexcept
     {
-        voices[i].stop();
+        voice(i).stop();
         records[i] = {};
     }
 
@@ -430,7 +431,7 @@ private:
     {
         for (std::size_t i = 0; i < MaxVoices; ++i)
         {
-            if (records[i].busy && !voices[i].isActive())
+            if (records[i].busy && !voice(i).isActive())
             {
                 free(i);
             }
@@ -553,9 +554,9 @@ private:
             // if it still plays it, else its key and velocity.
             const bool sounding = newest < MaxVoices && records[newest].busy && records[newest].note == lastKey;
             start.glide = true;
-            start.from = sounding ? voices[newest].currentPitch() : static_cast<float>(lastKey);
+            start.from = sounding ? voice(newest).currentPitch() : static_cast<float>(lastKey);
             start.glideSeconds = portamentoSeconds;
-            start.fromVelocity = sounding ? voices[newest].velocity() : lastVelocity;
+            start.fromVelocity = sounding ? voice(newest).velocity() : lastVelocity;
         }
         records[chosen] = {
             .busy = true,
@@ -565,7 +566,7 @@ private:
             .channel = channel,
             .age = ++counter,
         };
-        voices[chosen].noteOn(static_cast<float>(key), knobs, start);
+        voice(chosen).noteOn(static_cast<float>(key), knobs, start);
         newest = chosen;
     }
 
@@ -583,7 +584,7 @@ private:
                 }
                 else
                 {
-                    voices[i].noteOff();
+                    voice(i).noteOff();
                 }
             }
         }
@@ -658,7 +659,7 @@ private:
             if (records[0].busy && records[0].sustained && records[0].channel == channel)
             {
                 records[0].sustained = false;
-                voices[0].noteOff();
+                voice(0).noteOff();
             }
             return;
         }
@@ -668,7 +669,7 @@ private:
             if (r.busy && r.sustained && !r.keyDown && r.channel == channel)
             {
                 r.sustained = false;
-                voices[i].noteOff();
+                voice(i).noteOff();
             }
         }
     }
@@ -704,7 +705,7 @@ private:
     /// as a legato note.
     void monoPlay(int key, int channel, float velocity, bool legato, const Knobs& knobs) noexcept
     {
-        auto& v = voices[0];
+        auto& v = voice(0);
         NoteStart start{.velocity = velocity, .fromVelocity = v.velocity()};
         if (portamentoSeconds > 0.0f && v.hasPlayed() && (legato || mode == PortamentoMode::slide))
         {
@@ -735,7 +736,7 @@ private:
     {
         // A note the pedal holds counts as held: a key played under it is
         // legato.
-        const bool pedalHeld = records[0].busy && records[0].sustained && voices[0].isActive();
+        const bool pedalHeld = records[0].busy && records[0].sustained && voice(0).isActive();
         const bool held = stackSize > 0 || pedalHeld;
         push(noteId(key, channel));
         if (!held)
@@ -767,7 +768,7 @@ private:
                 }
                 else
                 {
-                    voices[0].noteOff();
+                    voice(0).noteOff();
                 }
             }
             return;
@@ -777,7 +778,7 @@ private:
         const int nextChannel = next / static_cast<int>(keyCount);
         if (nextKey != monoNote)
         {
-            monoPlay(nextKey, nextChannel, voices[0].velocity(), true, knobs);
+            monoPlay(nextKey, nextChannel, voice(0).velocity(), true, knobs);
         }
         else
         {
@@ -794,10 +795,10 @@ private:
         while (from < to)
         {
             const auto length = std::min(to - from, checkSamples - r.sinceCheck);
-            voices[i].process(out.subBlock(from, length), onChannel(knobs, r.channel).advanced(from));
+            voice(i).process(out.subBlock(from, length), onChannel(knobs, r.channel).advanced(from));
             from += length;
             r.sinceCheck = (r.sinceCheck + length) % checkSamples;
-            if (r.sinceCheck == 0 && !voices[i].isActive())
+            if (r.sinceCheck == 0 && !voice(i).isActive())
             {
                 free(i);
                 return;
@@ -805,7 +806,7 @@ private:
         }
     }
 
-    std::array<V, MaxVoices> voices;
+    std::array<std::optional<V>, MaxVoices> voices; ///< all filled by the constructor; read through voice()
     std::array<Record, MaxVoices> records{};
     std::size_t limit = MaxVoices;
     std::uint64_t counter = 0;

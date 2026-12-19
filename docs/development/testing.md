@@ -39,6 +39,7 @@ Name test files `<unit>_test.cpp`. Tag test cases with the library (`[dsp]`) plu
 | `fft.hpp`, `window.hpp`, `spectrum.hpp` | radix-2 FFT (D5), analysis windows, normalised power spectra |
 | `measure.hpp` | THD, aliasing, and frequency response (by sine or impulse) |
 | `golden.hpp` | float WAV I/O and golden-file comparison |
+| `stack.hpp` | `runWithStack()`: code run on a thread with a stack of a given size, such as `hostThreadStack` (512 KB), as a host's thread would give the plugin |
 | `uniform.hpp` | `UniformReal` and `UniformInt`, drop-in for the standard's distributions, and `bits64()`: the same values from the same seed on every standard library. Also a header-only target of its own, `anoesis::test_uniform`, for test targets that don't link the rest |
 
 How the measurements work and how to use them: [How we measure DSP quality](../dsp/measuring-dsp.md).
@@ -68,6 +69,8 @@ The draws are aggregates, so declare them `const` with designated initializers, 
 Two things change a float's last bits between the platforms, though the code is the same:
 
 - **Fused multiply-add.** Apple Clang on arm64 compiles `a + b * c` to one instruction with one rounding (`-ffp-contract=on`); GCC and MSVC on x86-64 round twice. A value written down from a macOS run, or a count of values that land exactly on something, can differ on Linux and Windows. Build with `-DCMAKE_CXX_FLAGS=-ffp-contract=off` (in a folder outside the repo) to see the other platforms' rounding on a Mac.
+- **The standard library's debug checks.** MSVC's debug library gives every `std::vector` a second, small allocation for checking iterators, so a count of allocations that includes a vector's is one higher there.
+- **The stack.** A Windows thread has 1 MB unless its creator says otherwise, macOS gives 8 MB to the main thread and 512 KB to others, and a debug build's frames are larger than a release build's. A plugin runs on its host's threads, so the engine is tested on a 512 KB stack (`runWithStack()`); MSVC's debug build once needed more than 1 MB to construct it, which Clang never did.
 - **The maths library.** `std::pow`, `std::exp` and the rest come from Apple's library on macOS, glibc on Linux and Microsoft's on Windows. They agree where both round correctly, and may not elsewhere.
 
 So a test that compares two results computed on the same platform can ask for the same bits. A test that compares against a number measured on one platform can't: compute that number with the same code instead, or bound it with a stated margin.

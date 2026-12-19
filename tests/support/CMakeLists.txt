@@ -14,6 +14,7 @@ add_library(anoesis_test_support STATIC
     src/measure.cpp
     src/signals.cpp
     src/spectrum.cpp
+    src/stack.cpp
     src/window.cpp)
 add_library(anoesis::test_support ALIAS anoesis_test_support)
 
@@ -26,6 +27,9 @@ target_include_directories(anoesis_test_uniform INTERFACE ${CMAKE_CURRENT_SOURCE
 target_include_directories(anoesis_test_support PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(anoesis_test_support PUBLIC anoesis::dsp)
+# runWithStack() starts its own thread (pthread outside Windows).
+find_package(Threads REQUIRED)
+target_link_libraries(anoesis_test_support PRIVATE Threads::Threads)
 # Golden files are committed under tests/golden/. Failed renders go to the
 # build tree, never the source tree.
 target_compile_definitions(anoesis_test_support PRIVATE
@@ -41,6 +45,7 @@ add_executable(anoesis_test_support_tests
     test/lifecycle_test.cpp
     test/measure_test.cpp
     test/spectrum_test.cpp
+    test/stack_test.cpp
     test/uniform_test.cpp)
 target_link_libraries(anoesis_test_support_tests PRIVATE anoesis::test_support Catch2::Catch2WithMain)
 anoesis_set_warnings(anoesis_test_support_tests)
