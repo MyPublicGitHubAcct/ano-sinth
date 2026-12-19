@@ -189,7 +189,7 @@ std::string build(std::string_view name)
         section.name = "another_bank";
         return textOf(section);
     }
-    FAIL("no such case: " << name);
+    FAIL_CHECK("no such case: " << name);
     return {};
 }
 

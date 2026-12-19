@@ -438,6 +438,20 @@ A scan of every source against the templates it includes found about 72 template
 
 **The Windows build now keeps going** past a file that fails (`ninja -k 0`), also chosen by the project owner: Ninja stopped after the first two errors, and MSVC is the one compiler nothing on the Mac stands in for. The next failing run lists every MSVC error at once. Linux, already green at this commit, is switched off for the next dispatch ([running selected jobs](../development/ci.md#running-selected-jobs)); the tag run at 0.2.0 runs every job again.
 
+### The seventh version run
+
+Dispatched on 2026-12-19 at b88c698 with Linux off (run 50490100673; an earlier dispatch the same day, 50449142224, had Linux on and was replaced). **Windows compiled every file this time**, kept going past the failures, and stopped after 23 minutes with 14 of 709 failed, all in tests and the test hosts: the plugin, the libraries and every JUCE unit built cleanly under `/W4 /WX`. MSVC found six things, none in the synth:
+
+| What | Where | Fix |
+|---|---|---|
+| `windows.h` defines `min` and `max` as macros, which break `std::numeric_limits<T>::max()` | the three VST3 hosts: [vst3_host.hpp](../../tests/plugin/hosts/vst3_host.hpp) had `#define NOMINMAX`, but the SDK's `funknown.cpp`, included first, had already included `windows.h` | `NOMINMAX` as a compile definition on Windows ([hosts/CMakeLists.txt](../../tests/plugin/hosts/CMakeLists.txt)), ahead of every include |
+| C4702, unreachable code: a `return` after Catch2's `FAIL`, which throws | five lookup helpers in the plugin tests | `FAIL_CHECK`, which records the failure and lets the helper return |
+| `std::find` over a `std::array` typed `auto*` | [legato_candidates.hpp](../../tests/dsp/voice/legato_candidates.hpp) (the stage-1 held-key stack) | a loop by index. The iterator is a pointer only in libc++; the search before the version run missed this one |
+| A `for` over a braced list inside a generic lambda: MSVC can't deduce the list's type there | [lfo_report.cpp](../../tests/dsp/control/lfo_report.cpp), [filter_stability_report.cpp](../../tests/dsp/filters/filter_stability_report.cpp) | a named `std::array` before the loop. The same loop outside a generic lambda compiles, and the code has about 100 of those |
+| C4244 on `std::vector<float>` built from a range of `double`: the narrowing happens inside the library's constructor | [pitch_drift_test.cpp](../../tests/dsp/oscillators/pitch_drift_test.cpp) | a `std::ranges::transform` with the cast written out |
+
+Clang and GCC accept all of them: the `FAIL` and the vector constructor aren't warned about there, and the rest are MSVC's library and parser. Turning C4459 off (the sixth run) let the build reach these.
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.

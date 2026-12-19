@@ -347,11 +347,14 @@ void reportSmear()
         {
             std::cout << "| " << name;
             std::size_t column = 0;
-            for (const auto& [waveform, target] : {
-                     std::pair{LfoWaveform::saw, 100.0},
-                     std::pair{LfoWaveform::saw, 1000.0},
-                     std::pair{LfoWaveform::pulse, 1000.0},
-                 })
+            // A named array, not a braced list in the for: MSVC can't deduce
+            // the list's type inside a generic lambda.
+            const std::array cases{
+                std::pair{LfoWaveform::saw, 100.0},
+                std::pair{LfoWaveform::saw, 1000.0},
+                std::pair{LfoWaveform::pulse, 1000.0},
+            };
+            for (const auto& [waveform, target] : cases)
             {
                 const double hz = coherentFrequency(target, rateD, length);
                 auto lfo = preparedModel(make, waveform, static_cast<float>(hz));

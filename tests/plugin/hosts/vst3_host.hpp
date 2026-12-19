@@ -21,8 +21,7 @@
 #if defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>
 #elif defined(_WIN32)
-#define NOMINMAX
-#include <windows.h>
+#include <windows.h> // NOMINMAX comes from CMake, ahead of the SDK's own include of it
 #else
 #include <dlfcn.h>
 #endif

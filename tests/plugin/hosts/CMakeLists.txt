@@ -58,6 +58,13 @@ if(APPLE)
 elseif(UNIX)
     target_link_libraries(vst3_state PRIVATE ${CMAKE_DL_LIBS})
 endif()
+# windows.h defines min and max as macros unless NOMINMAX is set, and they
+# break std::numeric_limits<T>::max(). The SDK's funknown.cpp, which each VST3
+# host includes first, includes windows.h before anything of ours could define
+# it, so it is set here, ahead of every include.
+foreach(host vst3_offsets vst3_contract vst3_state)
+    target_compile_definitions(${host} PRIVATE $<$<PLATFORM_ID:Windows>:NOMINMAX>)
+endforeach()
 add_test(NAME "state:VST3"
     COMMAND vst3_state "$<GENEX_EVAL:$<TARGET_PROPERTY:brutalis_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>" "${sessions}")
 set_tests_properties("state:VST3" PROPERTIES TIMEOUT 300 LABELS "state")

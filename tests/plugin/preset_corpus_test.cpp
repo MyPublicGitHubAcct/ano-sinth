@@ -485,7 +485,7 @@ Case build(std::string_view name)
         const auto text = encoded(name, patch);
         return refused(text.substr(0, text.size() / 2), "not a preset");
     }
-    FAIL("no such case: " << name);
+    FAIL_CHECK("no such case: " << name);
     return {};
 }
 

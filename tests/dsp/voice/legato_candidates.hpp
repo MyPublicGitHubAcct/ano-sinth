@@ -1450,12 +1450,19 @@ private:
     }
     void remove(int key) noexcept
     {
-        auto* const end = stack.begin() + static_cast<std::ptrdiff_t>(stackSize);
-        auto* const it = std::find(stack.begin(), end, key);
-        if (it != end)
+        // By index: std::find over a std::array returns a pointer only in
+        // libc++, and clang-tidy's qualified-auto would ask for auto* there.
+        for (std::size_t i = 0; i < stackSize; ++i)
         {
-            std::copy(it + 1, end, it);
-            --stackSize;
+            if (stack[i] == key)
+            {
+                for (std::size_t j = i + 1; j < stackSize; ++j)
+                {
+                    stack[j - 1] = stack[j];
+                }
+                --stackSize;
+                return;
+            }
         }
     }
     [[nodiscard]] int chosenKey() const noexcept

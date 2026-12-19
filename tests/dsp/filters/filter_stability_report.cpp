@@ -1079,8 +1079,10 @@ void reportFiveMinutes()
     forBothSaturators(
         [&]<typename Sat>(const char* name)
         {
-            for (const auto& [cutoff, k] :
-                 {std::pair{440.0, 4.4f}, std::pair{440.0, 8.0f}, std::pair{0.495 * rate, 8.0f}})
+            // A named array, not a braced list in the for: MSVC can't deduce
+            // the list's type inside a generic lambda.
+            const std::array cases{std::pair{440.0, 4.4f}, std::pair{440.0, 8.0f}, std::pair{0.495 * rate, 8.0f}};
+            for (const auto& [cutoff, k] : cases)
             {
                 auto f = makeBuilt<Sat>(rate, cutoff, k, 1.0f);
                 const auto perMinute = static_cast<std::size_t>(60.0 * rate);

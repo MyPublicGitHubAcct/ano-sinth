@@ -59,7 +59,7 @@ const tb::Row& rowNamed(const tb::Table& t, std::string_view id)
             return r;
         }
     }
-    FAIL("no row " << id);
+    FAIL_CHECK("no row " << id);
     return t.rows.front();
 }
 

@@ -126,6 +126,8 @@ The fifth (run 50339175283, 2026-12-18 at `d720b71`) built, linked and ran the L
 
 The sixth (run 50380621890, 2026-12-18 at `5df3cc3`) passed both Linux legs, `asan` included, and stopped Windows after 5 minutes on MSVC's C4459: a library template's local against a test's namespace-scope name of the same spelling, in another namespace. C4459 is now off for MSVC, and the Windows build keeps going past a failing file ([the sixth run](../plugin/platforms-and-window.md#the-sixth-version-run)).
 
+The seventh (run 50490100673, 2026-12-19 at `b88c698`, `-f linux=false`) was the first to compile every file on Windows, thanks to keep-going: 14 of 709 failed, all in tests and the test hosts, on `windows.h`'s `min` and `max` macros, a `return` after `FAIL`, an `auto*` iterator, a braced list in a generic lambda and a narrowing vector constructor ([the seventh run](../plugin/platforms-and-window.md#the-seventh-version-run)).
+
 Commit `92a62d4` made the jobs a selectable chain and took the plugin's shared code and format wrappers out of the default sanitizer build. A Linux-only dispatch on `main` at `352ab66` (run 43536705167, `-f macos=false -f windows=false -f release=false`) checked both changes. The checks job and both Linux legs ran and passed. macOS, Windows, and the release build were skipped, and Linux still ran after the skipped macOS job, as intended. The new CTest check `plugin targets are built unless sanitizing` passed in both legs (96 tests in `debug`, 95 in `asan`, which skips pluginval). Compared with the Linux legs of the `v0.1.0` tag run (43529431143):
 
 | Linux leg | Build steps (Ninja) | Build phase | Whole job |

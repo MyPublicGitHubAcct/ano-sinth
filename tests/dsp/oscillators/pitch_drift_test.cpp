@@ -245,7 +245,8 @@ TEST_CASE("Pitch drift: its spectrum is flat, then falls 40 dB per decade", "[dr
     constexpr float corner = 0.5f;
     auto drift = preparedDrift(sampleRate, 1.0f, corner);
     const auto x = updates(drift, static_cast<std::size_t>(3600.0 * updateHz(sampleRate)));
-    const std::vector<float> xf(x.begin(), x.end());
+    std::vector<float> xf(x.size());
+    std::ranges::transform(x, xf.begin(), [](double v) { return static_cast<float>(v); });
     const auto spectrum = averagedPowerSpectrum(xf, updateHz(sampleRate), hannWindow(1U << 15U));
     const auto density = [&](double f)
     {

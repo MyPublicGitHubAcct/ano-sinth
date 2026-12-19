@@ -45,7 +45,7 @@ std::size_t row(std::string_view id)
             return i;
         }
     }
-    FAIL("no row " << id);
+    FAIL_CHECK("no row " << id);
     return 0;
 }
 
