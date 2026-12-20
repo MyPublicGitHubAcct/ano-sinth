@@ -481,6 +481,12 @@ Dispatched on 2026-12-20 at 6e570a3 with Linux off (run 50626793669). **It stopp
 
 A source built on one platform alone is checked there first. Before this one was committed again, it was compiled on the Mac with `-D_WIN32`, with and without `-D_DEBUG`, against two small stand-in headers declaring the Windows functions and constants it uses. That checks its C++, not MSVC's view of it.
 
+### The eleventh version run
+
+Dispatched on 2026-12-20 at 971e858 with Linux off (run 50673973678). **Windows passed: every test, pluginval, Steinberg's validator and the offset, contract and state hosts.** macOS then built and passed all 1,665 tests in its debug leg, and failed in the clang-tidy step after them; the sanitizer leg was cancelled with it.
+
+clang-tidy reported `bugprone-macro-parentheses` on two command-line macros, `JucePlugin_CFBundleIdentifier` and `JucePlugin_AAXIdentifier`, defined as `com.example.brutalis-dev`. CI builds with the placeholder identity, whose bundle ID has a `-`, so clang-tidy reads it as a subtraction. [tidy.sh](../../tools/tidy.sh) already skipped the plugin's shared-code target for this reason, but the VST3 and AU entry-point shims added for the offset hosts compile in JUCE's format targets, which get the same macros. The local gate never saw it, because the real bundle ID has no `-`. tidy.sh now takes every `-DJucePlugin_*` out of the commands it analyses; the shims use none. A copy of the compilation database with the placeholder in it gave the same four errors before the change and none after ([code-quality.md](../development/code-quality.md#static-analysis-clang-tidy-23)).
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.
@@ -489,7 +495,7 @@ The window tests add about 8 s to the gate, and pluginval takes 53 s in debug ag
 
 ### Still to see
 
-- **The version run:** every leg on GCC 12 and MSVC, started by the project owner (`gh workflow run version-ci.yml`) once `main` is pushed. Each failure is fixed on `main` and its legs dispatched again until all pass. Then `project(VERSION 0.2.0)` and the `v0.2.0` tag. Linux passed both legs at 5df3cc3; Windows has run its tests, and macOS and the release build in CI are still to run.
+- **The version run:** every leg on GCC 12 and MSVC, started by the project owner (`gh workflow run version-ci.yml`) once `main` is pushed. Each failure is fixed on `main` and its legs dispatched again until all pass. Then `project(VERSION 0.2.0)` and the `v0.2.0` tag. Linux passed both legs at 5df3cc3; Windows passed at 971e858. macOS has passed its debug tests there, and its clang-tidy step, its sanitizer leg and the release build are still to pass.
 - **By hand in task 4:** focus, hover, VoiceOver listened to, and the Standalone.
 
 ## References

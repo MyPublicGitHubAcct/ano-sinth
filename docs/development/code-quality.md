@@ -46,6 +46,7 @@ On MSVC, `/wd4459` turns off one shadowing warning, "declaration hides global de
 
   This matches JUCE's naming, so plugin code reads consistently.
 - Run it after a build. Some include paths are generated during the build.
+- [tools/tidy.sh](../../tools/tidy.sh) analyses only the project's own sources, each once. JUCE passes the plugin's identity to the targets it builds as `-DJucePlugin_*` command-line macros, and clang-tidy checks those as if we had written them. The placeholder bundle ID, `com.example.brutalis-dev`, reads as a subtraction and trips `bugprone-macro-parentheses`. So the script skips the plugin's shared-code target, whose sources `brutalis_plugin_tests` analyses without the macros, and takes every `-DJucePlugin_*` out of the commands it does analyse, such as those of the VST3 and AU entry-point shims. The local gate uses the real identity, which has no `-`; only CI sees the placeholder, so a change here is checked with a copy of the compilation database that has the placeholder in it.
 
   ```sh
   cmake --workflow --preset debug
