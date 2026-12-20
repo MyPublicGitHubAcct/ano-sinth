@@ -475,6 +475,12 @@ Dispatched on 2026-12-19 at f8f7fdb with Linux off (run 50554237507). **The plug
 
 So no other check can wait out the limit in silence, **every test program on Windows now sends the debug library's reports to stderr and stops**, and Windows shows no dialog when one crashes ([windows_reports.cpp](../../tests/support/src/windows_reports.cpp), built into each program by `anoesis_register_tests`). A scan of the code found no other search result compared with another range's end.
 
+### The tenth version run
+
+Dispatched on 2026-12-20 at 6e570a3 with Linux off (run 50626793669). **It stopped compiling [windows_reports.cpp](../../tests/support/src/windows_reports.cpp)**, the one source built only on Windows, so no compiler had seen it before. Its loop `for (const int type : {_CRT_WARN, _CRT_ERROR, _CRT_ASSERT})` ranges over a braced list, which is a `std::initializer_list`, so the file must include `<initializer_list>`. libc++ brings that header in through others; MSVC's `<cstdlib>` and `<crtdbg.h>` don't. The six test programs that build the file failed, and nothing else did: the plugin's formats and the other sources all built. The loop now goes over a `std::array`.
+
+A source built on one platform alone is checked there first. Before this one was committed again, it was compiled on the Mac with `-D_WIN32`, with and without `-D_DEBUG`, against two small stand-in headers declaring the Windows functions and constants it uses. That checks its C++, not MSVC's view of it.
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.

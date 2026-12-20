@@ -21,6 +21,7 @@
 #endif
 #include <windows.h>
 
+#include <array>
 #include <crtdbg.h>
 #include <cstdlib>
 
@@ -31,7 +32,8 @@ bool reportInTheLog() noexcept
 {
     static_cast<void>(SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX));
 #ifdef _DEBUG
-    for (const int type : {_CRT_WARN, _CRT_ERROR, _CRT_ASSERT})
+    constexpr std::array types{_CRT_WARN, _CRT_ERROR, _CRT_ASSERT};
+    for (const int type : types)
     {
         static_cast<void>(_CrtSetReportMode(type, _CRTDBG_MODE_FILE | _CRTDBG_MODE_DEBUG));
         static_cast<void>(_CrtSetReportFile(type, _CRTDBG_FILE_STDERR));
