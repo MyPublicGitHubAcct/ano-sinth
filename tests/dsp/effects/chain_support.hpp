@@ -113,10 +113,12 @@ struct Event
     std::function<void(P&)> apply;
 };
 
-/// Renders `x` through `p` in host blocks of `block` samples, each block
-/// split at the events inside it.
+/// Renders `x` through `p`, in place, in host blocks of `block` samples, each
+/// block split at the events inside it. Nothing here allocates, so an
+/// AllocationCounter around it counts only `p`: a Buffer moved in or out
+/// allocates in MSVC's debug library (docs/development/testing.md).
 template <typename P>
-Buffer render(P& p, Buffer x, std::size_t block, const std::vector<Event<P>>& events = {})
+void renderInPlace(P& p, Buffer& x, std::size_t block, const std::vector<Event<P>>& events = {})
 {
     const auto n = x.numSamples();
     std::size_t pos = 0;
@@ -136,6 +138,13 @@ Buffer render(P& p, Buffer x, std::size_t block, const std::vector<Event<P>>& ev
         p.process(x.block().subBlock(pos, next - pos));
         pos = next;
     }
+}
+
+/// renderInPlace on `x`, returned.
+template <typename P>
+Buffer render(P& p, Buffer x, std::size_t block, const std::vector<Event<P>>& events = {})
+{
+    renderInPlace(p, x, block, events);
     return x;
 }
 

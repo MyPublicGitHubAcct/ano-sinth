@@ -763,8 +763,11 @@ public:
             {
                 return ev.offset > from && ev.offset < n && splitsAt(ev, now);
             };
-            const auto next = std::ranges::find_if(events.subspan(e), splits);
-            const auto to = next != events.end() ? next->offset : n;
+            // Compared with the end of the span searched, not of `events`:
+            // MSVC's debug library refuses iterators of two spans.
+            const auto rest = events.subspan(e);
+            const auto next = std::ranges::find_if(rest, splits);
+            const auto to = next != rest.end() ? next->offset : n;
             for (; e < events.size() && (events[e].offset < to || to == n); ++e)
             {
                 const auto& ev = events[e];

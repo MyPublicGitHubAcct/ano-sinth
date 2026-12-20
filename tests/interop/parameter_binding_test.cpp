@@ -24,6 +24,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 namespace bd = anoesis::test::binding;
@@ -120,6 +121,31 @@ TEST_CASE("a stepped row snaps to its steps, and its values round-trip", "[inter
     CHECK_THAT(io::denormalise(octave, 0.49f), WithinULP(0.0f, 0));
     CHECK_THAT(io::denormalise(octave, 0.44f), WithinULP(0.0f, 0));  // -0.48 rounds to 0
     CHECK_THAT(io::denormalise(octave, 0.43f), WithinULP(-1.0f, 0)); // -0.56 to -1
+}
+
+TEST_CASE("a row's range alone converts as its whole spec does, and holds no container", "[interop][parameters]")
+{
+    // The audio thread converts values through a ParameterRange: a spec's
+    // strings and labels are containers, which MSVC's debug library
+    // allocates for even when empty.
+    static_assert(std::is_trivially_copyable_v<io::ParameterRange>);
+    static_assert(std::is_trivially_destructible_v<io::ParameterRange>);
+    const auto rows = bd::toyTable(10);
+    const auto specs = specsOf(rows);
+    for (const auto& spec : specs)
+    {
+        const io::ParameterRange range = io::rangeOf(spec);
+        CHECK(bd::same(io::intervalOf(range), io::intervalOf(spec)));
+        for (int i = -10; i <= 1010; ++i)
+        {
+            const float n = static_cast<float>(i) / 1000.0f;
+            CHECK(bd::same(io::denormalise(range, n), io::denormalise(spec, n)));
+            CHECK(bd::same(io::valueAt(range, n), io::valueAt(spec, n)));
+            const float v = spec.minimum + ((spec.maximum - spec.minimum) * n);
+            CHECK(bd::same(io::normalise(range, v), io::normalise(spec, v)));
+        }
+        CHECK(bd::same(io::valueAt(range, io::normalise(range, spec.defaultValue)), spec.defaultValue));
+    }
 }
 
 TEST_CASE("parameter IDs: a-z, 0-9, '.' and '_', dotted by section", "[interop][parameters]")

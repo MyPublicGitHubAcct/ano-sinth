@@ -11,7 +11,7 @@
 namespace anoesis::interop
 {
 
-float intervalOf(const ParameterSpec& row) noexcept
+float intervalOf(const ParameterRange& row) noexcept
 {
     switch (row.kind)
     {
@@ -26,7 +26,7 @@ float intervalOf(const ParameterSpec& row) noexcept
     return 0.0f;
 }
 
-float denormalise(const ParameterSpec& row, float normalised) noexcept
+float denormalise(const ParameterRange& row, float normalised) noexcept
 {
     const float n = std::clamp(normalised, 0.0f, 1.0f);
     float v = row.minimum + ((row.maximum - row.minimum) * n);
@@ -38,13 +38,13 @@ float denormalise(const ParameterSpec& row, float normalised) noexcept
     return std::clamp(v, row.minimum, row.maximum);
 }
 
-float normalise(const ParameterSpec& row, float value) noexcept
+float normalise(const ParameterRange& row, float value) noexcept
 {
     const float span = row.maximum - row.minimum;
     return span > 0.0f ? std::clamp((value - row.minimum) / span, 0.0f, 1.0f) : 0.0f;
 }
 
-float valueAt(const ParameterSpec& row, float normalised) noexcept
+float valueAt(const ParameterRange& row, float normalised) noexcept
 {
     const float atDefault = normalise(row, row.defaultValue);
     if (std::bit_cast<std::uint32_t>(normalised) == std::bit_cast<std::uint32_t>(atDefault))
@@ -52,6 +52,26 @@ float valueAt(const ParameterSpec& row, float normalised) noexcept
         return row.defaultValue;
     }
     return denormalise(row, normalised);
+}
+
+float intervalOf(const ParameterSpec& row) noexcept
+{
+    return intervalOf(rangeOf(row));
+}
+
+float denormalise(const ParameterSpec& row, float normalised) noexcept
+{
+    return denormalise(rangeOf(row), normalised);
+}
+
+float normalise(const ParameterSpec& row, float value) noexcept
+{
+    return normalise(rangeOf(row), value);
+}
+
+float valueAt(const ParameterSpec& row, float normalised) noexcept
+{
+    return valueAt(rangeOf(row), normalised);
 }
 
 bool isValidParameterId(std::string_view id) noexcept

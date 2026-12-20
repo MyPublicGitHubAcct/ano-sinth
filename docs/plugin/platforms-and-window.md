@@ -462,6 +462,19 @@ pluginval's stack trace ended in `VoiceAllocator<Voice<64>, 16>::make<0, ..., 15
 
 The other failure: the `AllocationCounter` test counted 3 allocations for a `std::unique_ptr` and a `std::vector`, where macOS counts 2. MSVC's debug library gives each vector one more, for checking iterators; the test now counts the two apart and asks the vector for at least one.
 
+### The ninth version run
+
+Dispatched on 2026-12-19 at f8f7fdb with Linux off (run 50554237507). **The plugin was created and validated on Windows: pluginval, Steinberg's validator and the offset, contract and state hosts all passed, and 1,636 of 1,660 tests did.** The 24 failures had four causes. MSVC's debug library was behind three of them.
+
+| Failures | What happened | Fixed |
+|---|---|---|
+| 15 timeouts, all through the modulation-state prototype ("State prototype", "Synth modulation", "Synth effects", "EffectsEngine") | The prototype searched `events.subspan(e)` and compared the result with `events.end()`, the end of another span over the same memory. libc++'s and libstdc++'s span iterators are pointers, so it worked. MSVC's debug library refuses iterators of two spans and stops in a dialog, which nobody closes on a CI runner, so each test waited for the 600 s limit. On macOS they take 0.8 to 66 s and on Linux 1.2 to 1.8 times that; the prototype's tests without modulation passed. | Compared with the end of the span searched ([state_candidates.hpp](../../tests/dsp/engine/state_candidates.hpp)) |
+| 5 plugin tests that count allocations on the audio thread: 18 to 306,747 | The plugin converted every value through `rangeOf(row)`, which built an `anoesis::interop::ParameterSpec`: two empty `std::string`s and an empty `std::vector`. libc++ and libstdc++ allocate nothing for an empty container; MSVC's debug library allocates a small object for each, to check iterators. A Mac build instrumented to record every container built inside an `AllocationCounter`'s block found that call alone, three per value, and the count matched Windows' in every test. Nothing allocated in a release build, but the audio thread was building a table row to read four numbers. | `ParameterRange` in [parameter_spec.hpp](../../libs/interop/anoesis_interop/parameters/parameter_spec.hpp): the kind, range, default and steps, trivially copyable, which `denormalise()`, `normalise()`, `valueAt()` and `intervalOf()` also take; the plugin's `rangeOf()` returns one |
+| 2 DSP tests that count allocations: 4 each | The count included the test's `render()` helper, which takes a `Buffer` (two vectors) by value and returns it: four vectors moved into, four allocations in MSVC's debug library. | `renderInPlace()` in [chain_support.hpp](../../tests/dsp/effects/chain_support.hpp), counted alone |
+| 1 stack overflow: "VoiceAllocator: matches the stage-1 prototype's decided configuration bit for bit" | The test's prototype allocator built its 16 voices as one `std::array`, as the library's did before the eighth run. | Each voice built in its own `std::optional` slot ([allocation_candidates.hpp](../../tests/dsp/voice/allocation_candidates.hpp)) |
+
+So no other check can wait out the limit in silence, **every test program on Windows now sends the debug library's reports to stderr and stops**, and Windows shows no dialog when one crashes ([windows_reports.cpp](../../tests/support/src/windows_reports.cpp), built into each program by `anoesis_register_tests`). A scan of the code found no other search result compared with another range's end.
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.
@@ -470,7 +483,7 @@ The window tests add about 8 s to the gate, and pluginval takes 53 s in debug ag
 
 ### Still to see
 
-- **The version run:** every leg on GCC 12 and MSVC, started by the project owner (`gh workflow run version-ci.yml`) once `main` is pushed. Each failure is fixed on `main` and its legs dispatched again until all pass. Then `project(VERSION 0.2.0)` and the `v0.2.0` tag. Nothing here has been built on Linux or Windows.
+- **The version run:** every leg on GCC 12 and MSVC, started by the project owner (`gh workflow run version-ci.yml`) once `main` is pushed. Each failure is fixed on `main` and its legs dispatched again until all pass. Then `project(VERSION 0.2.0)` and the `v0.2.0` tag. Linux passed both legs at 5df3cc3; Windows has run its tests, and macOS and the release build in CI are still to run.
 - **By hand in task 4:** focus, hover, VoiceOver listened to, and the Standalone.
 
 ## References

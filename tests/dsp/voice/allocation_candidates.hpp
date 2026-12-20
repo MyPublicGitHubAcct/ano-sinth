@@ -67,6 +67,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -557,9 +558,15 @@ public:
     static constexpr std::size_t poolSize = Pool;
     static constexpr std::size_t freeLogSize = 256;
 
-    Allocator(const Context& context, const Policy& rules) noexcept
-        : voices(make(context, std::make_index_sequence<Pool>{})), policy(rules)
+    Allocator(const Context& context, const Policy& rules) noexcept : policy(rules)
     {
+        // One voice at a time, in its slot: MSVC's debug build reserves stack for
+        // every element of a braced std::array of voices at once, past a
+        // thread's 1 MB (as the library's VoiceAllocator, docs/dsp/voice-allocation.md).
+        for (std::size_t i = 0; i < Pool; ++i)
+        {
+            voices[i].emplace(context, i);
+        }
     }
 
     Allocator(const Allocator&) = delete;
@@ -570,7 +577,12 @@ public:
 
     [[nodiscard]] V& voice(std::size_t index) noexcept
     {
-        return voices[index];
+        return *voices[index]; // NOLINT(bugprone-unchecked-optional-access): the constructor fills every slot
+    }
+
+    [[nodiscard]] const V& voice(std::size_t index) const noexcept
+    {
+        return *voices[index]; // NOLINT(bugprone-unchecked-optional-access): the constructor fills every slot
     }
 
     /// Configures every voice the same way (a patch).
@@ -579,15 +591,15 @@ public:
     {
         for (std::size_t i = 0; i < Pool; ++i)
         {
-            configure(voices[i]);
+            configure(voice(i));
         }
     }
 
     void prepare(const dsp::ProcessSpec& spec)
     {
-        for (auto& v : voices)
+        for (std::size_t i = 0; i < Pool; ++i)
         {
-            v.prepare(spec);
+            voice(i).prepare(spec);
         }
         fadeSamples = static_cast<std::size_t>(
             std::lround(static_cast<double>(policy.fadeSeconds) * static_cast<double>(spec.sampleRate)));
@@ -634,7 +646,7 @@ public:
     [[nodiscard]] Readout readout() noexcept
     {
         Readout r;
-        const auto perNote = voices[0].partVoices(0) + voices[0].partVoices(1);
+        const auto perNote = voice(0).partVoices(0) + voice(0).partVoices(1);
         r.maximum = perNote * limit;
         for (std::size_t i = 0; i < Pool; ++i)
         {
@@ -652,7 +664,7 @@ public:
             r.perNoteVoices += perNote;
             for (std::size_t p = 0; p < partCount; ++p)
             {
-                r.perPartVoices += voices[i].envelope(p).isActive() ? voices[i].partVoices(p) : 0;
+                r.perPartVoices += voice(i).envelope(p).isActive() ? voice(i).partVoices(p) : 0;
             }
         }
         return r;
@@ -705,12 +717,6 @@ private:
         std::uint64_t pendingAge = 0;
     };
 
-    template <std::size_t... I>
-    static std::array<V, Pool> make(const Context& context, std::index_sequence<I...> /*indices*/) noexcept
-    {
-        return {V{context, I}...};
-    }
-
     [[nodiscard]] static bool counts(const Record& r) noexcept
     {
         return r.state == State::sounding || r.state == State::fadingToNote;
@@ -727,18 +733,18 @@ private:
         {
             return true;
         }
-        return envelopeAudible(p, voices[i].inputs(), {voices[i].partVoices(0), voices[i].partVoices(1)});
+        return envelopeAudible(p, voice(i).inputs(), {voice(i).partVoices(0), voice(i).partVoices(1)});
     }
 
     [[nodiscard]] bool busy(std::size_t i) noexcept
     {
         if (policy.busy == Busy::anyEnvelope)
         {
-            return voices[i].anyEnvelopeActive();
+            return voice(i).anyEnvelopeActive();
         }
         for (std::size_t p = 0; p < partCount; ++p)
         {
-            if (matters(i, p) && voices[i].envelope(p).isActive())
+            if (matters(i, p) && voice(i).envelope(p).isActive())
             {
                 return true;
             }
@@ -753,7 +759,7 @@ private:
         {
             if (matters(i, p))
             {
-                l = std::max(l, voices[i].envelope(p).level());
+                l = std::max(l, voice(i).envelope(p).level());
             }
         }
         return l;
@@ -773,7 +779,7 @@ private:
         {
             for (std::size_t p = 0; p < partCount; ++p)
             {
-                if (matters(i, p) && voices[i].envelope(p).isGateOn())
+                if (matters(i, p) && voice(i).envelope(p).isGateOn())
                 {
                     return false;
                 }
@@ -784,7 +790,7 @@ private:
         {
             for (std::size_t p = 0; p < partCount; ++p)
             {
-                const auto& e = voices[i].envelope(p);
+                const auto& e = voice(i).envelope(p);
                 const bool silentHold =
                     e.stage() == dsp::AdsrStage::sustain && e.level() <= 0.0f && e.sustainLevel() <= 0.0f;
                 if (matters(i, p) && e.isActive() && !silentHold)
@@ -803,7 +809,7 @@ private:
         auto& rec = records[i];
         if (policy.stopOnFree)
         {
-            voices[i].stop();
+            voice(i).stop();
         }
         log[logged % freeLogSize] = {.voice = i, .at = at, .note = rec.note};
         ++logged;
@@ -838,7 +844,7 @@ private:
     {
         auto& rec = records[i];
         rec = {.state = State::sounding, .note = note, .keyDown = true, .age = age};
-        voices[i].start(static_cast<float>(note), at);
+        voice(i).start(static_cast<float>(note), at);
     }
 
     /// The voice a new note on `note` takes when the limit is reached, among
@@ -965,7 +971,7 @@ private:
         switch (end)
         {
         case StealEnd::cut:
-            voices[i].stop();
+            voice(i).stop();
             begin(i, note, age, at);
             return;
         case StealEnd::retrigger:
@@ -985,7 +991,7 @@ private:
             if (spare == Pool)
             {
                 ++statistics.spareExhausted;
-                voices[i].stop();
+                voice(i).stop();
                 begin(i, note, age, at);
                 return;
             }
@@ -1009,7 +1015,7 @@ private:
             if (rec.state == State::sounding && rec.note == note && rec.keyDown)
             {
                 rec.keyDown = false;
-                voices[i].release();
+                voice(i).release();
             }
             if (rec.state == State::fadingToNote && rec.pending == note)
             {
@@ -1055,11 +1061,11 @@ private:
             if (policy.drop == PolyphonyDrop::release)
             {
                 records[i].keyDown = false;
-                voices[i].release();
+                voice(i).release();
             }
             else
             {
-                voices[i].stop();
+                voice(i).stop();
                 records[i] = {};
             }
         }
@@ -1104,7 +1110,7 @@ private:
             }
             else
             {
-                voices[i].render(piece, at + done);
+                voice(i).render(piece, at + done);
             }
             done += length;
             rec.sinceCheck = (rec.sinceCheck + length) % checkSamples;
@@ -1133,7 +1139,7 @@ private:
             std::fill_n(channel.begin(), length, 0.0f);
         }
         std::array<float*, 2> pointers{scratch[0].data(), scratch[1].data()};
-        voices[i].render({pointers.data(), 2, length}, at);
+        voice(i).render({pointers.data(), 2, length}, at);
         const auto done = rec.fadeLength - rec.fadeLeft;
         const float step = 1.0f / static_cast<float>(rec.fadeLength);
         for (std::size_t c = 0; c < 2; ++c)
@@ -1150,7 +1156,7 @@ private:
     void endFade(std::size_t i, std::size_t at) noexcept
     {
         auto& rec = records[i];
-        voices[i].stop();
+        voice(i).stop();
         if (rec.state == State::fadingToNote)
         {
             const auto pending = rec.pending;
@@ -1160,14 +1166,14 @@ private:
             if (!keyIsDown)
             {
                 rec.keyDown = false;
-                voices[i].release();
+                voice(i).release();
             }
             return;
         }
         rec = {};
     }
 
-    std::array<V, Pool> voices;
+    std::array<std::optional<V>, Pool> voices;
     std::array<Record, Pool> records{};
     Policy policy;
     std::size_t limit = maxPolyphony;

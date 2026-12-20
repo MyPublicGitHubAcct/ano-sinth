@@ -483,7 +483,7 @@ TEST_CASE("Effects chain: silence, at rest, the latency, no allocation and the l
         std::size_t allocations = 0;
         {
             const anoesis::test::AllocationCounter counter;
-            x = ch::render(lib, std::move(x), 37, script);
+            ch::renderInPlace(lib, x, 37, script);
             allocations = counter.count();
         }
         CHECK(allocations == 0);

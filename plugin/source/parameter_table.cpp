@@ -24,16 +24,18 @@ struct BuiltTable
     Table table;
 };
 
-/// A row's range, kind and steps, for the binding's snapping.
-[[nodiscard]] io::ParameterSpec rangeOf(const Row& row)
+/// A row's range, kind and steps, for the binding's snapping. No container:
+/// the audio thread converts through it (rowValueOf()), and a ParameterSpec's
+/// strings would allocate in MSVC's debug library even when empty.
+[[nodiscard]] constexpr io::ParameterRange rangeOf(const Row& row) noexcept
 {
-    io::ParameterSpec spec;
-    spec.kind = row.kind;
-    spec.minimum = row.minimum;
-    spec.maximum = row.maximum;
-    spec.defaultValue = row.defaultValue;
-    spec.steps = row.steps;
-    return spec;
+    return {
+        .kind = row.kind,
+        .minimum = row.minimum,
+        .maximum = row.maximum,
+        .defaultValue = row.defaultValue,
+        .steps = row.steps,
+    };
 }
 
 } // namespace
@@ -86,7 +88,13 @@ std::vector<io::ParameterSpec> parameterSpecs()
     specs.reserve(table.rows.size());
     for (const auto& row : table.rows)
     {
-        auto spec = rangeOf(row);
+        const auto range = rangeOf(row);
+        io::ParameterSpec spec;
+        spec.kind = range.kind;
+        spec.minimum = range.minimum;
+        spec.maximum = range.maximum;
+        spec.defaultValue = range.defaultValue;
+        spec.steps = range.steps;
         spec.id = std::string{row.id};
         spec.name = std::string{row.name};
         for (const auto label : row.labels)

@@ -345,7 +345,7 @@ TEST_CASE("Chain candidates: silence, at rest, no allocation and the lifecycle",
         std::size_t allocations = 0;
         {
             const anoesis::test::AllocationCounter counter;
-            x = ch::render(moving, std::move(x), 37, script);
+            ch::renderInPlace(moving, x, 37, script);
             allocations = counter.count();
         }
         CHECK(allocations == 0);

@@ -68,14 +68,42 @@ struct ParameterSpec
     std::function<std::optional<float>(std::string_view text, const RowValues& rows)> parse;
 };
 
+/// What converting a row's values reads of it: its kind, range, default and
+/// steps. Trivially copyable, with no container, so the audio thread can make
+/// one as it goes; a ParameterSpec's strings and labels would be containers,
+/// which MSVC's debug library allocates for even when empty.
+struct ParameterRange
+{
+    ParameterKind kind = ParameterKind::continuous;
+    float minimum = 0.0f;
+    float maximum = 1.0f;
+    float defaultValue = 0.0f; ///< in the row's range
+    int steps = 0;             ///< stepped and choice rows
+};
+
+/// The spec's ParameterRange.
+[[nodiscard]] constexpr ParameterRange rangeOf(const ParameterSpec& row) noexcept
+{
+    return {
+        .kind = row.kind,
+        .minimum = row.minimum,
+        .maximum = row.maximum,
+        .defaultValue = row.defaultValue,
+        .steps = row.steps,
+    };
+}
+
 /// The spacing of the row's legal values: 0 for a continuous row.
+[[nodiscard]] float intervalOf(const ParameterRange& row) noexcept;
 [[nodiscard]] float intervalOf(const ParameterSpec& row) noexcept;
 
 /// A normalised value (0 to 1) as the row's value, snapped to its steps as
 /// JUCE's NormalisableRange::snapToLegalValue() does.
+[[nodiscard]] float denormalise(const ParameterRange& row, float normalised) noexcept;
 [[nodiscard]] float denormalise(const ParameterSpec& row, float normalised) noexcept;
 
 /// The row's value as a normalised value, clamped to 0 to 1.
+[[nodiscard]] float normalise(const ParameterRange& row, float value) noexcept;
 [[nodiscard]] float normalise(const ParameterSpec& row, float value) noexcept;
 
 /// The row's value at a host value, as an engine takes it
@@ -84,6 +112,7 @@ struct ParameterSpec
 /// (10 on 0 to 15) comes back from its host value a rounding off, so without
 /// this a host or a session setting a row to its default would put the
 /// engine a rounding away from it.
+[[nodiscard]] float valueAt(const ParameterRange& row, float normalised) noexcept;
 [[nodiscard]] float valueAt(const ParameterSpec& row, float normalised) noexcept;
 
 /// True for a permanent ID's form: one or more sections of `a-z`, `0-9` and
