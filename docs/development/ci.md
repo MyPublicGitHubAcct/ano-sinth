@@ -57,7 +57,7 @@ gh workflow run version-ci.yml -f asan=false -f release=false       # debug legs
 gh workflow run version-ci.yml -f linux=false                       # all but Linux
 ```
 
-After a failed run, switch off the jobs that already passed at that commit, so the next dispatch starts at the one that failed. The jobs after it run too, since they haven't run yet. A finer split, down to the tests that failed, isn't offered: a fresh runner keeps nothing from the last run, and a fix for one platform can break another. The tag run that cuts the version runs every job, which catches that.
+After a failed run, switch off the jobs that already passed at that commit, so the next dispatch starts at the one that failed. The jobs after it run too, since they haven't run yet. A finer split, down to the tests that failed, isn't offered: a fresh runner keeps nothing from the last run, and a fix for one platform can break another. The tag run that cuts the version runs every job, which catches that. If several runs have left Linux out, first check the code it hasn't seen with [GCC 12 on the Mac](../how-to/validation.md#checking-linuxs-compiler-on-a-mac), and look by hand at new code that uses the system's own headers, which that check can't see.
 
 | Input | Job it controls |
 |---|---|
@@ -139,6 +139,8 @@ The eleventh (run 50673973678, 2026-12-20 at `971e858`, `-f linux=false`) passed
 The twelfth (run 50698135531, 2026-12-21 at `0174a59`, `-f linux=false -f windows=false`) passed both macOS legs. The release build failed one test: at `-O3` Clang removed the two allocations the allocation counter's own test makes on purpose, whose memory nothing used ([the twelfth run](../plugin/platforms-and-window.md#the-twelfth-version-run)).
 
 The thirteenth (run 50722112691, 2026-12-21 at `bf32fe7`, the release build alone) passed, so every job had passed on `main`, each at the commit its last fix reached ([the thirteenth run](../plugin/platforms-and-window.md#the-thirteenth-version-run)). The `v0.2.0` tag run then runs them all on one commit.
+
+The first `v0.2.0` tag run (run 50762020113, 2026-12-21 at `a6cdb60`) failed compiling on Linux in test support written while Linux was switched off: glibc's `PTHREAD_STACK_MIN` is a function call returning `long`, macOS's a number ([the tag run](../plugin/platforms-and-window.md#the-v020-tag-run)).
 
 Commit `92a62d4` made the jobs a selectable chain and took the plugin's shared code and format wrappers out of the default sanitizer build. A Linux-only dispatch on `main` at `352ab66` (run 43536705167, `-f macos=false -f windows=false -f release=false`) checked both changes. The checks job and both Linux legs ran and passed. macOS, Windows, and the release build were skipped, and Linux still ran after the skipped macOS job, as intended. The new CTest check `plugin targets are built unless sanitizing` passed in both legs (96 tests in `debug`, 95 in `asan`, which skips pluginval). Compared with the Linux legs of the `v0.1.0` tag run (43529431143):
 

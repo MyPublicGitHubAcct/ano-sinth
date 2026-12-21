@@ -53,7 +53,7 @@ The question was whether a host's offline render reaches the engine's render ove
 
 ## Checking Linux's compiler on a Mac
 
-Between version runs nothing here compiles with GCC, and a version run stops at its first few errors. M1.12 task 3 ran GCC 12 on the Mac instead and found about 400 messages. It shows what GCC 12 and its library reject. It doesn't link or run anything on Linux, and says nothing of MSVC.
+Between version runs nothing here compiles with GCC, and a version run stops at its first few errors. M1.12 task 3 ran GCC 12 on the Mac instead and found about 400 messages. It shows what GCC 12 and its library reject. It doesn't link or run anything on Linux, and says nothing of MSVC. It also reads macOS's system headers, so it misses what glibc defines differently: `PTHREAD_STACK_MIN` is a number on macOS and a function call returning `long` in glibc, which failed the first `v0.2.0` tag run. For new code that uses `pthread.h`, `unistd.h` or the like, redefine the name as glibc has it in a copy of the file and compile that.
 
 1. **Get the compiler.** `brew install gcc@12`. (Task 3 unpacked Homebrew's bottles into a temporary folder instead, to leave the machine as it was.)
 2. **The code without JUCE** (`libs/dsp`, its tests and the render tool) builds as a whole. Configure a folder outside the repo, then build past each failure:

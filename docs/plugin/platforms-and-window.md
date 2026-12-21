@@ -495,6 +495,12 @@ Dispatched on 2026-12-21 at 0174a59 with Linux and Windows off (run 50698135531)
 
 Dispatched on 2026-12-21 at bf32fe7 with the release build alone (run 50722112691). **It passed: the universal release build, with the real identity, built and passed all 1,665 tests.** With it every job had passed on `main`: Linux at 5df3cc3, Windows at 971e858, both macOS legs at 0174a59 and the release build at bf32fe7. The changes between those commits were each checked by the full local gate, and the `v0.2.0` tag run runs every job on one commit.
 
+### The v0.2.0 tag run
+
+The project owner tagged a6cdb60 on 2026-12-21, which ran every job (run 50762020113). **It stopped compiling on Linux after 90 seconds**, in [stack.cpp](../../tests/support/src/stack.cpp), the test support that runs work on a thread with a small stack. It was written after the eighth run, and every run from the sixth's fix to the tag left Linux out, so GCC had never seen it. It built `std::size_t{PTHREAD_STACK_MIN}`. macOS defines that name as a number. In glibc 2.34 and later it is a call to `sysconf()`, which returns `long`, and braces refuse a conversion that may lose the sign. It is now a `static_cast`.
+
+GCC 12 on the Mac wouldn't have found it, because it reads macOS's `<pthread.h>`. With the name redefined as glibc has it, the old line gave CI's error and the new one compiles. GCC 12 then checked everything Linux had not seen, with and without the sanitizer, and found one more fault, in the same line: the file never included `<climits>`, which declares the name, and only Clang's library brought it in by another header.
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.
@@ -503,7 +509,7 @@ The window tests add about 8 s to the gate, and pluginval takes 53 s in debug ag
 
 ### Still to see
 
-- **The version run:** every leg on GCC 12 and MSVC, started by the project owner (`gh workflow run version-ci.yml`) once `main` is pushed. Each failure is fixed on `main` and its legs dispatched again until all pass. Then `project(VERSION 0.2.0)` and the `v0.2.0` tag. Linux passed both legs at 5df3cc3; Windows passed at 971e858, both macOS legs at 0174a59 and the release build at bf32fe7; the tag run is still to pass.
+- **The version run:** every leg on GCC 12 and MSVC, started by the project owner (`gh workflow run version-ci.yml`) once `main` is pushed. Each failure is fixed on `main` and its legs dispatched again until all pass. Then `project(VERSION 0.2.0)` and the `v0.2.0` tag. Linux passed both legs at 5df3cc3; Windows passed at 971e858, both macOS legs at 0174a59 and the release build at bf32fe7. The first `v0.2.0` tag run failed on Linux; the tag moves to the fix, and its run is still to pass.
 - **By hand in task 4:** focus, hover, VoiceOver listened to, and the Standalone.
 
 ## References

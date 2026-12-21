@@ -14,6 +14,7 @@
 #endif
 
 #include <algorithm>
+#include <climits> // PTHREAD_STACK_MIN
 #include <cstddef>
 #include <functional>
 
@@ -56,7 +57,8 @@ bool runWithStack(std::size_t stackBytes, const std::function<void()>& work)
     return true;
 #else
     const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
-    const std::size_t rounded = ((std::max(stackBytes, std::size_t{PTHREAD_STACK_MIN}) + page - 1) / page) * page;
+    const std::size_t rounded =
+        ((std::max(stackBytes, static_cast<std::size_t>(PTHREAD_STACK_MIN)) + page - 1) / page) * page;
     pthread_attr_t attributes;
     if (pthread_attr_init(&attributes) != 0)
     {
