@@ -136,6 +136,8 @@ The tenth (run 50626793669, 2026-12-20 at `6e570a3`, `-f linux=false`) stopped a
 
 The eleventh (run 50673973678, 2026-12-20 at `971e858`, `-f linux=false`) passed Windows in full, then all 1,665 macOS tests in the debug leg, and failed in that leg's clang-tidy step: the placeholder bundle ID, which has a `-`, reaches the entry-point shims as a `-DJucePlugin_*` macro, and only CI builds with the placeholder ([the eleventh run](../plugin/platforms-and-window.md#the-eleventh-version-run)).
 
+The twelfth (run 50698135531, 2026-12-21 at `0174a59`, `-f linux=false -f windows=false`) passed both macOS legs. The release build failed one test: at `-O3` Clang removed the two allocations the allocation counter's own test makes on purpose, whose memory nothing used ([the twelfth run](../plugin/platforms-and-window.md#the-twelfth-version-run)).
+
 Commit `92a62d4` made the jobs a selectable chain and took the plugin's shared code and format wrappers out of the default sanitizer build. A Linux-only dispatch on `main` at `352ab66` (run 43536705167, `-f macos=false -f windows=false -f release=false`) checked both changes. The checks job and both Linux legs ran and passed. macOS, Windows, and the release build were skipped, and Linux still ran after the skipped macOS job, as intended. The new CTest check `plugin targets are built unless sanitizing` passed in both legs (96 tests in `debug`, 95 in `asan`, which skips pluginval). Compared with the Linux legs of the `v0.1.0` tag run (43529431143):
 
 | Linux leg | Build steps (Ninja) | Build phase | Whole job |

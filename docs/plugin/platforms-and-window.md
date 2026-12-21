@@ -487,6 +487,10 @@ Dispatched on 2026-12-20 at 971e858 with Linux off (run 50673973678). **Windows 
 
 clang-tidy reported `bugprone-macro-parentheses` on two command-line macros, `JucePlugin_CFBundleIdentifier` and `JucePlugin_AAXIdentifier`, defined as `com.example.brutalis-dev`. CI builds with the placeholder identity, whose bundle ID has a `-`, so clang-tidy reads it as a subtraction. [tidy.sh](../../tools/tidy.sh) already skipped the plugin's shared-code target for this reason, but the VST3 and AU entry-point shims added for the offset hosts compile in JUCE's format targets, which get the same macros. The local gate never saw it, because the real bundle ID has no `-`. tidy.sh now takes every `-DJucePlugin_*` out of the commands it analyses; the shims use none. A copy of the compilation database with the placeholder in it gave the same four errors before the change and none after ([code-quality.md](../development/code-quality.md#static-analysis-clang-tidy-23)).
 
+### The twelfth version run
+
+Dispatched on 2026-12-21 at 0174a59 with Linux and Windows off (run 50698135531). **Both macOS legs passed: the debug tests and clang-tidy, and the sanitizer build's tests.** The release build (universal, `-O3`, real identity from CI's secrets) built and failed one test of 1,665: the allocation counter's own, "AllocationCounter counts heap allocations made while it is alive", which counted 0 for a `std::make_unique<int>` and a 100-element vector. Neither allocation's memory was used, and since C++14 an optimizer may remove a `new`/`delete` pair like that; Clang does at `-O3`. The local release build failed the same way. The test now writes each address to a `volatile` variable, which the compiler must keep, and passes there ([allocation_counter_test.cpp](../../tests/dsp/core/allocation_counter_test.cpp)). The tests that count the plugin's and the library's allocations use what they allocate, and passed.
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.
@@ -495,7 +499,7 @@ The window tests add about 8 s to the gate, and pluginval takes 53 s in debug ag
 
 ### Still to see
 
-- **The version run:** every leg on GCC 12 and MSVC, started by the project owner (`gh workflow run version-ci.yml`) once `main` is pushed. Each failure is fixed on `main` and its legs dispatched again until all pass. Then `project(VERSION 0.2.0)` and the `v0.2.0` tag. Linux passed both legs at 5df3cc3; Windows passed at 971e858. macOS has passed its debug tests there, and its clang-tidy step, its sanitizer leg and the release build are still to pass.
+- **The version run:** every leg on GCC 12 and MSVC, started by the project owner (`gh workflow run version-ci.yml`) once `main` is pushed. Each failure is fixed on `main` and its legs dispatched again until all pass. Then `project(VERSION 0.2.0)` and the `v0.2.0` tag. Linux passed both legs at 5df3cc3; Windows passed at 971e858, and both macOS legs at 0174a59; the release build is still to pass.
 - **By hand in task 4:** focus, hover, VoiceOver listened to, and the Standalone.
 
 ## References
