@@ -491,6 +491,10 @@ clang-tidy reported `bugprone-macro-parentheses` on two command-line macros, `Ju
 
 Dispatched on 2026-12-21 at 0174a59 with Linux and Windows off (run 50698135531). **Both macOS legs passed: the debug tests and clang-tidy, and the sanitizer build's tests.** The release build (universal, `-O3`, real identity from CI's secrets) built and failed one test of 1,665: the allocation counter's own, "AllocationCounter counts heap allocations made while it is alive", which counted 0 for a `std::make_unique<int>` and a 100-element vector. Neither allocation's memory was used, and since C++14 an optimizer may remove a `new`/`delete` pair like that; Clang does at `-O3`. The local release build failed the same way. The test now writes each address to a `volatile` variable, which the compiler must keep, and passes there ([allocation_counter_test.cpp](../../tests/dsp/core/allocation_counter_test.cpp)). The tests that count the plugin's and the library's allocations use what they allocate, and passed.
 
+### The thirteenth version run
+
+Dispatched on 2026-12-21 at bf32fe7 with the release build alone (run 50722112691). **It passed: the universal release build, with the real identity, built and passed all 1,665 tests.** With it every job had passed on `main`: Linux at 5df3cc3, Windows at 971e858, both macOS legs at 0174a59 and the release build at bf32fe7. The changes between those commits were each checked by the full local gate, and the `v0.2.0` tag run runs every job on one commit.
+
 ### What it cost
 
 The window tests add about 8 s to the gate, and pluginval takes 53 s in debug against 33 s for 1.0.4.
@@ -499,7 +503,7 @@ The window tests add about 8 s to the gate, and pluginval takes 53 s in debug ag
 
 ### Still to see
 
-- **The version run:** every leg on GCC 12 and MSVC, started by the project owner (`gh workflow run version-ci.yml`) once `main` is pushed. Each failure is fixed on `main` and its legs dispatched again until all pass. Then `project(VERSION 0.2.0)` and the `v0.2.0` tag. Linux passed both legs at 5df3cc3; Windows passed at 971e858, and both macOS legs at 0174a59; the release build is still to pass.
+- **The version run:** every leg on GCC 12 and MSVC, started by the project owner (`gh workflow run version-ci.yml`) once `main` is pushed. Each failure is fixed on `main` and its legs dispatched again until all pass. Then `project(VERSION 0.2.0)` and the `v0.2.0` tag. Linux passed both legs at 5df3cc3; Windows passed at 971e858, both macOS legs at 0174a59 and the release build at bf32fe7; the tag run is still to pass.
 - **By hand in task 4:** focus, hover, VoiceOver listened to, and the Standalone.
 
 ## References
