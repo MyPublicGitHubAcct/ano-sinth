@@ -547,6 +547,15 @@ anoesis::gui::Refreshed PluginEditor::tick()
     {
         display.notify(learnt->text, learnt->warning);
     }
+    // A bank opened without the editor (a session's, or a new instance's
+    // default): told once, if it went wrong.
+    if (const auto news = plugin->takeBankNews())
+    {
+        if (const auto said = bankNewsNotice(*news))
+        {
+            display.notify(said->text, said->warning);
+        }
+    }
     (void)line.update();
     if (auto* shownPage = browserPage())
     {

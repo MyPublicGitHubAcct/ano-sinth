@@ -356,6 +356,17 @@ public:
     /// The bank files in the user's banks folder, in natural order.
     [[nodiscard]] std::vector<juce::File> bankFiles() const;
     [[nodiscard]] BankReport lastBankLoad() const;
+    /// A bank the instance opened without the editor asking, and how it went.
+    struct BankNews
+    {
+        BankReport report;
+        std::string bank;      ///< the file's name without its extension; empty when none was named
+        bool restored = false; ///< a session's bank; false for a new instance's default bank
+    };
+    /// The news of the last session restore's or default bank's opening,
+    /// once, while no bank has been loaded, restored or saved since; then
+    /// nothing. The editor's tick tells it (docs/plugin/host-checks.md).
+    [[nodiscard]] std::optional<BankNews> takeBankNews();
     /// The factory bank's version when the bank is the factory bank's (no
     /// file); 0 otherwise.
     [[nodiscard]] int factoryBankVersion() const;
@@ -731,6 +742,10 @@ private:
     /// Up by one with each bank loaded, restored or saved: a save's write
     /// that another overtook changes nothing.
     std::uint64_t bankEpoch = 0;
+    /// The last restore's or default bank's news, told while bankNewsEpoch is
+    /// bankEpoch; taken by the editor.
+    std::optional<BankNews> bankNews;
+    std::uint64_t bankNewsEpoch = 0;
     // MIDI program change (docs/interop/program-change.md#as-built).
     /// The bank as a selection loads it, the locks, and the slot playing:
     /// the message thread keeps it in step with `programs` while holding

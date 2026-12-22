@@ -9,7 +9,7 @@ M1.12 task 4: Brutalis played, automated, saved and reopened in the DAWs users w
 - What isn't seen: what no host on macOS can show, and what no check by hand can.
 - What writing the procedure found, and what happens next.
 
-**Status:** stage 1 written (2026-12-21): the procedure below, every expectation read against the code as built, which found one gap ([below](#found-while-writing-the-procedure)). **Next:** the project owner runs it and reports what each host did; the results go in the tables; every failure becomes a fix, test first where a test can reach it, and its check is run again.
+**Status:** stage 1 written (2026-12-21): the procedure below, every expectation read against the code as built, which found one gap, now fixed ([below](#found-while-writing-the-procedure)). **Next:** the project owner runs it and reports what each host did; the results go in the tables; every failure becomes a fix, test first where a test can reach it, and its check is run again.
 
 ## Theory
 
@@ -59,7 +59,7 @@ Linux and Windows are checked by Version CI (the build, every test, pluginval), 
 2. **Build the formats** in `relwithdebinfo`. It is optimized, so the CPU checks mean something, and it keeps symbols for a crash report:
    ```sh
    cmake --preset relwithdebinfo
-   cmake --build --preset relwithdebinfo --target brutalis_formats
+   cmake --build --preset relwithdebinfo --target brutalis_All
    ```
    The build is for this Mac's architecture only. A host running under Rosetta (Intel code on Apple silicon) won't find it; use the `release` preset, which builds a universal binary, for that host.
 3. **Install the build** for the current user. This replaces any Brutalis already in those folders:
@@ -257,10 +257,10 @@ The plugin offers its 512 slots to the host as programs (VST3's program list; AU
 
 **E4. A project reopened with its bank file missing** (both).
 1. Copy a bank file to a temporary folder and load it (MENU > Bank > Load...). Rename one slot.
-2. Save the project, quit the host, and move the bank file somewhere else.
+2. Save the project, quit the host, and move the bank file somewhere other than the banks folder (a restore looks there for a file of the same name).
 3. Reopen the project.
 
-*Should:* the patch plays as saved. The bank keeps its saved name, with the renamed slot and the program as saved, and Init presets in the other slots ([banks.md](../interop/banks.md#as-built)). **As built, the editor shows no notice** that the file is missing: the processor records it (`lastBankLoad()`, error "missing"), but the editor reads that record only after a load it started ([found while writing this check](#found-while-writing-the-procedure)). Record what the editor shows. Move the file back afterwards.
+*Should:* the patch plays as saved. The bank keeps its saved name, with the renamed slot and the program as saved, and Init presets in the other slots ([banks.md](../interop/banks.md#as-built)). When the editor opens, the display line says "Bank not loaded: *name* (not found); the project's own slots are kept, the others are Init", in the warning colour, once ([fixed while writing this procedure](#found-while-writing-the-procedure)). Move the file back afterwards.
 
 ### F. The editor
 
@@ -458,9 +458,17 @@ No Windows or Linux host is checked by hand (the project owner's scope, 2026-12-
 
 ## Found while writing the procedure
 
-Each check's "should" was read against the code as built. One didn't hold:
+Each check's "should" was read against the code as built. One didn't hold, and it is fixed:
 
-- **A restore that finds its bank file missing tells no one.** The decided behaviour ([banks.md](../interop/banks.md#recommendations), recommendation 6) restores the session's slots over a bank of Init presets under the saved name, "reported". The processor does it, and records the report (`PluginProcessor::lastBankLoad()`: not found, error "missing"; [bank_test.cpp](../../tests/plugin/bank_test.cpp) checks it). The editor turns a report into a notice ("Bank not loaded: … (not found)", `bankNotice()` in [browser.cpp](../../plugin/source/browser.cpp)) only after a load the editor started itself, and nothing else reads `lastBankLoad()`. So a user who reopens a project whose bank file has moved sees the bank's saved name and isn't told that every slot the session didn't hold is now Init. E4 records what each host shows. The fix, if the project owner wants one, is small: the editor shows the last bank report's notice when it opens after a restore that didn't find its file, with a headless test.
+- **A restore that found its bank file missing told no one.** The decided behaviour ([banks.md](../interop/banks.md#recommendations), recommendation 6) restores the session's slots over a bank of Init presets under the saved name, "reported". The processor did that, and recorded the report (`PluginProcessor::lastBankLoad()`: not found, error "missing"). But the editor turned a report into a notice only after a load it had started itself, and nothing else read `lastBankLoad()`. So a user who reopened a project whose bank file had moved saw the bank's saved name and wasn't told that every slot the session didn't hold was now Init. A new instance whose default bank was missing (the factory bank opened instead, "reported" by the same decision's recommendation 9) had the same gap.
+
+  **Fixed (2026-12-22, the project owner's request).** The processor keeps the news of a bank it opened without the editor asking: a session restore's, or a new instance's default bank (`PluginProcessor::BankNews`: the report, the file's name, which of the two). `takeBankNews()` gives it once, and only while no bank has been loaded, restored or saved since. At each tick the editor takes it and, if it went wrong, shows it on the display line as a warning (`bankNewsNotice()` in [browser.cpp](../../plugin/source/browser.cpp)):
+  - a session's bank not read: "Bank not loaded: Gone (not found); the project's own slots are kept, the others are Init";
+  - a default bank not read: "Default bank not loaded: Mine (not found); the factory bank is open instead";
+  - a bank read with damaged slots, or from a newer Brutalis: the load's own notice;
+  - a bank read cleanly, or none named: nothing.
+
+  So the editor opened after a restore tells it at its first tick, and an editor open during a restore at its next. An editor opened later says nothing more. Tests in [browser_test.cpp](../../tests/plugin/browser_test.cpp): the text of each case; a session's bank gone, told once to an editor opened after the restore and to one open during it; a clean restore and a stale one (a bank loaded since) saying nothing; a new instance's default bank gone. They failed against inert stubs (`takeBankNews()` and `bankNewsNotice()` returning nothing). Three deliberate breaks were each caught: stale news told, news never taken, a clean read told.
 
 ## What happens next
 

@@ -762,6 +762,20 @@ PluginProcessor::BankReport notRead(std::string error)
     };
 }
 
+/// A bank file's name without its folder or extension, from a path this
+/// system or another wrote; empty for none.
+std::string bankFileName(const std::string& path)
+{
+    const auto text = juce::String::fromUTF8(path.data(), static_cast<int>(path.size()));
+    auto name = text.fromLastOccurrenceOf("/", false, false).fromLastOccurrenceOf("\\", false, false);
+    const auto extension = juce::String{std::string{brutalis::banks::extension}};
+    if (name.endsWithIgnoreCase(extension))
+    {
+        name = name.dropLastCharacters(extension.length());
+    }
+    return name.toStdString();
+}
+
 /// The read's bank, shared with the read (never changed).
 std::shared_ptr<const anoesis::interop::Bank> bankOf(const std::shared_ptr<const anoesis::interop::BankLoad>& read)
 {
@@ -948,6 +962,19 @@ PluginProcessor::BankReport PluginProcessor::lastBankLoad() const
 {
     const std::scoped_lock guard{programAccess};
     return bankReport;
+}
+
+std::optional<PluginProcessor::BankNews> PluginProcessor::takeBankNews()
+{
+    const std::scoped_lock guard{programAccess};
+    // A bank loaded, restored or saved since makes it stale.
+    std::optional<BankNews> news;
+    if (bankNewsEpoch == bankEpoch)
+    {
+        news = std::move(bankNews);
+    }
+    bankNews.reset();
+    return news;
 }
 
 int PluginProcessor::factoryBankVersion() const
@@ -1215,6 +1242,8 @@ void PluginProcessor::openDefaultBank()
     programSwitch.setPlaying(0);
     bankReport = std::move(report);
     ++bankEpoch;
+    bankNews = BankNews{.report = bankReport, .bank = bankFileName(path), .restored = false};
+    bankNewsEpoch = bankEpoch;
     publishBank();
     if (found)
     {
@@ -1983,6 +2012,12 @@ void PluginProcessor::restorePrograms(const anoesis::interop::SessionState& stat
     programSwitch.setPlaying(slot);
     bankReport = std::move(report);
     ++bankEpoch;
+    bankNews = BankNews{
+        .report = bankReport,
+        .bank = path.empty() ? std::string{"Factory"} : bankFileName(path),
+        .restored = true,
+    };
+    bankNewsEpoch = bankEpoch;
     publishBank();
 }
 

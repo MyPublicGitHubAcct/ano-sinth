@@ -85,7 +85,10 @@ Notice presetNotice(const anoesis::interop::PresetLoad& load, const juce::String
 {
     if (!load.preset.has_value())
     {
-        return {.text = "Not loaded: " + file + " (" + reasonText(load.report.error) + ")", .warning = true};
+        return {
+            .text = "Not loaded: " + file + " (" + reasonText(load.report.error) + ")",
+            .warning = true,
+        };
     }
     Notice n{.text = "Loaded " + file + " into " + slotNumber(slot), .warning = false};
     if (load.report.newer)
@@ -149,7 +152,10 @@ Notice bankNotice(const PluginProcessor::BankReport& report, const juce::String&
 {
     if (!report.found)
     {
-        return {.text = "Bank not loaded: " + bank + " (" + reasonText(report.error) + ")", .warning = true};
+        return {
+            .text = "Bank not loaded: " + bank + " (" + reasonText(report.error) + ")",
+            .warning = true,
+        };
     }
     Notice n{.text = "Loaded bank " + bank, .warning = false};
     if (!report.refusedSlots.empty())
@@ -172,13 +178,50 @@ Notice bankNotice(const PluginProcessor::BankReport& report, const juce::String&
     return n;
 }
 
+std::optional<Notice> bankNewsNotice(const PluginProcessor::BankNews& news)
+{
+    const auto& report = news.report;
+    const auto bank = textOf(news.bank);
+    if (!report.found)
+    {
+        // None named (the factory bank): nothing went wrong.
+        if (report.error.empty())
+        {
+            return std::nullopt;
+        }
+        if (news.restored)
+        {
+            return Notice{
+                .text = "Bank not loaded: " + bank + " (" + reasonText(report.error) +
+                        "); the project's own slots are kept, the others are Init",
+                .warning = true,
+            };
+        }
+        return Notice{
+            .text = "Default bank not loaded: " + bank + " (" + reasonText(report.error) +
+                    "); the factory bank is open instead",
+            .warning = true,
+        };
+    }
+    // Read: worth saying only if something in it wasn't.
+    auto n = bankNotice(report, bank);
+    if (!n.warning)
+    {
+        return std::nullopt;
+    }
+    return n;
+}
+
 Notice savedNotice(bool written, const juce::String& file)
 {
     if (written)
     {
         return {.text = "Saved " + file, .warning = false};
     }
-    return {.text = "Not saved: " + file + " couldn't be written", .warning = true};
+    return {
+        .text = "Not saved: " + file + " couldn't be written",
+        .warning = true,
+    };
 }
 
 // ---------------------------------------------------------------------------

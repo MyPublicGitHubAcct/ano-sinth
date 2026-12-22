@@ -53,6 +53,9 @@ struct Notice
                                  std::span<const juce::String> names);
 /// A bank file loaded, or refused (nothing changed).
 [[nodiscard]] Notice bankNotice(const PluginProcessor::BankReport& report, const juce::String& bank);
+/// What a bank opened without the editor asking says, if anything: a file
+/// that couldn't be read, or one read with damage.
+[[nodiscard]] std::optional<Notice> bankNewsNotice(const PluginProcessor::BankNews& news);
 /// A bank or preset written, or not.
 [[nodiscard]] Notice savedNotice(bool written, const juce::String& file);
 

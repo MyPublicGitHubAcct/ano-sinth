@@ -879,6 +879,141 @@ TEST_CASE("Browser: a long notice is cut on the display line, the whole in its t
 }
 
 // ---------------------------------------------------------------------------
+// A bank the instance couldn't open without the editor asking (M1.12 task 4,
+// docs/plugin/host-checks.md#found-while-writing-the-procedure): a session's
+// bank file gone, or a new instance's default bank, told once by the editor.
+
+namespace
+{
+
+juce::MemoryBlock browserSessionOf(brutalis::PluginProcessor& p)
+{
+    juce::MemoryBlock block;
+    p.getStateInformation(block);
+    return block;
+}
+
+void browserRestore(brutalis::PluginProcessor& p, const juce::MemoryBlock& block)
+{
+    p.setStateInformation(block.getData(), static_cast<int>(block.getSize()));
+}
+
+} // namespace
+
+TEST_CASE("Browser: what a bank opened without the editor reports, as text", "[plugin][browser]")
+{
+    using News = brutalis::PluginProcessor::BankNews;
+    brutalis::PluginProcessor::BankReport missing;
+    missing.error = "missing";
+    const auto gone = brutalis::bankNewsNotice(News{.report = missing, .bank = "Gone", .restored = true});
+    REQUIRE(gone.has_value());
+    CHECK(gone.value_or(brutalis::Notice{}).text ==
+          "Bank not loaded: Gone (not found); the project's own slots are kept, the others are Init");
+    CHECK(gone.value_or(brutalis::Notice{}).warning);
+
+    const auto fallback = brutalis::bankNewsNotice(News{.report = missing, .bank = "Mine", .restored = false});
+    REQUIRE(fallback.has_value());
+    CHECK(fallback.value_or(brutalis::Notice{}).text ==
+          "Default bank not loaded: Mine (not found); the factory bank is open instead");
+    CHECK(fallback.value_or(brutalis::Notice{}).warning);
+
+    // Read as it should be: nothing to say.
+    brutalis::PluginProcessor::BankReport read;
+    read.found = true;
+    CHECK_FALSE(brutalis::bankNewsNotice(News{.report = read, .bank = "Fine", .restored = true}).has_value());
+    // No file named (the factory bank): nothing either.
+    CHECK_FALSE(brutalis::bankNewsNotice(News{.report = {}, .bank = {}, .restored = true}).has_value());
+
+    // Read with damage: a load's own report.
+    read.refusedSlots = {72};
+    const auto damaged = brutalis::bankNewsNotice(News{.report = read, .bank = "Fine", .restored = true});
+    REQUIRE(damaged.has_value());
+    CHECK(damaged.value_or(brutalis::Notice{}).text == "Loaded bank Fine; slot 73 was damaged and is Init");
+}
+
+TEST_CASE("Browser: a session whose bank file is gone is told by the editor, once", "[plugin][browser]")
+{
+    Fixture f;
+    // A bank outside the banks folder, so a restore can't find it by name.
+    const auto file = f.root.getChildFile("Gone.brutalisbank");
+    REQUIRE(f.processor->saveBank(file));
+    REQUIRE(f.processor->loadBank(file).found);
+    REQUIRE(f.processor->renameProgram(4, "Kept"));
+    const auto saved = browserSessionOf(*f.processor);
+    const auto expected =
+        juce::String{"Bank not loaded: Gone (not found); the project's own slots are kept, the others are Init"};
+
+    SECTION("the editor opened after the restore")
+    {
+        REQUIRE(file.deleteFile());
+        browserRestore(*f.processor, saved);
+        REQUIRE_FALSE(f.processor->lastBankLoad().found);
+        {
+            Opened o(f);
+            (void)o.editor->tick();
+            CHECK(o.editor->displayLine().notice() == expected);
+            CHECK(o.editor->displayLine().warning());
+        }
+        // Told: an editor opened again says nothing.
+        Opened again(f);
+        (void)again.editor->tick();
+        CHECK(again.editor->displayLine().notice().isEmpty());
+        CHECK(f.processor->programName(4) == "Kept");
+    }
+
+    SECTION("a restore behind an open editor")
+    {
+        Opened o(f);
+        (void)o.editor->tick();
+        CHECK(o.editor->displayLine().notice().isEmpty());
+        REQUIRE(file.deleteFile());
+        browserRestore(*f.processor, saved);
+        (void)o.editor->tick();
+        CHECK(o.editor->displayLine().notice() == expected);
+    }
+
+    SECTION("a restore that found its file says nothing")
+    {
+        browserRestore(*f.processor, saved);
+        REQUIRE(f.processor->lastBankLoad().found);
+        Opened o(f);
+        (void)o.editor->tick();
+        CHECK(o.editor->displayLine().notice().isEmpty());
+    }
+
+    SECTION("a bank loaded since the restore: the restore's news is stale")
+    {
+        REQUIRE(file.deleteFile());
+        browserRestore(*f.processor, saved);
+        f.processor->loadFactoryBank();
+        Opened o(f);
+        (void)o.editor->tick();
+        CHECK(o.editor->displayLine().notice().isEmpty());
+    }
+}
+
+TEST_CASE("Browser: a new instance whose default bank is gone is told by the editor", "[plugin][browser]")
+{
+    Fixture f;
+    const auto file = f.root.getChildFile("Mine.brutalisbank");
+    REQUIRE(f.processor->saveBank(file));
+    REQUIRE(f.store->setDefaultBank(file.getFullPathName().toStdString()));
+    REQUIRE(file.deleteFile());
+    const brutalis::InstanceSettings settings;
+    brutalis::PluginProcessor fresh{brutalis::PluginProcessor::Options{
+        .seed = 6,
+        .store = f.store.get(),
+        .settings = settings,
+        .clipboard = &f.clipboard,
+    }};
+    REQUIRE_FALSE(fresh.lastBankLoad().found);
+    brutalis::PluginEditor editor{fresh, &f.asker};
+    (void)editor.tick();
+    CHECK(editor.displayLine().notice() ==
+          "Default bank not loaded: Mine (not found); the factory bank is open instead");
+}
+
+// ---------------------------------------------------------------------------
 // The processor's calls the editor needed (docs/gui/browser.md#as-built)
 
 TEST_CASE("Processor: a slot's metadata without a copy of the bank", "[plugin][browser]")
