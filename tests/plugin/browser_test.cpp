@@ -1186,3 +1186,26 @@ TEST_CASE("Processor: a bank saved in parts, its file written off the message th
     CHECK_FALSE(f.processor->bankWritten(third, beforeFactory));
     CHECK(f.processor->bankFile() == juce::File{});
 }
+
+TEST_CASE("Browser: an editor opened on an edited patch says so to a screen reader", "[plugin][browser]")
+{
+    // A project reopened: the patch is edited before the editor exists.
+    Fixture f;
+    REQUIRE(f.processor->selectProgram(1));
+    f.block({});
+    edit(*f.processor, "filter.a.cutoff", 0.3f);
+    f.block({});
+    const auto saved = browserSessionOf(*f.processor);
+    Fixture g;
+    browserRestore(*g.processor, saved);
+    g.block({});
+    REQUIRE(g.processor->edited());
+
+    Opened o(g);
+    const auto& line = o.editor->browserLine();
+    using Part = brutalis::BrowserLine::Part;
+    CHECK(line.shown().edited);
+    CHECK(line.tile(Part::name).createAccessibilityHandler()->getDescription() == "2: Pad, edited");
+    (void)o.editor->tick(); // nothing changes at the tick
+    CHECK(line.tile(Part::name).createAccessibilityHandler()->getDescription() == "2: Pad, edited");
+}

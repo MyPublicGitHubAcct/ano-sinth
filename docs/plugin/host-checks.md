@@ -72,7 +72,7 @@ Linux and Windows are checked by Version CI (the build, every test, pluginval), 
    ```
    The last line makes macOS read the Components folder again. To uninstall, run the `rm -rf` line and the last line. Nothing is uploaded anywhere: these copies are local, as every build is.
 4. **Keep a log of what you see**, by check number. A screenshot of anything unexpected helps. **Don't paste auval's or a host's scan log into a tracked file or an issue:** they print the plugin's identity codes.
-5. **Settings to start from:** open Brutalis in any host, MENU > Settings...: under MIDI, Respond to CCs **on**, Pick Up Knobs **off**, Program Changes **on**, Bank Select (CC 0) **on**. Done. The MIDI settings are per user, so they hold in every host. Drift and Tuning are this instance's own; a new instance starts from the defaults saved with Save as Default (Drift 0 and 440 Hz unless changed).
+5. **Settings to start from:** open Brutalis in any host, MENU > Settings...: under MIDI, Respond to CCs **on**, Pick Up Knobs **off**, Program Changes **on**, Bank Select (CC 0) **on**. Done. The MIDI settings are per user, so they hold in every host. Drift and Tuning are this instance's own; a new instance starts from the defaults saved with Save as Default (Drift 1.5 cents, with the instance's own seed, and 440 Hz unless changed). Drift is why a check comparing two instances (E3) differs; D6 is easiest to judge with Drift at 0.
 6. **The patches named below:**
    - **Init:** MENU > Preset > Init.
    - **Long tail:** Init, then the reverb's On, Size 10 and Dry/Wet 50 %, and AmpEnv A Release turned until its value reads about 1 s. Its reported tail is about 20 s ([host-contract.md](host-contract.md#as-built), table 5).
@@ -86,6 +86,7 @@ Each cell of the results tables holds one of:
 - **differs:** something else happened, recorded in the notes under the table with the check's number.
 - **fail:** a crash, a hang, silence where there should be sound, a lost setting, or anything a user would call broken.
 - **n/a:** the host has no such feature (a host with no program menu, say). Say which feature in the notes.
+- **to do:** not yet run. The notes say what is left.
 
 ## The procedure
 
@@ -354,28 +355,59 @@ Fill in one table per host from the procedure's codes, with notes by check numbe
 
 ### REAPER
 
-Setup: macOS —; Mac —; REAPER —; commit —.
+Setup: macOS 27.0.1 in a virtual machine; Apple silicon; REAPER 7.82 (arm64, evaluation licence); commit 58cd4e9, with the line's description fixed ([found while running it](#found-while-running-it-in-reaper)). Run on 2026-12-22. REAPER was scripted (ReaScript, with its own resource folder), and the editor was read and pressed through the macOS accessibility API, so most checks were measured, not looked at. The checks marked **to do** need a hand on the mouse, an ear, or a rebuild; the project owner runs them on this Mac.
 
 | Check | VST3 | AU | | Check | VST3 | AU |
 |---|---|---|---|---|---|---|
-| A1 scan | | | | D4 Insert, Delete | | |
-| A2 load, play | | | | D5 MIDI program change | | |
-| A3 editor while playing | | | | D6 offline bounce, programs | | |
-| A4 two instances | | | | E1 reopened | | |
-| A5 rebuilt, same version | | | | E2 editor open, closed | | |
-| A6 removed while playing | | | | E3 duplicate | | |
-| B1 bounce's end | | | | E4 bank file missing | | |
-| B2 freeze | | | | F1 resizing | | |
-| B3 Init's tail | | | | F2 popups, 100 % / 150 % | | |
-| C1 default CC | | | | F3 file chooser | | |
-| C2 learned CC | | | | F4 drop from Finder | | |
-| C3 program change recorded | | | | F5 tooltip | | |
-| C4 AmpEnv link | | | | F6 VoiceOver | | |
-| D1 program menu | | | | F7 clipboard | n/a | |
-| D2 host's selection | | | | F9 editor's CPU | | |
-| D3 names after bank load | | | | F10 keyboard focus | | |
+| A1 scan | ok | ok | | D4 Insert, Delete | differs | differs |
+| A2 load, play | ok | ok | | D5 MIDI program change | differs | ok |
+| A3 editor while playing | ok | ok | | D6 offline bounce, programs | differs | ok |
+| A4 two instances | ok | ok | | E1 reopened | ok | ok |
+| A5 rebuilt, same version | to do | to do | | E2 editor open, closed | ok | to do |
+| A6 removed while playing | ok | ok | | E3 duplicate | ok | to do |
+| B1 bounce's end | differs | differs | | E4 bank file missing | ok | to do |
+| B2 freeze | differs | differs | | F1 resizing | ok | to do |
+| B3 Init's tail | ok | ok | | F2 popups, 100 % / 150 % | ok | to do |
+| C1 default CC | differs | ok | | F3 file chooser | ok | to do |
+| C2 learned CC | ok | to do | | F4 drop from Finder | to do | to do |
+| C3 program change recorded | ok | ok | | F5 tooltip | to do | to do |
+| C4 AmpEnv link | to do | to do | | F6 VoiceOver | to do | to do |
+| D1 program menu | ok | ok | | F7 clipboard | n/a | ok |
+| D2 host's selection | ok | ok | | F9 editor's CPU | ok | to do |
+| D3 names after bank load | differs | differs | | F10 keyboard focus | to do | to do |
 
-Notes: none yet.
+Notes:
+
+- **A1.** Listed as "VST3i: Brutalis (Anoesis Audio)" and "AUi: Brutalis (Anoesis Audio)". The VST3 shows 2,305 parameters (the 223 of ours, then JUCE's stand-ins for MIDI CCs) and 512 programs. The AU shows 223 parameters and 512 factory presets, with none chosen (index −1) until one is.
+- **A2.** A4 played at 440.1 Hz; a chord's notes all sounded, with no gaps. Init's four-note chord peaks at +9.6 dBFS (REAPER's float path, so no clipping).
+- **A3.** The clip recorded with the editor opened and closed ten times is sample for sample the same as one recorded with it closed.
+- **A6.** The sound stops within about 45 ms of the track's deletion; no noise; REAPER carries on.
+- **B1 (the host's policy).** REAPER doesn't read the plugin's tail. A render stops at its bounds plus REAPER's own tail setting (Render > Tail, off or a fixed length). With a 30 s tail set, the Long tail patch's reverb ends at 18.9–19.4 s, inside the ~20 s the plugin reports.
+- **B2 (the host's policy).** Freezing adds a fixed 1 s past the item and cuts the Long tail's reverb at about −6 to −8 dBFS. Freeze can't be told the tail.
+- **B3.** Init ends about 3.5 ms after the note off.
+- **C1, VST3 (differs; the owner decides).** In Read, REAPER's view of the parameter follows the CC within a tick (mean error 0.045 against the CC's own value, no lag beyond the tick). It **records** the CC's moves in Touch (118 points), Latch and Write **only while the plugin window is open**. With the window closed, no lane is written in any mode; in Write with the lane shown, it writes the lane's own constant value. The wrapper tells the host through `performEdit` alone, from the message thread, with no begin and end (the plugin's design, as in [midi-control.md](../interop/midi-control.md), recommendation 10); REAPER seems to accept such an edit as a touch only while the editor's view exists. On playback (4) the knob follows the recorded lane to 0.7 %, about 0.24 s ahead of the play cursor (REAPER's anticipative FX processing, so not late).
+- **C1, AU.** Touch, Latch and Write each record the CC's moves (161 points, error 0.000 against the CC), with the window open or closed and with or without the lane shown.
+- **C2, VST3.** With CC 102 learned to Filter A Cutoff, Latch and Write record it exactly (159 points), with the window open. The learn was made through the settings file, not the right-click menu, so the notice "CC 102 now moves Filter A Cutoff" is **to do** by hand, as is the AU's C2.
+- **C3, VST3.** AmpEnv A Release locked. Latch and Write record Filter A Cutoff's steps (5 → 6 → 3.5) about 0.15 s after each ▶ press, and write nothing for the locked row, which stays at 0.00.
+- **C3, AU.** Part B locked (MENU > Locks), Latch: Filter A Cutoff is recorded 0.5 → 0.6 at 1.91 s and 0.6 → 0.35 at 3.47 s; Filter B Cutoff and AmpEnv B Release (both locked) have no points.
+- **C4, both.** (2) In Read, the editor's B Sustain follows A's lane (0, 10, 5, 2). REAPER's view of B differs by format: the VST3's stays at 1.00 (as it should), the AU's follows A (the AU wrapper tells listeners of B's change; that's harmless, since B has no lane). (3) In Latch, B's lane stays empty in both. (4) **to do:** an accessibility action is an instant gesture, not a held drag. One VST3 pass wrote points for B at A's gesture times, but all at B's stale 1.00, so the drag needs a hand to settle it. (5) **to do.**
+- **D1.** Both list 512 programs named as the factory bank (Init, Pad, Arp Bass, Effects, Modulation, Everything, then Init to the end).
+- **D2.** The host's slot 5 shows "5: Modulation" on the line. Two things a tester might take for faults, both by design ([banks.md](../interop/banks.md#as-built)): choosing the slot that is already current reloads nothing (slots keep their edits), and a host parameter written straight after a selection is overwritten, because the next block takes the load.
+- **D3, D4 (the plugin's design; the owner decides).** The editor shows the new names at once. The VST3 host's menu keeps the old names until the next program change, then reads the new ones. The AU host's menu never re-reads them: it keeps the names it read at insertion. This is the documented gap above (no `notifyProgramListChange`; the AU wrapper doesn't send a factory-presets change either). Delete asks no confirmation, as designed.
+- **D5, VST3 (the host's policy).** The program change at bar 1 gives slot 11. CC 0 = 1 then the program change at bar 3 stays at slot 11, and with Program Changes off the patch still changes: REAPER turns the MIDI program change into its own program selection for a VST3.
+- **D5, AU.** Slot 11 at bar 1, slot 139 at bar 3; with Program Changes off, neither changes. The AU gets the MIDI.
+- **D6, VST3 (differs; the owner decides).** In real time, the patch changes about 16 ms after each event. In the offline render it changes **0.2–0.4 s late, and by a different amount in each render** (judged with drift off, so renders are otherwise identical). The selection reaches the plugin through REAPER's own program handling (D5), outside the render's timeline, so the plugin can't place it. Whether that is acceptable, or worth a note in the manual ("render program changes in real time, or use the AU"), is the owner's call.
+- **D6, AU.** The offline render and the real-time recording are identical: each change lands at the start of the 512-sample block holding its event (1.9947 s and 4.9920 s).
+- **E1.** Both formats: every item back, including the size (1565 × 845 at 125 %), the link, the lock, 442 Hz, the learned CC, and the program number. The VST3's renders 1, 2 and 3 are bit for bit the same; the AU's 1 and 3 are. The "edited" mark was drawn on the line, but a screen reader was told "2: Pad" without it: fixed ([found while running it](#found-while-running-it-in-reaper)).
+- **E2, VST3.** Saved with the editor open, and closed: both reopen as E1, render 3 nulls with 1. REAPER reopens the plugin window closed either way.
+- **E3, VST3.** The duplicate renders differently (difference signal +10.4 dBFS: its own seed); after reopening, each track renders bit for bit as before.
+- **E4, VST3.** After the fix: "Bank not loaded: E4 Test (not found); the project's own slots are kept, the others are Init", in the warning colour with the "!" mark, once; the renamed slot "1: Renamed E4" kept. REAPER's own program name for the slot stays "Init" (D3's staleness).
+- **F1, VST3.** MENU > Size 75 %, 150 %, 200 % and 100 %: REAPER's window follows each. 200 % is held to the screen with the aspect kept. 150 % holds on reopening. Dragging the window's edge is **to do**.
+- **F2, VST3.** At 150 % the popup of 128 shows four columns of 32 and fits on the screen. The popup, and MENU with a submenu open, close when the plugin window closes. Choosing a program from the popup is **to do**.
+- **F3, VST3.** Closing the plugin window while "Load a bank" is open closes the chooser; no crash, and the editor reopens. Choosing a file in the chooser is **to do**.
+- **F6, both (partly).** Every control has a title and a value in the accessibility tree, and the display line its notice text. Hearing it with VoiceOver is **to do**.
+- **F7, AU.** Copy puts the preset on the clipboard as XML text; Paste works in another instance and back from the text. REAPER loads AUs in its own process (not sandboxed), so this doesn't test a sandboxed host.
+- **F9, VST3.** Pad, REAPER's process, as a share of one core in this virtual machine: at rest 8.0 % with the window closed, 8.8 % open; a held chord 59.6 % closed, 62.5 % open; eight lanes moving 100.7 % closed, 114.2 % open. So the editor adds about 0.8 % at rest and about 13.5 % with eight lanes moving, against the window report's 0.7 % at rest, 8 % with four rows and 12 % with every row ([platforms-and-window.md](platforms-and-window.md), table 8). Figures from a virtual machine are relative only.
 
 ### Logic Pro
 
@@ -469,6 +501,21 @@ Each check's "should" was read against the code as built. One didn't hold, and i
   - a bank read cleanly, or none named: nothing.
 
   So the editor opened after a restore tells it at its first tick, and an editor open during a restore at its next. An editor opened later says nothing more. Tests in [browser_test.cpp](../../tests/plugin/browser_test.cpp): the text of each case; a session's bank gone, told once to an editor opened after the restore and to one open during it; a clean restore and a stale one (a bank loaded since) saying nothing; a new instance's default bank gone. They failed against inert stubs (`takeBankNews()` and `bankNewsNotice()` returning nothing). Three deliberate breaks were each caught: stale news told, news never taken, a clean read told.
+
+## Found while running it in REAPER
+
+One difference was the plugin's, and it is fixed:
+
+- **An editor opened on an edited patch didn't tell a screen reader it was edited.** The browser line's name tile draws the "edited" mark, and its accessible description ("2: Pad, edited") was set from each change after the line was built, but the line's constructor set it from the title alone. So after a project reopened with an edited patch (E1), the line looked right while VoiceOver read "2: Pad". Seen through the accessibility tree in both formats.
+
+  **Fixed (2026-12-22).** One function, `spokenTitle()` in [browser.cpp](../../plugin/source/browser.cpp), gives the description from the line's first state and from every change after it. Test in [browser_test.cpp](../../tests/plugin/browser_test.cpp): "an editor opened on an edited patch says so to a screen reader" restores an edited session into a new instance, opens the editor, and reads the description before and after a tick. It failed before the fix ("2: Pad"), and a deliberate break (the constructor back on the title alone) was caught.
+
+The procedure itself had one error: it gave a new instance's drift as 0 (step 5 of [before you start](#before-you-start)). The default is 1.5 cents, with each instance's own seed.
+
+The other differences are the host's policy (B1, B2, D5's VST3) or the plugin's design as documented (D3, D4), and two are left to the project owner:
+
+1. **C1, VST3: a CC's moves are recorded only while the plugin window is open.** The AU records them either way. A fix would have to change how the wrapper tells the host of a value the plugin moved (with a gesture around it), which [midi-control.md](../interop/midi-control.md), recommendation 10, decided against.
+2. **D6, VST3: an offline render places a program change 0.2–0.4 s late, differently each time.** REAPER makes its own selection of a VST3's program, which the plugin can't place in the render. The AU is exact.
 
 ## What happens next
 

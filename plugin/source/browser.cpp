@@ -32,6 +32,13 @@ juce::String plural(std::size_t n, const char* one, const char* many)
     return juce::String(static_cast<int>(n)) + " " + (n == 1 ? one : many);
 }
 
+/// The name tile's description: what a screen reader reads ("2: Pad, edited").
+/// The same from the line's first state as from every change after it.
+juce::String spokenTitle(const Shown& s)
+{
+    return s.title + (s.edited ? ", edited" : "");
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -721,7 +728,7 @@ BrowserLine::BrowserLine(Browser& b, const anoesis::gui::Theme& theme) : browser
     };
     tile(Part::dot).onMenu = nullptr; // nothing to learn
     tile(Part::browse).onMenu = nullptr;
-    tile(Part::name).setDescription(showing.title);
+    tile(Part::name).setDescription(spokenTitle(showing));
     setSize(440, 28);
 }
 
@@ -738,7 +745,7 @@ bool BrowserLine::update()
     if (changed)
     {
         showing = s;
-        tile(Part::name).setDescription(s.title + (s.edited ? ", edited" : ""));
+        tile(Part::name).setDescription(spokenTitle(s));
         tile(Part::name).repaint();
         tile(Part::dot).repaint();
     }
