@@ -4,12 +4,12 @@ M1.12 task 4: Brutalis played, automated, saved and reopened in the DAWs users w
 
 - **Theory:** what a check by hand can show that a test can't, and how such a check is written so that two people get the same answer.
 - **The setup:** the build, its installation, and the hosts and formats in scope.
-- **The procedure:** every check as numbered steps with what should happen, for the project owner to follow.
-- **The results:** a table per host, filled in from the project owner's report.
+- **The procedure:** every check as numbered steps with what should happen. The project owner follows it in REAPER, and a tester on another Mac follows it in Logic Pro, Live and the Standalone.
+- **The results:** a table per host, filled in from the REAPER runs and the tester's reports.
 - What isn't seen: what no host on macOS can show, and what no check by hand can.
 - What writing the procedure found, and what happens next.
 
-**Status:** stage 1 written (2026-12-21): the procedure below, every expectation read against the code as built, which found one gap, now fixed ([below](#found-while-writing-the-procedure)). **Next:** the project owner runs it and reports what each host did; the results go in the tables; every failure becomes a fix, test first where a test can reach it, and its check is run again.
+**Status:** stage 1 written (2026-12-21): the procedure below, every expectation read against the code as built, which found one gap, now fixed ([below](#found-while-writing-the-procedure)). REAPER run on the development Mac (2026-12-22, [below](#reaper)). Only REAPER is tested in this project; Logic Pro, Live and the Standalone are run by a tester on another Mac ([the tester's brief](remote-host-checks.md)). **Next:** the project owner runs what is left in REAPER, and the tester runs the brief and reports what each host did; the results go in the tables; every failure becomes a fix, test first where a test can reach it, and its check is run again.
 
 ## Theory
 
@@ -40,16 +40,16 @@ A difference isn't a failure until it's read. Some are the host's policy (a host
 
 ### The hosts and formats in scope
 
-The project owner's scope (2026-12-14): **by hand on macOS only**, in three hosts.
+The project owner's scope (2026-12-14): **by hand on macOS only**, in three hosts. Narrowed on 2026-12-22: **REAPER is the only host tested in this project**, on the development Mac. The other hosts are tested by a tester on another Mac, who follows [the tester's brief](remote-host-checks.md) (building from a clone, installing, which checks to run, and a report template) and reports back by check number.
 
-| Host | Formats | Notes |
-|---|---|---|
-| **REAPER** | VST3, AU | Each check is run in both formats unless it says otherwise. |
-| **Logic Pro** | AU | Logic hosts only AU. It validates each AU with its own auval run before loading it. |
-| **Ableton Live** | VST3, AU | Live 12 hosts both; each format is switched on in its Plug-Ins settings. |
-| **The Standalone** | | Section G only. |
+| Host | Formats | Where | Notes |
+|---|---|---|---|
+| **REAPER** | VST3, AU | the development Mac | Each check is run in both formats unless it says otherwise. |
+| **Logic Pro** | AU | the tester's Mac | Logic hosts only AU. It validates each AU with its own auval run before loading it. |
+| **Ableton Live** | VST3, AU | the tester's Mac | Live 12 hosts both; each format is switched on in its Plug-Ins settings. |
+| **The Standalone** | | the tester's Mac | Section G only, with F8 on a 13" laptop. |
 
-On 2026-12-21 the development Mac had REAPER 7.82 installed, and neither Logic Pro nor Live. Both have free trials; install them before their sections.
+The development Mac has REAPER 7.82 installed, and neither Logic Pro nor Live.
 
 Linux and Windows are checked by Version CI (the build, every test, pluginval), not by hand. What only a Windows or Linux host can show is listed under [not yet seen](#not-yet-seen).
 
@@ -449,7 +449,7 @@ Notes:
 
 ### Logic Pro
 
-Setup: macOS —; Mac —; Logic Pro —; commit —.
+Run by the tester on another Mac ([the brief](remote-host-checks.md)). Setup: macOS —; Mac —; Logic Pro —; commit —.
 
 | Check | AU | | Check | AU |
 |---|---|---|---|---|
@@ -474,7 +474,7 @@ Notes: none yet.
 
 ### Ableton Live
 
-Setup: macOS —; Mac —; Live —; commit —.
+Run by the tester on another Mac ([the brief](remote-host-checks.md)). Setup: macOS —; Mac —; Live —; commit —.
 
 | Check | VST3 | AU | | Check | VST3 | AU |
 |---|---|---|---|---|---|---|
@@ -500,7 +500,7 @@ Notes: none yet.
 
 ### The Standalone and the laptop
 
-Setup: macOS —; Mac —; commit —.
+Run by the tester on another Mac ([the brief](remote-host-checks.md)). Setup: macOS —; Mac —; commit —.
 
 | Check | Result |
 |---|---|
@@ -557,9 +557,9 @@ The other differences are the host's policy (B1, B2, D5's VST3) or the plugin's 
 
 ## What happens next
 
-1. The project owner runs the procedure and reports, by check number, what each host did.
+1. The project owner runs what is left in REAPER. The tester runs [the brief](remote-host-checks.md) in Logic Pro, Live and the Standalone. Each reports, by check number, what each host did.
 2. The results go into the tables above, each difference with a note: the host's policy (recorded, no change), or the plugin's (a fix).
-3. Each fix is built test first where a test can reach it (the probe hosts, the `window` tests, or the headless editor tests), with the test run against a deliberate break to prove it can fail. Its check is then run again in every host where it failed.
+3. Each fix is built test first where a test can reach it (the probe hosts, the `window` tests, or the headless editor tests), with the test run against a deliberate break to prove it can fail. Its check is then run again in every host where it failed: in REAPER here, and by the tester, at the fix's commit, elsewhere.
 4. The task is done when every check is ok, n/a, or a difference recorded as the host's.
 
 ## References
