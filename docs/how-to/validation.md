@@ -7,7 +7,7 @@ Validation work (M1.12) checks the plugin where users meet it: through the VST3,
 
 This guide is the validation-specific part of the process. Read [the common process](component-process.md) and [the interop guide](interop.md) first; this guide doesn't repeat them.
 
-Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.md)): stage 1's probes, and stage 2's checks built from them. Task 2 ([validators-and-state.md](../plugin/validators-and-state.md)) added reading a validator's source, the state probes, masking a validator's output, and their pitfalls. Task 3 ([platforms-and-window.md](../plugin/platforms-and-window.md)) added reading a version run's failures before it runs, and the editor in a real window. Each later task adds to it.
+Begun 2026-12-14 from M1.12 task 1 ([host-contract.md](../plugin/host-contract.md)): stage 1's probes, and stage 2's checks built from them. Task 2 ([validators-and-state.md](../plugin/validators-and-state.md)) added reading a validator's source, the state probes, masking a validator's output, and their pitfalls. Task 3 ([platforms-and-window.md](../plugin/platforms-and-window.md)) added reading a version run's failures before it runs, and the editor in a real window. Task 4 ([host-checks.md](../plugin/host-checks.md)) added writing a procedure for someone else to run in real hosts. Each later task adds to it.
 
 ## Step 1 for validation: where the evidence is
 
@@ -50,6 +50,17 @@ The question was whether a host's offline render reaches the engine's render ove
 - **Close things without running the loop** to test a race: open the popup with a built click (it shows at once), then delete the editor in the next line.
 - **Their own CTest label,** registered from the same executable with a Catch2 test spec (`anoesis_register_tests(target TEST_SPEC "[window]" LABELS window RUN_SERIAL TRUE)`), so `ctest -LE window` leaves the desktop alone.
 - **The report and the tests share their helpers** ([window_support.hpp](../../tests/plugin/window_support.hpp)), so a number in the write-up and a check mean the same thing.
+
+## Step 5 for validation: a procedure by hand
+
+What only a real host shows (when it asks for the tail, what it records, how it routes a program change, its windows and its project file) is checked by a person following a written procedure. M1.12 task 4's is [host-checks.md](../plugin/host-checks.md).
+
+- **Write it as a test.** Each check has a starting state anyone can reach (a named patch, a new project), steps of one action each named by what's on the screen, what should happen stated before it runs, and what to record when it differs.
+- **Read every "should" against the code as built,** not against the decision or the write-up. Task 4's reading found that a restore with its bank file missing tells the user nothing: the decision said "reported", and the processor did record it, but the editor never read the record. A procedure written from the decision would have sent the project owner looking for a notice that can't appear.
+- **Name the format in each check,** and give each host a results table with a column per format, so a cell is one host, one format, one check.
+- **Separate the host's policy from the plugin's fault.** Whether a value reported outside a gesture writes a lane is the host's choice; record it. A lost setting or a crash is the plugin's; fix it, test first where a test can reach it, then run the check again.
+- **Say what can't be seen by hand** (a thread, a delay to the sample), and where a test covers it instead.
+- **Keep the identity out of the results.** A host's scan log and auval's output print the codes; the procedure says not to paste them.
 
 ## Checking Linux's compiler on a Mac
 
@@ -128,6 +139,7 @@ Between version runs nothing here compiles with GCC, and a version run stops at 
 - [ ] A state probe: the host's whole restore, values read back through the format, the corpus through each format.
 - [ ] Before a version run: each tool's per-platform dependencies read, the oldest library's missing parts searched for, and what is found fixed first.
 - [ ] In a window: what a host's user meets (the accessibility tree, a posted click, popups, the tooltip, a chooser closed under the editor), each measured as it first shows.
+- [ ] By hand: each check's starting state, one-action steps, what should happen (read against the code as built) and what to record; a results table per host with a column per format; what can't be seen by hand named.
 
 ## Checklist (stage 2)
 

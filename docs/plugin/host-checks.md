@@ -1,0 +1,479 @@
+# Real hosts by hand
+
+M1.12 task 4: Brutalis played, automated, saved and reopened in the DAWs users will meet it in. Tasks 1–3 checked the plugin through its formats' entry points with probe hosts, validators and a window on the desktop. This page is what only a real host can show. It covers:
+
+- **Theory:** what a check by hand can show that a test can't, and how such a check is written so that two people get the same answer.
+- **The setup:** the build, its installation, and the hosts and formats in scope.
+- **The procedure:** every check as numbered steps with what should happen, for the project owner to follow.
+- **The results:** a table per host, filled in from the project owner's report.
+- What isn't seen: what no host on macOS can show, and what no check by hand can.
+- What writing the procedure found, and what happens next.
+
+**Status:** stage 1 written (2026-12-21): the procedure below, every expectation read against the code as built, which found one gap ([below](#found-while-writing-the-procedure)). **Next:** the project owner runs it and reports what each host did; the results go in the tables; every failure becomes a fix, test first where a test can reach it, and its check is run again.
+
+## Theory
+
+### What a host shows that a test can't
+
+The probe hosts in [tests/plugin/hosts/](../../tests/plugin/hosts/) are minimal hosts. Each calls the entry points the format defines, in an order its SDK allows, and checks the answers. A real DAW makes its own choices inside what the SDK allows, and those choices are what users meet:
+
+- **when it asks.** A host may read the tail at load time, at each bounce, or never. It may re-read program names when told, when the index changes, or only when the plugin is reloaded.
+- **what it records.** Whether a parameter change the plugin reports outside a gesture writes a lane is the host's policy ([amp-envelope-link.md](../interop/amp-envelope-link.md#how-hosts-record)). The SDKs leave it open.
+- **how it routes MIDI.** A program change in a clip may reach the plugin as MIDI in the block, or as the host's own program selection ([program-change.md](../interop/program-change.md)).
+- **its windows.** The host owns the plugin window: its edges, its focus, its keyboard shortcuts, whether it runs the plugin in its own process or a sandboxed one.
+- **its project file.** When it saves the state, when it restores it, and what it does with a duplicated track.
+
+None of this is in a specification. So each check states what the plugin does, what a host might do, and what is recorded either way.
+
+### Writing a check for someone else to run
+
+A check by hand stands in for a test, so it has a test's parts:
+
+- **a starting state anyone can reach:** a new project, a named patch, a named setting. Never "a patch like the last one".
+- **steps, one action each,** named by what is on the screen (the menu's item, the knob's caption).
+- **what should happen,** stated before the step is run, so that a result is a match or a difference and not an impression.
+- **what to record** when the result differs: what the host did, the host's version, and whether it repeats.
+
+A difference isn't a failure until it's read. Some are the host's policy (a host that never records a value reported outside a gesture), and the plugin can't change them; they're recorded. The rest are the plugin's, and each becomes a fix.
+
+## The setup
+
+### The hosts and formats in scope
+
+The project owner's scope (2026-12-14): **by hand on macOS only**, in three hosts.
+
+| Host | Formats | Notes |
+|---|---|---|
+| **REAPER** | VST3, AU | Each check is run in both formats unless it says otherwise. |
+| **Logic Pro** | AU | Logic hosts only AU. It validates each AU with its own auval run before loading it. |
+| **Ableton Live** | VST3, AU | Live 12 hosts both; each format is switched on in its Plug-Ins settings. |
+| **The Standalone** | | Section G only. |
+
+On 2026-12-21 the development Mac had REAPER 7.82 installed, and neither Logic Pro nor Live. Both have free trials; install them before their sections.
+
+Linux and Windows are checked by Version CI (the build, every test, pluginval), not by hand. What only a Windows or Linux host can show is listed under [not yet seen](#not-yet-seen).
+
+### Before you start
+
+1. **Record the setup** at the top of each host's results table: the macOS version, the Mac (Apple silicon or Intel), the host's version, and the commit built (`git log -1 --format=%h`).
+2. **Build the formats** in `relwithdebinfo`. It is optimized, so the CPU checks mean something, and it keeps symbols for a crash report:
+   ```sh
+   cmake --preset relwithdebinfo
+   cmake --build --preset relwithdebinfo --target brutalis_formats
+   ```
+   The build is for this Mac's architecture only. A host running under Rosetta (Intel code on Apple silicon) won't find it; use the `release` preset, which builds a universal binary, for that host.
+3. **Install the build** for the current user. This replaces any Brutalis already in those folders:
+   ```sh
+   out=build/relwithdebinfo/plugin/brutalis_artefacts/RelWithDebInfo
+   rm -rf ~/Library/Audio/Plug-Ins/VST3/Brutalis.vst3 ~/Library/Audio/Plug-Ins/Components/Brutalis.component
+   cp -R "$out/VST3/Brutalis.vst3" ~/Library/Audio/Plug-Ins/VST3/
+   cp -R "$out/AU/Brutalis.component" ~/Library/Audio/Plug-Ins/Components/
+   killall -9 AudioComponentRegistrar 2>/dev/null; auval -a > /dev/null
+   ```
+   The last line makes macOS read the Components folder again. To uninstall, run the `rm -rf` line and the last line. Nothing is uploaded anywhere: these copies are local, as every build is.
+4. **Keep a log of what you see**, by check number. A screenshot of anything unexpected helps. **Don't paste auval's or a host's scan log into a tracked file or an issue:** they print the plugin's identity codes.
+5. **Settings to start from:** open Brutalis in any host, MENU > Settings...: under MIDI, Respond to CCs **on**, Pick Up Knobs **off**, Program Changes **on**, Bank Select (CC 0) **on**. Done. The MIDI settings are per user, so they hold in every host. Drift and Tuning are this instance's own; a new instance starts from the defaults saved with Save as Default (Drift 0 and 440 Hz unless changed).
+6. **The patches named below:**
+   - **Init:** MENU > Preset > Init.
+   - **Long tail:** Init, then the reverb's On, Size 10 and Dry/Wet 50 %, and AmpEnv A Release turned until its value reads about 1 s. Its reported tail is about 20 s ([host-contract.md](host-contract.md#as-built), table 5).
+   - **Pad:** any factory preset with a slow release. Note its number and name.
+
+### The result codes
+
+Each cell of the results tables holds one of:
+
+- **ok:** what should happen happened.
+- **differs:** something else happened, recorded in the notes under the table with the check's number.
+- **fail:** a crash, a hang, silence where there should be sound, a lost setting, or anything a user would call broken.
+- **n/a:** the host has no such feature (a host with no program menu, say). Say which feature in the notes.
+
+## The procedure
+
+Each check names the formats it applies to. "Both" means VST3 and AU in REAPER and Live, and AU in Logic.
+
+### A. Scanning, loading and playing
+
+**A1. The scan** (both).
+1. Start the host. Let it scan, or rescan: REAPER, Settings (Preferences) > Plug-ins > VST, Re-scan (AU has its own page); Logic, Logic Pro > Settings > Plug-in Manager; Live, Settings > Plug-Ins > Rescan.
+2. Find Brutalis in the host's plug-in list.
+
+*Should:* Brutalis is listed under Anoesis Audio as an instrument (VST3 category Instrument|Synth, AU type music device). Where the host shows a version, it is 0.2.0. Logic's Plug-in Manager shows it as passed.
+
+**A2. Loading and playing** (both).
+1. A new project at 48 kHz. Insert Brutalis on an instrument track, with the **Init** patch.
+2. Play single notes and a four-note chord from a MIDI keyboard or the host's on-screen keyboard. Then play an 8-bar clip with notes in it.
+
+*Should:* sound at every note, at the pitch played; the Voices readout counts the notes held; no clicks at the start or end of a note beyond the patch's own.
+
+**A3. The editor opened and closed while playing** (both).
+1. Play the 8-bar clip on a loop with the **Pad** patch.
+2. Open and close the plugin window ten times, quickly.
+
+*Should:* the sound never stops, glitches or changes; the editor shows the current patch each time it opens; the host doesn't hang.
+
+**A4. Two instances** (both).
+1. A second track with Brutalis. Open both editors.
+2. Turn a knob in one.
+
+*Should:* only that instance changes; each editor shows its own patch.
+
+**A5. A rebuilt plugin at the same version** (both).
+1. Close the host. Change nothing in the code, but rebuild and reinstall (step 3 of [before you start](#before-you-start)).
+2. Start the host and open the project from A4.
+
+*Should:* the project opens with the rebuilt plugin. Record whether the host scanned it again. In Logic, if it didn't, Plug-in Manager > select Brutalis > Reset & Rescan Selection, and record that it was needed ([host-contract.md](host-contract.md#what-this-pushes-on)).
+
+**A6. Removing an instance while playing** (both).
+1. Play the clip. Delete the track (or the plugin) while it plays.
+
+*Should:* no hang, no crash, no noise.
+
+### B. Tails and offline renders
+
+**B1. A bounce's end** (both).
+1. One track, the **Long tail** patch, one clip of a single 1 s note at bar 1.
+2. Bounce the project offline from bar 1 to the clip's end, with the host's own tail option at its default. REAPER: File > Render, "Tail" unticked, then ticked; Logic: File > Bounce > Project or Section, "Include Audio Tail" on; Live: File > Export Audio/Video.
+3. Open each file and measure how long it sounds after the note's end.
+
+*Should:* the plugin reports about 20 s for this patch. A host that reads the tail renders the reverb to silence, about 20 s past the note; a host that doesn't cuts it at the selection's end. Record the length of each file and which option made it.
+
+**B2. Freezing** (both).
+1. The same track. Freeze it (REAPER: Track > Freeze tracks; Logic: the track's Freeze button; Live: Freeze Track).
+2. Play the frozen track to the end of the reverb.
+
+*Should:* the frozen audio keeps the whole tail, as B1 does. Record where it ends.
+
+**B3. Init's tail** (both).
+1. Repeat B1 with **Init** (no effects, release 0).
+
+*Should:* the file ends within a fraction of a second of the note: Init has no effects on and Release at 0, so the reported tail is the release's own time plus 0.05 s.
+
+### C. What hosts record
+
+These answer MC5 and LK6 in the inventory ([sylenth1-features.md](../reference/sylenth1-features.md)) for our plugin, and the AmpEnv link's open questions ([amp-envelope-link.md](../interop/amp-envelope-link.md#one-host-by-hand-reaper)). In all three cases the plugin tells the host of a change **from the message thread, with a value notification alone and no gesture** ([midi-control.md](../interop/midi-control.md), recommendation 10; [locking.md](../interop/locking.md), recommendation 7), up to one timer tick (33 ms) after the change. Whether a host records that is the host's policy. Record every mode the host offers.
+
+**C1. A default CC moves a knob** (both).
+1. One track, **Init**. A clip with CC 74 (Filter Control Cutoff's default CC) moving from 0 to 127 and back over 4 bars. Or move a hardware knob sending CC 74.
+2. Show the automation lane for **Filter Control Cutoff** in the host. Put the track in **Read** and play.
+3. Repeat with the track in **Touch**, then **Latch**, then **Write**, each from an empty lane.
+4. After each, stop, remove the CC clip, and play the lane back in Read.
+
+*Should, in Read (2):* the editor's knob follows the CC, and the host's view of the parameter (its lane value, or its generic view) follows within a tick. *In each recording mode (3):* record whether a lane is written, whether it follows the CC's shape, and how late it starts. *On playback (4):* the knob follows the recorded lane, if one was written.
+
+**C2. A learned CC** (both).
+1. Right-click Filter A Cutoff > MIDI Learn, then move CC 102 (from a clip or a hardware knob).
+2. Repeat C1's steps 2–4 with CC 102 and **Filter A Cutoff**.
+
+*Should:* the notice "CC 102 now moves Filter A Cutoff"; then as C1.
+
+**C3. A program change while recording** (both; LK6).
+1. Lanes shown for Filter A Cutoff, Osc A1 Volume and AmpEnv A Release. Lock AmpEnv A Release (right-click > Lock).
+2. Track in **Latch** (then **Write**). Play, and press the browser line's ▶ arrow to step to the next program twice. Stop.
+
+*Should:* the sound and the editor change at each step. Record whether lanes were written for the controls that changed, and that none was written for AmpEnv A Release (locked rows aren't told: they don't change).
+
+**C4. The AmpEnv link** (both).
+1. One track, **Init**, Osc B1 Voices 1, a held four-note chord. Turn on the **Link A/B** button in the amp envelope panel (a screen reader calls it AmpEnv Link).
+2. Lanes shown for **AmpEnv A Sustain** and **AmpEnv B Sustain**. Draw steps on A's lane only (0, 10, 5, 2 over 4 bars). Track in **Read**. Play.
+3. Track in **Latch**. Play.
+4. Track in **Touch**. Play, and drag AmpEnv A Sustain in the plugin's editor.
+5. Track in **Read**. Play again.
+
+*Should:*
+- *(2)* the editor's B Sustain follows A's lane, and B's part follows by ear (A's steps on both parts); **the host's view of B stays at the value it was last told** (the host isn't told of B while A's lane plays); no lane appears for B.
+- *(3)* record whether B's lane fills, and how late.
+- *(4)* B is recorded with A: the editor's drag opens B's gesture beside A's ([amp-envelope-link.md](../interop/amp-envelope-link.md#as-built)).
+- *(5)* nothing moves that isn't on a lane. Record anything that does.
+
+**C5. A lane taken over** (Live only).
+1. After C1's Read pass, move the knob in the editor while the lane plays.
+
+*Should:* Live may stop playing the lane and light Re-Enable Automation. Record what it does after a CC moves the knob, as against the mouse.
+
+### D. Programs
+
+The plugin offers its 512 slots to the host as programs (VST3's program list; AU's factory presets) ([banks.md](../interop/banks.md)). It doesn't tell the host when the names change (no `notifyProgramListChange`).
+
+**D1. The host's program menu** (both).
+1. One track, the factory bank. Open the host's own preset or program menu for the plugin (REAPER: the FX window's preset menu; Logic: the plugin window's settings menu; Live: the device's preset menu, if shown).
+
+*Should:* record whether it lists Brutalis's programs, how many, and how it names them. The names should match the popup of 128 (click the program name in the editor).
+
+**D2. The host's selection** (both).
+1. Choose a program from the host's menu (D1).
+
+*Should:* that slot plays, and the editor's line shows its number and name.
+
+**D3. Names after a bank load** (both).
+1. MENU > Bank > Load... and choose a bank whose names differ from the current one (save one with a renamed slot first if needed: Rename..., then MENU > Bank > Save As...).
+2. Open the host's program menu again.
+
+*Should:* the editor shows the new names at once. Record whether the host's menu shows the new names, the old ones, or the new ones only after the project is reopened.
+
+**D4. Names after Insert and Delete** (both).
+1. Slot 3 selected. MENU > Preset > Copy. Select slot 5. MENU > Preset > Insert.
+2. Open the host's program menu. Then MENU > Preset > Delete, and open it again.
+
+*Should:* the editor's popup of 128 shows the copy at 5 and the rest moved down one, then back. Record when the host's menu follows (VST3 hosts are only obliged to re-read the names when the program index changes).
+
+**D5. A MIDI program change** (both).
+1. Select slot 1 (sub-bank A) in the editor. A clip with, at bar 1, a program change to program 10, and at bar 3, CC 0 = 1 followed by a program change to program 10. REAPER: the MIDI editor's Bank/Program Select lane; Logic: the Event List; Live: the clip's Program Change boxes (Bank, Sub, Pgm).
+2. Play it once from bar 1, in real time. Note the program the editor's line shows after each event.
+
+*Should:* at bar 1, slot 11 (programs count from 0 in MIDI and from 1 on the line). At bar 3, the same place in sub-bank B, slot 139, **if the program change reaches the plugin as MIDI in the block** (CC 0's value names the sub-bank, 0–3). If the host turns it into its own program selection, bar 3 stays at slot 11: a selection reaches only the first 128, and bank select plays no part. Record which.
+3. Select slot 1 again. Settings > Program Changes off. Play again from bar 1.
+
+*Should (3):* the patch doesn't change at either event, if the host sends MIDI. The switch covers MIDI only, so a host making its own selection still changes it: record which. Turn the setting back on.
+
+**D6. An offline bounce with program changes** (both).
+1. The D5 clip with a held chord across both events, rendered offline (B1's bounce).
+2. Record the same clip in real time to an audio track. Compare the two by ear, and by eye in the waveform.
+
+*Should:* the bounce changes patch at the same places as the real-time recording, within a block. Record any program change that's late, early or missing in the bounce.
+
+### E. Sessions
+
+**E1. A project saved, closed and reopened** (both).
+1. One track: a factory preset edited (two knobs moved); a control locked; Filter A Cutoff learned to CC 102 (C2); the editor at 125 % (MENU > Size); the AmpEnv link on; Settings > this instance's Tuning at 442 Hz.
+2. Render 4 bars of a chord to a file (B1's way). Render it a second time.
+3. Save the project. Quit the host. Reopen the project.
+4. Check each item of step 1. Render the same 4 bars again.
+5. Null the renders: in a new REAPER project, the first render on one track and the third on another, polarity inverted on one (the track's Ø button), and read the master's peak.
+
+*Should:* every item of step 1 is back as it was, including the program number and the "edited" mark. Renders 1 and 2 null; if they don't, record it, and compare 3 with 1 by ear only. Render 3 nulls with render 1 (peak −∞ dBFS, or below −120 dBFS).
+
+**E2. Saved with the editor open, and with it closed** (both).
+1. E1's step 3 with the editor open; then again with it closed.
+
+*Should:* both reopen as E1. With the editor open, it reopens at its saved size if the host reopens plugin windows.
+
+**E3. A duplicated track** (both).
+1. Settings > Drift at its maximum, 10 cents (this instance's own). A chord clip.
+2. Duplicate the track (REAPER: Track > Duplicate tracks; Logic: Track > Other > New Track With Duplicate Settings, then copy the region; Live: Duplicate).
+3. Render each track alone (solo) to its own file, and null the two (E1's step 5).
+4. Save, reopen, and render each again.
+
+*Should:* the duplicate has the same patch and settings. With drift on, the two renders **don't** null: the duplicate has its own seed ([session-state.md](../interop/session-state.md)). After reopening, each track renders as it did before (each nulls with its own earlier render).
+
+**E4. A project reopened with its bank file missing** (both).
+1. Copy a bank file to a temporary folder and load it (MENU > Bank > Load...). Rename one slot.
+2. Save the project, quit the host, and move the bank file somewhere else.
+3. Reopen the project.
+
+*Should:* the patch plays as saved. The bank keeps its saved name, with the renamed slot and the program as saved, and Init presets in the other slots ([banks.md](../interop/banks.md#as-built)). **As built, the editor shows no notice** that the file is missing: the processor records it (`lastBankLoad()`, error "missing"), but the editor reads that record only after a load it started ([found while writing this check](#found-while-writing-the-procedure)). Record what the editor shows. Move the file back afterwards.
+
+### F. The editor
+
+**F1. Resizing** (both).
+1. With the editor open, resize it from the host's window edge (where the host offers one), then from the editor's corner, then with MENU > Size > 75 %, 150 % and 200 %.
+2. Close and reopen the editor.
+
+*Should:* the aspect stays fixed (a band of at most one pixel, in the panel's colour, if the host gives a size off the aspect); the host's window follows the editor's size with MENU > Size; the drawing is sharp at every size; the size holds when the editor is reopened. Record a host that offers no edge, or whose window doesn't follow.
+
+**F2. The popup of 128 and MENU** (both, at 100 % and at 150 %).
+1. Click the program name: the popup of 128 opens. Move the mouse over it, then choose a program.
+2. Open it again and click outside it, on the host.
+3. Open it again and close the plugin window while it is open (the host's close button or shortcut).
+4. Repeat 1–3 with MENU, through its submenus.
+
+*Should:* the popup wears the editor's theme, has four columns of 32, fits on the screen, and stays open while the mouse moves over it; a choice loads that program; a click outside closes it; **closing the plugin window closes the popup**. Record a popup that closes by itself, opens behind the host's window, or stays after the plugin window closes.
+
+**F3. A file chooser** (both).
+1. MENU > Preset > Load...: the system's chooser opens. Choose a preset file.
+2. MENU > Preset > Load... again. While the chooser is open, close the plugin window.
+3. Choose a file in the chooser, or cancel it.
+
+*Should:* (1) the preset loads. (2–3) nothing happens when the chooser is answered after the window has closed, no crash, and the editor reopens normally.
+
+**F4. A file dropped from Finder** (both).
+1. Drag a `.brutalis` preset file from Finder onto the editor.
+2. Drag a `.brutalisbank` bank file onto it.
+
+*Should:* the preset loads into the current slot, and the bank loads, each with its notice on the display line. Record a host that takes the drop itself (making a new track, say).
+
+**F5. The tooltip** (both).
+1. Make a notice the line has to cut: drop a file that isn't a preset onto the editor (any text file, renamed with a long name ending `.brutalis`). The line shows "Not loaded: …" with an ellipsis.
+2. Hover the mouse over the notice on the display line.
+
+*Should:* after a moment the tooltip shows the whole notice, in the editor's theme, at the editor's size (larger at 150 %). It stays inside the editor.
+
+**F6. VoiceOver** (both).
+1. Turn VoiceOver on (Cmd-F5). Move into the plugin window (VO-arrow keys).
+2. Walk through the header, a panel and its knobs. Interact with a knob and change it (VO-Shift-Down to interact, then VO-Up/Down).
+3. Move to MENU and press it (VO-Space).
+
+*Should:* every control is read with its title and value; a knob changes and the new value is read; MENU opens. Record what's silent, misread, or unreachable.
+
+**F7. The clipboard** (AU in each host; also in GarageBand if it's installed).
+1. Note whether the host runs the plugin sandboxed: Activity Monitor, View > Columns > Sandbox, and find the host's process (or the plug-in service it runs AUs in).
+2. In one instance, MENU > Preset > Copy. Paste into TextEdit.
+3. In a second instance, MENU > Preset > Paste.
+4. Copy the text back from TextEdit and paste it into the first instance.
+
+*Should:* TextEdit shows the preset as text; Paste in the other instance loads it; and the text pasted back loads too. Record which host is sandboxed, and any step where Paste says "the clipboard holds no preset".
+
+**F8. A 13" laptop at 100 %** (one host is enough).
+1. On a 13" laptop's built-in display at its default resolution, open the editor at MENU > Size > 100 %, with the keyboard shown.
+
+*Should:* the editor fits on the screen, under the host's bars. The 32 px dials can be read and turned, and the 11 px values can be read at a normal distance. Record anything too small to read or hit.
+
+**F9. The editor's CPU** (both).
+1. One track, the **Pad** patch. Read the host's CPU for the plugin (REAPER: View > Performance Meter, or the FX window's figure; Logic: the CPU meter; Live: the track's CPU meter if shown) and Activity Monitor's figure for the host.
+2. Four cases, 10 s each: the editor closed, at rest; the editor open, at rest; the editor open with an 8-note chord held; and the editor open with lanes moving 8 knobs (draw sweeps on the lanes).
+
+*Should:* the editor adds little at rest; the 2026-12-15 window report measured 0.7 % of a core at rest and 12 % with every row automated ([platforms-and-window.md](platforms-and-window.md), table 8). Record the four figures.
+
+**F10. Keyboard focus** (both).
+1. MENU > Preset > Rename... Type a name including letters the host uses as shortcuts (Space, R, S, M), then Enter.
+
+*Should:* every key goes to the rename box, none to the host (no transport start, no record, no mute), and Enter applies the name. In REAPER, if keys go to the host, record it, then try again with the FX window's "Send all keyboard input to plug-in" on.
+
+### G. The Standalone
+
+**G1. Launch and settings.**
+1. Open `Brutalis.app` from `build/relwithdebinfo/plugin/brutalis_artefacts/RelWithDebInfo/Standalone`. Options > Audio/MIDI Settings: choose an output device and a MIDI input.
+2. Play the on-screen keyboard. Play the MIDI input.
+
+*Should:* sound from both, the Voices readout counting.
+
+**G2. The keyboard against a host's MIDI.**
+1. Enable the IAC Driver bus in Audio MIDI Setup. In the Standalone, choose it as a MIDI input.
+2. Send a held chord from REAPER to the IAC bus. Play other notes on the on-screen keyboard at the same time.
+
+*Should:* both play together; the on-screen keyboard lights only its own keys, not the host's (as built: [editor.md](../gui/editor.md#what-this-pushes-on)).
+
+**G3. Quitting.**
+1. Edit the patch and set the editor to 125 %. Quit with Cmd-Q. Relaunch.
+2. Edit again. Quit by closing the window. Relaunch.
+
+*Should:* each relaunch restores the edited patch, the size, and the audio and MIDI settings.
+
+## The results
+
+Fill in one table per host from the procedure's codes, with notes by check number under it.
+
+### REAPER
+
+Setup: macOS —; Mac —; REAPER —; commit —.
+
+| Check | VST3 | AU | | Check | VST3 | AU |
+|---|---|---|---|---|---|---|
+| A1 scan | | | | D4 Insert, Delete | | |
+| A2 load, play | | | | D5 MIDI program change | | |
+| A3 editor while playing | | | | D6 offline bounce, programs | | |
+| A4 two instances | | | | E1 reopened | | |
+| A5 rebuilt, same version | | | | E2 editor open, closed | | |
+| A6 removed while playing | | | | E3 duplicate | | |
+| B1 bounce's end | | | | E4 bank file missing | | |
+| B2 freeze | | | | F1 resizing | | |
+| B3 Init's tail | | | | F2 popups, 100 % / 150 % | | |
+| C1 default CC | | | | F3 file chooser | | |
+| C2 learned CC | | | | F4 drop from Finder | | |
+| C3 program change recorded | | | | F5 tooltip | | |
+| C4 AmpEnv link | | | | F6 VoiceOver | | |
+| D1 program menu | | | | F7 clipboard | n/a | |
+| D2 host's selection | | | | F9 editor's CPU | | |
+| D3 names after bank load | | | | F10 keyboard focus | | |
+
+Notes: none yet.
+
+### Logic Pro
+
+Setup: macOS —; Mac —; Logic Pro —; commit —.
+
+| Check | AU | | Check | AU |
+|---|---|---|---|---|
+| A1 scan | | | D4 Insert, Delete | |
+| A2 load, play | | | D5 MIDI program change | |
+| A3 editor while playing | | | D6 offline bounce, programs | |
+| A4 two instances | | | E1 reopened | |
+| A5 rebuilt, same version | | | E2 editor open, closed | |
+| A6 removed while playing | | | E3 duplicate | |
+| B1 bounce's end | | | E4 bank file missing | |
+| B2 freeze | | | F1 resizing | |
+| B3 Init's tail | | | F2 popups, 100 % / 150 % | |
+| C1 default CC | | | F3 file chooser | |
+| C2 learned CC | | | F4 drop from Finder | |
+| C3 program change recorded | | | F5 tooltip | |
+| C4 AmpEnv link | | | F6 VoiceOver | |
+| D1 program menu | | | F7 clipboard | |
+| D2 host's selection | | | F9 editor's CPU | |
+| D3 names after bank load | | | F10 keyboard focus | |
+
+Notes: none yet.
+
+### Ableton Live
+
+Setup: macOS —; Mac —; Live —; commit —.
+
+| Check | VST3 | AU | | Check | VST3 | AU |
+|---|---|---|---|---|---|---|
+| A1 scan | | | | D4 Insert, Delete | | |
+| A2 load, play | | | | D5 MIDI program change | | |
+| A3 editor while playing | | | | D6 offline bounce, programs | | |
+| A4 two instances | | | | E1 reopened | | |
+| A5 rebuilt, same version | | | | E2 editor open, closed | | |
+| A6 removed while playing | | | | E3 duplicate | | |
+| B1 bounce's end | | | | E4 bank file missing | | |
+| B2 freeze | | | | F1 resizing | | |
+| B3 Init's tail | | | | F2 popups, 100 % / 150 % | | |
+| C1 default CC | | | | F3 file chooser | | |
+| C2 learned CC | | | | F4 drop from Finder | | |
+| C3 program change recorded | | | | F5 tooltip | | |
+| C4 AmpEnv link | | | | F6 VoiceOver | | |
+| C5 lane taken over | | | | F7 clipboard | n/a | |
+| D1 program menu | | | | F9 editor's CPU | | |
+| D2 host's selection | | | | F10 keyboard focus | | |
+| D3 names after bank load | | | | | | |
+
+Notes: none yet.
+
+### The Standalone and the laptop
+
+Setup: macOS —; Mac —; commit —.
+
+| Check | Result |
+|---|---|
+| G1 launch and settings | |
+| G2 keyboard against a host's MIDI | |
+| G3 quitting | |
+| F8 13" laptop at 100 % (host: —) | |
+
+Notes: none yet.
+
+## Not yet seen
+
+No Windows or Linux host is checked by hand (the project owner's scope, 2026-12-14). Version CI builds every format on both and runs every test and pluginval there, but these remain unseen, and are recorded as such:
+
+- **Windows at 125 % and 150 % display scaling**, and the editor's size at each ([resizing.md](../gui/resizing.md#what-this-pushes-on)).
+- **A plug-in window on Windows:** its popups and menus over a host's floating window ([browser.md](../gui/browser.md#what-this-pushes-on)).
+- **File managers other than Finder:** a file dropped from Explorer or from a Linux file manager.
+- **Cubase and Bitwig:** their program menus, what they do with a MIDI program change, and whether they re-read program names after Insert and Delete ([program-change.md](../interop/program-change.md#what-this-pushes-on), [preset-actions.md](../interop/preset-actions.md#what-this-pushes-on)).
+
+## What a check by hand can't see
+
+- **The thread a host restores on.** A restore allocates and takes 1.6–2.0 ms ([validators-and-state.md](validators-and-state.md), recommendation 6). VST3 forbids a restore on the audio thread and no known host does it, but nothing on the screen shows which thread a host uses. Seeing it would take an instrumented build, which this procedure doesn't use.
+- **How late a lane is to the sample.** C1–C4 record whether a lane is written and roughly how late it starts. The plugin's side of that (up to a 33 ms tick) is measured in the interop tests.
+- **The render factor in a bounce.** That a bounce reaches the render oversampling setting is checked through both formats by `contract:VST3` and `contract:AU` ([host-contract.md](host-contract.md#the-contract-hosts)). It isn't audible enough to check by ear.
+
+## Found while writing the procedure
+
+Each check's "should" was read against the code as built. One didn't hold:
+
+- **A restore that finds its bank file missing tells no one.** The decided behaviour ([banks.md](../interop/banks.md#recommendations), recommendation 6) restores the session's slots over a bank of Init presets under the saved name, "reported". The processor does it, and records the report (`PluginProcessor::lastBankLoad()`: not found, error "missing"; [bank_test.cpp](../../tests/plugin/bank_test.cpp) checks it). The editor turns a report into a notice ("Bank not loaded: … (not found)", `bankNotice()` in [browser.cpp](../../plugin/source/browser.cpp)) only after a load the editor started itself, and nothing else reads `lastBankLoad()`. So a user who reopens a project whose bank file has moved sees the bank's saved name and isn't told that every slot the session didn't hold is now Init. E4 records what each host shows. The fix, if the project owner wants one, is small: the editor shows the last bank report's notice when it opens after a restore that didn't find its file, with a headless test.
+
+## What happens next
+
+1. The project owner runs the procedure and reports, by check number, what each host did.
+2. The results go into the tables above, each difference with a note: the host's policy (recorded, no change), or the plugin's (a fix).
+3. Each fix is built test first where a test can reach it (the probe hosts, the `window` tests, or the headless editor tests), with the test run against a deliberate break to prove it can fail. Its check is then run again in every host where it failed.
+4. The task is done when every check is ok, n/a, or a difference recorded as the host's.
+
+## References
+
+- Steinberg, [VST 3 Developer Portal: Parameters and Automation](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/Parameters+Automation/Index.html).
+- Apple, [Audio Unit Programming Guide](https://developer.apple.com/library/archive/documentation/MusicAudio/Conceptual/AudioUnitProgrammingGuide/).
+- Cockos, [REAPER User Guide](https://www.reaper.fm/userguide.php): automation modes, rendering, freezing, plug-in settings.
+- Apple, [Logic Pro User Guide](https://support.apple.com/guide/logicpro/welcome/mac): automation modes, bouncing, the Plug-in Manager.
+- Ableton, [Live Reference Manual](https://www.ableton.com/en/manual/welcome-to-live/): automation and Re-Enable Automation, Freeze, plug-in settings.
+- The hand-offs this task absorbs: [PLAN.md](../../PLAN.md), M1.12 task 4.
