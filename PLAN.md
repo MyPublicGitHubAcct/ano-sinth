@@ -1954,7 +1954,7 @@ Candidates. Choose and order them once Phase 1 is complete.
 
 - **Waveforms:** add waveforms like those in the Korg DW8000 and Ensoniq ESQ1, and different types of noise.
 - **Filters:** multimode SVF (with notch and peak), diode ladder, Sallen-Key/MS-20 style, comb, formant/vowel; **serial and parallel filter routing** (a known Sylenth1 gap).
-- **Synthesis:** hard sync, ring mod, FM/PM between oscillators, true PWM, sub-oscillator, wavetable oscillator, sample oscillator, additive.
+- **Synthesis:** hard sync, ring mod, FM/PM between oscillators, true PWM, sub-oscillator, wavetable oscillator, sample oscillator, vector synthesis oscillator, additive oscillator.
 - **Modulation:** full mod matrix, more envelopes and LFOs, MSEG or drawable envelopes, MPE support.
 - **Effects:** more distortion models, multiband compressor, limiter, algorithmic reverb variants (plate, shimmer), filter effects, reorderable effects chain. *From M1.7 task 8 (2026-12-03): a new effect is a type meeting `ChainEffect`, added to a `BasicEffectsChain`'s list; a reorderable chain needs the order as data (type-erased slots measured the same CPU, [effects-chain.md](docs/dsp/effects-chain.md)).*
 
