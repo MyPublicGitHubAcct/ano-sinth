@@ -349,13 +349,51 @@ The plugin offers its 512 slots to the host as programs (VST3's program list; AU
 
 *Should:* each relaunch restores the edited patch, the size, and the audio and MIDI settings.
 
+## Running REAPER by script
+
+Most of REAPER's checks above were run by script on the development Mac (2026-12-22), and the reusable part is in [tools/host-checks/](../../tools/host-checks/). The per-check scripts were one-offs and aren't kept: a new check is a few lines of Lua sent to the command server. This doesn't replace the procedure. A drag, the tooltip, VoiceOver, keyboard focus and a Finder drop still need a person, and nothing here runs in `tools/check.sh` or CI, because it needs REAPER, a desktop and the Accessibility permission.
+
+**The parts:**
+
+- [reaper/run.sh](../../tools/host-checks/reaper/run.sh) starts REAPER with a resource folder of its own (`build/host-checks/reaper/res`), never the user's. It copies only the licence and the audio device's settings from the user's REAPER, and points REAPER's VST3 path at the `relwithdebinfo` build. It turns off REAPER's version check (`verchk=0`). `run.sh script.lua` runs one ReaScript and waits for REAPER to quit; the script finds its folders in `HOST_CHECKS_WORK` and `HOST_CHECKS_LIB` (`local L = dofile(os.getenv("HOST_CHECKS_LIB") .. "/lib.lua")`). `run.sh serve` starts the command server.
+- [reaper/serve.lua](../../tools/host-checks/reaper/serve.lua) and [reaper/cmd.sh](../../tools/host-checks/reaper/cmd.sh), the command server: REAPER stays open, and each `cmd.sh` sends a piece of Lua that runs in REAPER and prints what it wrote. A command may return a number of seconds; the server then waits without blocking REAPER (playback, the editor's timer) before running `G.after` and answering. `G.quit = true` saves the project as `work/last.rpp` and reopens it, so REAPER quits without asking to save. That is how a check plays a passage and then reads the lanes, while an accessibility tool reads the editor in the meantime.
+- [reaper/lib.lua](../../tools/host-checks/reaper/lib.lua), the helpers: a track with Brutalis (`track_with`, the format from `BRUTALIS_KIND`), parameters by name (`set`, `get`), MIDI items with notes, CCs and program changes, a program selected and its load taken, a render of the master with REAPER's tail on or off, a recorder track for a real-time pass, and the procedure's Long tail patch.
+- [ax/](../../tools/host-checks/ax/), five Swift tools built by `ax/build.sh` into `build/host-checks/ax/`: `axtree` prints a window's accessibility tree with each element's frame; `axpress` acts on an element found by its title or description (press, increment, set, get); `axact` and `axpoint` act on, or read repeatedly, the element at a screen point; `keypid` sends one key to one process. They read the editor through the accessibility handlers it already has: every control's title and value, the display line's notice.
+
+**A session:**
+
+```sh
+tools/host-checks/ax/build.sh                      # once
+BRUTALIS_KIND=VST3 tools/host-checks/reaper/run.sh serve &
+tools/host-checks/reaper/cmd.sh - <<'LUA'
+G.tr, G.fx = L.track_with(nil, "one")
+L.put("Filter A Cutoff", select(2, L.get(G.tr, G.fx, "Filter A Cutoff")))
+reaper.TrackFX_Show(G.tr, G.fx, 3)                 -- open the editor
+LUA
+ax=build/host-checks/ax
+$ax/axtree "$(pgrep -x REAPER)" Brutalis 3 | grep "Filter A Cutoff"
+tools/host-checks/reaper/cmd.sh - <<< 'G.quit = true'
+```
+
+For the AU, install the build first ([before you start](#before-you-start), step 3), since REAPER finds an AU only where macOS does, and set `BRUTALIS_KIND=AU`.
+
+**Cautions:**
+
+- **Keep everything REAPER writes under `build/`.** Its plug-in cache, its project files and a plug-in's state chunk hold the identity codes in hex. The helpers never print a chunk or a class ID; a script that reads either must not print it.
+- **An accessibility action is an instant gesture.** It can't stand in for a held drag (C4 step 4).
+- **Read the accessibility API directly.** System Events (AppleScript, JXA) can return stale values, and it took about a minute to find one element in the editor's tree.
+- **A selection is a load the next block takes.** Wait for a block after `TrackFX_SetPresetByIndex` before writing a parameter, or the load overwrites it (`L.select` waits).
+- **A fresh instance has drift at 1.5 cents, with its own seed.** Two instances never render alike; set Drift to 0 (MENU > Settings) before comparing a real-time pass with a render (D6).
+- **With an evaluation licence, REAPER opens its About window at start.** It doesn't block a script; leave it.
+- **Find REAPER's process with `pgrep -x REAPER`.** `pgrep -f` also matches the shells that started it.
+
 ## The results
 
 Fill in one table per host from the procedure's codes, with notes by check number under it.
 
 ### REAPER
 
-Setup: macOS 27.0.1 in a virtual machine; Apple silicon; REAPER 7.82 (arm64, evaluation licence); commit 58cd4e9, with the line's description fixed ([found while running it](#found-while-running-it-in-reaper)). Run on 2026-12-22. REAPER was scripted (ReaScript, with its own resource folder), and the editor was read and pressed through the macOS accessibility API, so most checks were measured, not looked at. The checks marked **to do** need a hand on the mouse, an ear, or a rebuild; the project owner runs them on this Mac.
+Setup: macOS 27.0.1 in a virtual machine; Apple silicon; REAPER 7.82 (arm64, evaluation licence); commit 58cd4e9, with the line's description fixed ([found while running it](#found-while-running-it-in-reaper)). Run on 2026-12-22. REAPER was scripted (ReaScript, with its own resource folder), and the editor was read and pressed through the macOS accessibility API, so most checks were measured, not looked at ([running REAPER by script](#running-reaper-by-script)). The checks marked **to do** need a hand on the mouse, an ear, or a rebuild; the project owner runs them on this Mac.
 
 | Check | VST3 | AU | | Check | VST3 | AU |
 |---|---|---|---|---|---|---|

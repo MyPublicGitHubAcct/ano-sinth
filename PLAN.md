@@ -1933,6 +1933,7 @@ The plugin as hosts meet it: what it tells a host (its latency, its tail, its bu
     - **for the project owner:** a VST3's CC moves are recorded only while its window is open (C1; the AU records either way); a VST3's program change lands 0.2–0.4 s late, and differently, in an offline render (D6), because REAPER makes its own selection (D5); the AU is exact in both;
     - the host's policy, recorded: REAPER reads no tail (B1, B2); its program names stay stale after a bank load, Insert or Delete until the next change (VST3) or for good (AU), the documented gap (D3, D4);
     - the procedure gave a new instance's drift as 0; it is 1.5 cents.
+    - the scripts' reusable core kept in `tools/host-checks/` (the project owner's choice: the runner, the library, the command server and the accessibility tools, not the one-off scripts per check; [running REAPER by script](docs/plugin/host-checks.md#running-reaper-by-script)).
 
     **Next:** the project owner runs what is left in REAPER, and Logic Pro, Live and the Standalone on the other Mac, and reports by check number; the owner decides C1 and D6; every failure becomes a fix, test first, and its check is run again.
 

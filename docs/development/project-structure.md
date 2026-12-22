@@ -13,7 +13,7 @@ libs/interop/          anoesis_interop JUCE module: reusable plugin glue
 plugin/                the Brutalis plugin: product-specific
 rack/                  (planned, Phase 5, after Phase 2) VCV Rack 2 modules wrapping libs/dsp: product-specific
 tests/<lib>/           one Catch2 executable per library, mirroring the tree
-tools/                 format, tidy, identity-leak check, git hooks
+tools/                 format, tidy, identity-leak check, git hooks; host-checks/ (REAPER by script, macOS accessibility tools)
 docs/                  these write-ups
 ```
 
