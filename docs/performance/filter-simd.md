@@ -5,9 +5,10 @@ Phase 3's first item, brought forward on 2026-12-24. This page covers:
 - what a SIMD lane, a mask and a fused multiply-add are, and why a lane solve can still be bit for bit the scalar one;
 - how many Newton iterations the filter really takes;
 - the candidates, measured;
-- the recommendations for the project owner.
+- the recommendations for the project owner;
+- the library as built, its tests and what it measured.
 
-**Status:** stage 1 (2026-12-24): the prototype, its tests, its report and its benchmark, all in `tests/`; no library code. The project owner chose every recommendation on 2026-12-24 ([the decision](#the-project-owners-decision-2026-12-24)). **Next:** stage 2 builds it in `libs/dsp`.
+**Status:** stage 1 (2026-12-24): the prototype, its tests, its report and its benchmark, all in `tests/`; no library code. The project owner chose every recommendation on 2026-12-24 ([the decision](#the-project-owners-decision-2026-12-24)). Stage 2 (2026-12-25) built it in `libs/dsp` ([as built](#as-built)): every golden render unchanged to the bit, a stereo voice's two filters 3.1× cheaper. **Next:** Logic Pro's checks again on this build (M1.12 task 4).
 
 ## Why now
 
@@ -219,6 +220,8 @@ The project owner chose every recommendation (Decisions log):
 
 ## What stage 2 needs
 
+*All done on 2026-12-25 ([as built](#as-built)); the prototype is kept in `tests/` as the report's and the benchmark's candidates.*
+
 - **`core/simd.hpp`**, test first: each backend's operations against scalar arithmetic, `mulAdd` fused exactly when the scalar build fuses, the portable backend compiled and tested on every target beside the native one.
 - **`LadderSolver::solveLanes()`**, test first: every lane LadderSolver's `solve()` to the bit, the fallback lane included, on both saturators and both backends.
 - **`processFilters()` and what `LadderFilter` exposes for it**, test first: two filters processed together equal to the bit two processed alone, every case of the prototype's test.
@@ -226,6 +229,87 @@ The project owner chose every recommendation (Decisions log):
 - **Each check made to fail first** by a deliberate break, the four of stage 1 included.
 - **Docs:** this page as built; [engine-baselines.md](engine-baselines.md) and [baselines.md](baselines.md); the component how-to's pitfall of a break not caught until the test was strengthened; [filters.md](../dsp/filters.md) and [voice-architecture.md](../dsp/voice-architecture.md) where they describe the solve and the voice's calls.
 - **The prototype** retired from `tests/` once the library's tests cover it, or kept as the report's and benchmark's candidates.
+
+## As built
+
+Stage 2 (2026-12-25) built the decision test first. The tests were written against the API before it existed, and failed to build; the library then went in.
+
+### The code
+
+- **[core/simd.hpp](../../libs/dsp/include/anoesis/dsp/core/simd.hpp)** (`anoesis::dsp::simd`): the prototype's lane layer, unchanged in substance. `simd::Floats` and `simd::Mask` are the native backend (NEON on AArch64, SSE2 on x86-64, the portable one elsewhere); `simd::portable::Floats` is always there. The `simd::Lanes` concept names the two types, so code written over a `V` takes either and nothing else; `simd::MaskOf<V>` is a comparison's type; `simd::hasNative` says whether the native backend is SIMD; `simd::lane()` and `withLane()` read and set one lane, for the fallbacks and the tests. `native::fused` is true only for Clang on AArch64.
+- **[fast_math.hpp](../../libs/dsp/include/anoesis/dsp/math/fast_math.hpp)**: `fastTanh(V)` for a `simd::Lanes` V, beside `fastTanh(float)` so the two stay in step.
+- **[ladder_solver.hpp](../../libs/dsp/include/anoesis/dsp/filters/ladder_solver.hpp)**:
+  - each saturator's `value`, `slope` and `secant` gain lane overloads, so the solve is written once over `Sat` for both forms;
+  - `LadderLaneState<V>` and `LadderLaneSolution<V>`, with `laneState()` and `setLaneState()`;
+  - `LadderSolver::solveLanes<Sat>(state, x, g, k, out)`: a non-finite x taken as 0, masked Newton over the lanes (private `newtonLanes()`, the scalar `newton()` operation for operation), then `solveNested()` for each lane that didn't converge. It returns the lanes that fell back, as bits.
+- **[ladder_filter.hpp](../../libs/dsp/include/anoesis/dsp/filters/ladder_filter.hpp)**:
+  - `LadderFilter`'s public API is unchanged. `process()` now fills a run's controls once (`fillRun()`: g, k, the drive and the tap mix for each sample) and solves each channel through them (`solveChannel()`), the same arithmetic as before;
+  - **`processFilters<V = simd::Floats>(a, blockA, b, blockB)`**, a friend: a null block or a bypassed filter is not processed; runs end at the nearer of the two filters' grid points, so each keeps its own grid; the channels go into lanes (a's in 0 and 1, b's in 2 and 3) when there are at least two (`minLanes`), else the scalar `solveChannel()`; two filters with different Warm Drive each solve their own lanes; blocks of different lengths have the longer's rest processed alone.
+- **[voice.hpp](../../libs/dsp/include/anoesis/dsp/voice/voice.hpp)**: the voice builds both filters' inputs, calls `processFilters()` once, then adds A's output and B's into `out` in that order, as before ([voice-architecture.md](../dsp/voice-architecture.md#the-class)).
+
+### The tests
+
+- [simd_test.cpp](../../tests/dsp/core/simd_test.cpp), tag `[simd]`, on both backends: every arithmetic operation, `abs`, `copySign` and `-x` against the scalar operation in each lane, to the bit, on 3,000 quads of operands from 2⁻²⁰ to 2²⁰ with zeros, infinities, NaN, the smallest normal and a denormal; **`mulAdd()` and `negMulAdd()` against the scalar expressions `(a * b) + c` and `c - (a * b)` as this build compiles them**, so a backend that fuses where the compiler doesn't, or the reverse, fails; the comparisons (NaN false, −0 equal to 0), the masks, `select`, `any`, `bits`; the truncation and 2^n over fastTanh's range; load, store, splat and lane access; and that AArch64 and x86-64 have a native backend, and that only Clang on AArch64 fuses.
+- [fast_math_test.cpp](../../tests/dsp/math/fast_math_test.cpp): `fastTanh` over lanes is the scalar function to the bit on 200,000 values, on both backends.
+- [ladder_lanes_test.cpp](../../tests/dsp/filters/ladder_lanes_test.cpp), on both backends:
+  - **`solveLanes()` is `solve()` to the bit** in every lane, solution and state, and falls back exactly where `solve()` does: 20,000 random cases of four lanes per saturator, a quarter heavy enough to reach the nested solve (over 100 lanes do), NaN and ±inf inputs included;
+  - **`processFilters()` is each filter's own `process()` to the bit**: the prototype's events, plus an eighth where the two filters' Warm Drive differs; at 44.1 and 96 kHz, stereo and mono, both filters or A alone, blocks of 4,096, 37 and 1;
+  - `skip()` between calls keeps each filter on its own grid (B skipped 45 samples at a time, then its modulation changed);
+  - blocks of different lengths; neither filter, or both bypassed, changes nothing; nothing allocates.
+- **The golden renders** ([golden-renders.md](../dsp/golden-renders.md)) are unchanged: their SHA-256 hashes on macOS, 66 render cases. The voice's output through the lanes is what it was.
+
+Eight deliberate breaks of the library, each run alone and reverted (`[simd]` cases, or the golden renders for the voice):
+
+| Break | Caught |
+|---|---|
+| `native::fused` false: NEON never fuses | 7 of 18 cases failed |
+| No mask: converged lanes step on | 5 failed |
+| No nested solve: Newton's last iterate kept where it didn't converge | 3 failed |
+| Each run ended at filter A's grid point only (stage 1's missed break) | 1 failed |
+| The tap mix's first product unfused | 1 failed |
+| Two filters with different Warm Drive in one solve | 1 failed |
+| The longer block's rest left unfiltered | 1 failed |
+| The voice passes filter B no block | 27 of 40 golden cases failed |
+
+A minimum of one lane instead of two changes no output, only the speed, so no exactness test can catch it; the benchmark's "one mono filter" row shows it.
+
+### What it measured
+
+The machine was much slower on 2026-12-25 than at stage 1, and its speed changed from minute to minute: with nothing of this project running, the kernel took 75% of the CPU and VS Code's processes about 1.3 cores. Within one benchmark the samples were steady, but `LadderFilter` today took 772 µs at its fastest, against 380.5 at stage 1, and up to 3.5 times that in other runs. So the absolute numbers below aren't comparable with stage 1's; the ratios are, as each pair was measured close together. Each row is its fastest of five runs (interference only adds time).
+
+µs for a host block of 512 at 2× (1,024 samples at 96 kHz), the pad's inputs, `tools/bench.sh "[ladder-lanes]"`'s cases:
+
+| Case | `LadderFilter` alone | `processFilters()` as built | Speed-up | Stage 1's candidate |
+|---|---:|---:|---:|---:|
+| A voice's 2 stereo filters, Warm on | 771.9 | **248.1** | **3.11×** | 2.98× |
+| … Warm off | 517.3 | 197.9 | 2.61× | 3.02× |
+| A mono voice's 2 filters (2 lanes) | 573.0 | 333.1 | 1.72× | 1.64× |
+| One stereo filter (2 lanes) | 562.9 | 329.6 | 1.71× | 1.68× (stereo layout) |
+| One mono filter (the scalar solve) | 272.9 | 279.5 | 0.98× | 0.98× |
+| 16 voices × 2 stereo filters | 18,759 | **6,341** | **2.96×** | 3.01× |
+
+- **As built is the prototype's speed, or a little better**: 248.1 against the candidate's 253.3 in the same runs, and 6,341 against 7,348 for 16 voices. Why 16 voices gain more wasn't measured; on a machine this unsteady it may be noise.
+- **The ratios are stage 1's**, within the noise of a machine this unsteady (Warm off reads 2.61×; stage 1 measured 3.02×).
+
+**The engine, before and after.** The decision commit's `anoesis_render_tests` was built out of tree (from `git archive`, in a scratch folder) and run against this stage's, alternating, three times each, `[engine-patches]`; each row is its fastest run. The first set ran in a quiet spell: its "before" column is within 4% of the [tracked baselines](engine-baselines.md#the-baselines-as-built). The second set, after the control runs moved into the filters (below), ran while the machine was 2.4× slower; its ratios agree with the first's to within 0.02 on every patch with two filters.
+
+µs a stereo block of 512 at 48 kHz, 2×, keys held; % of a core is of the block's 10,667 µs:
+
+| Patch | Before | After | After / before | Second set |
+|---|---:|---:|---:|---:|
+| `pad` | 10,340 (96.9%) | **4,637 (43.5%)** | **0.45** | 0.47 |
+| `modulation` | 8,475 (79.5%) | **3,434 (32.2%)** | **0.41** | 0.43 |
+| `everything` | 15,028 (140.9%) | **8,044 (75.4%)** | **0.54** | 0.56 |
+| `init` | 2,036 (19.1%) | 2,068 (19.4%) | 1.02 | 1.06 |
+| `effects` | 984 (9.2%) | 1,013 (9.5%) | 1.03 | 1.06 |
+| `arp-bass` | 157 (1.5%) | 166 (1.6%) | 1.06 | 1.00 |
+| `init-patch` | 418 (3.9%) | 423 (4.0%) | 1.01 | 1.00 |
+
+- **The pad's cost more than halves**: 43.5% of a core at 2×, a pad voice 289 µs. Phase 3's target is 32% (213 µs a voice); the unison oscillators, the next item, are for the rest. `modulation` is at its 26% target's doorstep (32.2%), and `everything` falls from 141% to 75% (target 45%).
+- **The patches with one filter on a mono voice** (`init`, `arp-bass`, `effects`, `init-patch`) take the scalar solve, as decided. The first set read them 1–6% slower. That set ran before the fix below, and the second set reads them from 0% to 6% slower, while rows that run no filter at all differ by up to 22% there, so neither set resolves a few percent. A closer test did: a standalone program built against each commit's headers, calling one mono filter 32 samples at a time as the voice does, ten runs each alternating. Old 233.2 µs, new 233.9 (+0.3%, within the spread of runs). A stereo voice's two filters there: 909 against 260 µs (3.5×).
+- **What the build changed for it.** `processFilters()` first kept its two runs of controls (1 KB each) on the stack, value-initialised on every call, and the voice calls it every 32 samples or fewer. They now live in each filter (`scratch`), as the prototype's pair kept its own; `process()` uses it too.
+- **In Logic**, the render thread was busy 66% of the time on the pad. At 0.45 of the cost it should be near 30%.
+- **A debug build pays instead.** Unoptimised, each lane operation is a call with its operands on the stack, so the lane solve is **1.84× slower** than the scalar one at -O0 (the standalone program: a stereo voice's two filters 16,900 µs against 9,200; one mono filter unchanged). Forcing the operations inline made it worse (19,300), so they are left as they are. The test that renders every benchmark patch at both factors in a debug build ("Each benchmark patch plays what it says, without clipping") then took 567 s against CTest's 600 s limit on the slow machine, and timed out in the gate. It is now two cases, at 1× and at 2× (206 s and 359 s), with the same checks.
 
 ## What this pushes on
 

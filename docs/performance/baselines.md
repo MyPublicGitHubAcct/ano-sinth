@@ -6,6 +6,45 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-25: Phase 3's first item, stage 2: the ladder filter's solve in SIMD lanes as built
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; RelWithDebInfo, commit 5943a11 (before) against 5943a11 plus this stage (after). **The machine was unsteady**: the same benchmark varied up to 3.5× between runs, with the kernel taking 75% of the CPU and the load average up to 128 with nothing of this project running. So the rows are each the fastest of several runs, and only the pairs measured together are compared ([filter-simd.md](filter-simd.md#what-it-measured)).
+- **The engine:** the decision commit's `anoesis_render_tests` built out of tree, run alternately with this stage's, `[engine-patches]` three times each. The first set, in a quiet spell (its before column within 4% of 2026-12-05's), µs a block of 512 at 48 kHz:
+
+| Row | Before | After | After / before |
+|---|---:|---:|---:|
+| pad, 16 keys, 1x | 5,629 | 2,471 | 0.44 |
+| pad, 16 keys, 2x | 10,340 | 4,637 | 0.45 |
+| pad, 1 keys, 2x | 584 | 278 | 0.48 |
+| modulation, 16 keys, 1x | 4,693 | 1,948 | 0.42 |
+| modulation, 16 keys, 2x | 8,475 | 3,434 | 0.41 |
+| everything, 16 keys, 1x | 9,097 | 5,279 | 0.58 |
+| everything, 16 keys, 2x | 15,028 | 8,044 | 0.54 |
+| init, 16 keys, 2x | 2,036 | 2,068 | 1.02 |
+| effects, 4 keys, 2x | 984 | 1,013 | 1.03 |
+| arp-bass, 3 keys, 2x | 157 | 166 | 1.06 |
+| init-patch, 16 keys, 2x | 418 | 423 | 1.01 |
+
+  The second set, after the control runs moved into the filters, with the machine 2.4× slower: pad 0.47, modulation 0.43, everything 0.56, and the one-filter rows from 1.00 to 1.06 (rows that run no filter differed by up to 22%). A standalone program, one mono filter called 32 samples at a time as the voice does, built against each commit's headers, ten alternating runs: 233.2 against 233.9 µs per 1,024 samples (+0.3%); a stereo voice's two filters, 909.1 against 260.2 (0.29).
+- **The lanes** (`tools/bench.sh "[ladder-lanes]"`'s cases, five runs, each row's fastest), µs for 1,024 samples at 96 kHz:
+
+| Benchmark | µs |
+|---|---:|
+| a voice's 2 stereo filters, LadderFilter alone, Warm on | 771.9 |
+| a voice's 2 stereo filters, processFilters() as built, Warm on | 248.1 |
+| a voice's 2 stereo filters, LadderFilter alone, Warm off | 517.3 |
+| a voice's 2 stereo filters, processFilters() as built, Warm off | 197.9 |
+| a mono voice's 2 filters, LadderFilter alone | 573.0 |
+| a mono voice's 2 filters, processFilters() as built | 333.1 |
+| one stereo filter, LadderFilter alone | 562.9 |
+| one stereo filter, processFilters() as built | 329.6 |
+| one mono filter, LadderFilter alone | 272.9 |
+| one mono filter, processFilters() as built | 279.5 |
+| 16 voices x 2 stereo filters, LadderFilter alone | 18,759.3 |
+| 16 voices x 2 stereo filters, processFilters() as built | 6,340.8 |
+
+  `LadderFilter` alone is 2× stage 1's figure (380.5) at its fastest: the machine, not the code (the same rows of the prototype moved alike).
+
 ## 2026-12-24: Phase 3's first item, stage 1: the ladder filter's solve in SIMD lanes (the `lanes:` rows)
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; RelWithDebInfo, commit c44c833 (modified: the stage). `tools/bench.sh "[ladder-lanes]"`, 100 samples per benchmark, one run.

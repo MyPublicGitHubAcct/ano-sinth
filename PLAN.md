@@ -1948,7 +1948,7 @@ The plugin as hosts meet it: what it tells a host (its latency, its tail, its bu
     - Logic runs Brutalis out of process, in `AUHostingServiceXPC_arrow`, and its meter counts only its own threads;
     - the thread rendering Brutalis was busy 66% of the time, 82% of it in the ladder filter's Newton solve, never waiting on a lock.
 
-    The plugin was out of CPU at a 128-sample deadline. The project owner chose to **bring Phase 3's first item forward** (Decisions log), over a lighter factory Pad or a 1× real-time default. **Next:** the Logic checks run again on that work's build, and the Pad's load at 128 samples recorded.
+    The plugin was out of CPU at a 128-sample deadline. The project owner chose to **bring Phase 3's first item forward** (Decisions log), over a lighter factory Pad or a 1× real-time default. **Next:** the Logic checks run again on that work's build, and the Pad's load at 128 samples recorded. *That work is built (2026-12-25, [as built](docs/performance/filter-simd.md#as-built)): the pad at 2× from 96.9% of a core to 43.5% here, so the render thread should fall from 66% busy to about 30%.*
 
 **Docs:** the plugin's contract with the host and the host checks in `docs/plugin/`; [plugin-validation.md](docs/development/plugin-validation.md) for Steinberg's validator and the state round trips; [ci.md](docs/development/ci.md) for the version run; the validation how-to guide (`docs/how-to/validation.md`).
 
@@ -1984,7 +1984,7 @@ The baselines come from M1.0 and M1.8 benchmarks. **The engine's baselines** (M1
 
 **Targets** (decided 2026-12-05), on the baselines' machine at 2×: every voice row three times cheaper, and nothing slower. `everything` from 135.7% of a core to under 45%; `pad` from 95.9% to under 32% (a pad voice from 638 to under 213 µs); `modulation` from 77.0% to under 26%; `init`, `arp-bass`, `effects` and the effects no slower.
 
-- [~] **First: the ladder filter's Newton solve** (decided 2026-12-05): 67% of `everything` and 83% of `modulation` at 2× ([the profile](docs/performance/engine-baselines.md#3-the-profile)). In order:
+- [x] **First: the ladder filter's Newton solve** (decided 2026-12-05): 67% of `everything` and 83% of `modulation` at 2× ([the profile](docs/performance/engine-baselines.md#3-the-profile)). In order:
   1. count Newton's iterations per sample on each patch (`LadderSolveStats`);
   2. SIMD across a voice's four filter channels (two parts × stereo), or across voices, the scalar code kept as the fallback and the reference;
   3. ~~fewer iterations: a better first guess where the input moves fast.~~ Dropped (2026-12-24): today's first guess is already at the floor ([filter-simd.md](docs/performance/filter-simd.md#measurements)).
@@ -2005,6 +2005,8 @@ The baselines come from M1.0 and M1.8 benchmarks. **The engine's baselines** (M1
   Recommended: **the voice layout** (a voice's two filters × two channels in one solve; across voices later, measured after the oscillators); **the native backend with the portable one as the fallback**; **masked convergence**, so no golden render changes; **two lanes at least**; **today's first guess kept and step 3 dropped**; **`core/simd.hpp`, `LadderSolver::solveLanes()`, and a free function that solves two `LadderFilter`s together**, the voice calling it once both inputs are built.
 
   *Decided (2026-12-24): the project owner chose every recommendation* (Decisions log; [the decision](docs/performance/filter-simd.md#the-project-owners-decision-2026-12-24)): the voice layout; NEON and SSE2 with the portable backend as the fallback; masked convergence, every golden hash unchanged; two lanes at least; today's first guess kept and **step 3 dropped**; `core/simd.hpp`, `LadderSolver::solveLanes()` and a free `processFilters()` that the voice calls once both filters' inputs are built, `LadderFilter`'s API kept.
+
+  *Done (2026-12-25, stage 2; [as built](docs/performance/filter-simd.md#as-built)):* `core/simd.hpp` (NEON, SSE2, portable), `fastTanh` over lanes, the saturators' lane forms, `LadderSolver::solveLanes()`, `processFilters()` (each filter's own `process()` to the bit; the control runs kept in each filter), and the voice calling it. Every golden render unchanged to the bit (SHA-256 on macOS). Tests first: [simd_test.cpp](tests/dsp/core/simd_test.cpp), the lane `fastTanh` in [fast_math_test.cpp](tests/dsp/math/fast_math_test.cpp), [ladder_lanes_test.cpp](tests/dsp/filters/ladder_lanes_test.cpp), both backends; 8 deliberate breaks, every one caught. Against the commit before, at 2× with keys held: **`pad` 96.9% → 43.5% of a core**, `modulation` 79.5% → 32.2%, `everything` 140.9% → 75.4%; one mono filter no slower (+0.3%). The machine was unsteady that day, so the figures are paired runs, not new baselines. SSE2 runs its tests first at the next Version CI. The Logic Pro checks run again on this build (M1.12 task 4).
 - [ ] Profile representative patches on each platform. Rank the hotspots.
 - [ ] First measured candidate (M1.0 baseline): `ExponentialSmoother::fill` is 4.7× slower than `LinearSmoother`, likely from the output span aliasing its `float` members. Measure, fix (local copies of the state), and measure again.
 - [ ] Measure the denormal penalty on x86 (none on Apple Silicon: [baselines](docs/performance/baselines.md)).

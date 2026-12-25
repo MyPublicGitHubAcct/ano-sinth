@@ -4,6 +4,7 @@
 #pragma once
 
 #include <anoesis/dsp/core/denormals.hpp>
+#include <anoesis/dsp/core/simd.hpp>
 #include <anoesis/dsp/math/fast_math.hpp>
 
 #include <algorithm>
@@ -23,6 +24,12 @@
 /// for one channel and one sample, then the integrators' update
 /// s_i <- 2 y_i - s_i. Public so that the solve can be tested from a known
 /// state against a reference; LadderFilter is its only user in the library.
+///
+/// solveLanes() is solve() for four channels at once, one per SIMD lane
+/// (simd.hpp; docs/performance/filter-simd.md): each lane is solve() to
+/// the bit. A chain of four stages doesn't vectorise within a channel; it
+/// does across channels. Each saturator has a lane form beside its scalar
+/// one, operation for operation.
 namespace anoesis::dsp
 {
 
@@ -42,6 +49,23 @@ struct TanhSaturator
     [[nodiscard]] static float secant(float x) noexcept
     {
         return std::fabs(x) < 1e-4f ? 1.0f : fastTanh(x) / x;
+    }
+
+    // Over lanes, each the scalar form to the bit.
+    template <simd::Lanes V>
+    [[nodiscard]] static V value(V x) noexcept
+    {
+        return fastTanh(x);
+    }
+    template <simd::Lanes V>
+    [[nodiscard]] static V slope(V /*x*/, V value) noexcept
+    {
+        return negMulAdd(value, value, V::splat(1.0f));
+    }
+    template <simd::Lanes V>
+    [[nodiscard]] static V secant(V x) noexcept
+    {
+        return select(abs(x) < V::splat(1e-4f), V::splat(1.0f), fastTanh(x) / x);
     }
 };
 
@@ -70,6 +94,37 @@ struct CubicSaturator
         }
         return 1.0f / std::fabs(x);
     }
+
+    // Over lanes, each the scalar form to the bit.
+    template <simd::Lanes V>
+    [[nodiscard]] static V value(V x) noexcept
+    {
+        const V c = clamped(x);
+        return negMulAdd(V::splat(cubic) * c * c, c, c);
+    }
+    template <simd::Lanes V>
+    [[nodiscard]] static V slope(V x, V /*value*/) noexcept
+    {
+        const V c = clamped(x);
+        return negMulAdd(V::splat(3.0f * cubic) * c, c, V::splat(1.0f));
+    }
+    template <simd::Lanes V>
+    [[nodiscard]] static V secant(V x) noexcept
+    {
+        const V magnitude = abs(x);
+        return select(magnitude <= V::splat(knee), negMulAdd(V::splat(cubic) * x, x, V::splat(1.0f)),
+                      V::splat(1.0f) / magnitude);
+    }
+
+private:
+    /// std::clamp(x, -knee, knee), which is x < lo ? lo : (hi < x ? hi : x).
+    template <simd::Lanes V>
+    [[nodiscard]] static V clamped(V x) noexcept
+    {
+        const V lo = V::splat(-knee);
+        const V hi = V::splat(knee);
+        return select(x < lo, lo, select(hi < x, hi, x));
+    }
 };
 
 /// One channel's state between samples.
@@ -85,6 +140,46 @@ struct LadderSolution
     float u = 0.0f; ///< t(x - k y4), the first stage's input
     std::array<float, 4> y{};
 };
+
+/// Four channels' LadderStates, one per lane.
+template <simd::Lanes V>
+struct LadderLaneState
+{
+    std::array<V, 4> s{};
+    V previousU{};
+};
+
+/// Four channels' solutions, one per lane.
+template <simd::Lanes V>
+struct LadderLaneSolution
+{
+    V u{};
+    std::array<V, 4> y{};
+};
+
+/// Lane `index`'s LadderState.
+template <simd::Lanes V>
+[[nodiscard]] inline LadderState laneState(const LadderLaneState<V>& lanes, std::size_t index) noexcept
+{
+    LadderState state;
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        state.s[i] = simd::lane(lanes.s[i], index);
+    }
+    state.previousU = simd::lane(lanes.previousU, index);
+    return state;
+}
+
+/// Lane `index` set to `state`.
+template <simd::Lanes V>
+inline void setLaneState(LadderLaneState<V>& lanes, std::size_t index, const LadderState& state) noexcept
+{
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        lanes.s[i] = simd::withLane(lanes.s[i], index, state.s[i]);
+    }
+    lanes.previousU = simd::withLane(lanes.previousU, index, state.previousU);
+}
 
 /// What one solve() or solveNested() did. Filled only when asked for (tests
 /// and reports).
@@ -182,7 +277,145 @@ public:
         return newton<Sat, maxNewtonIterations>(state, std::isfinite(x) ? x : 0.0f, g, k);
     }
 
+    /// solve() for four channels, one per lane, each lane solve() to the bit:
+    /// Newton over the lanes, a lane that has converged frozen while the
+    /// others step (masked convergence: every lane takes the slowest lane's
+    /// steps, but each lane's arithmetic is its own scalar solve's); then
+    /// solveNested(), scalar, for each lane where Newton did not converge.
+    /// A non-finite x counts as 0. Returns the lanes that took the nested
+    /// solve, lane i as bit i.
+    template <typename Sat, simd::Lanes V>
+    static std::uint32_t solveLanes(LadderLaneState<V>& state, V x, V g, V k, LadderLaneSolution<V>& out) noexcept
+    {
+        // |x| < inf is false for NaN and +-inf.
+        x = select(abs(x) < V::splat(std::numeric_limits<float>::infinity()), x, V::splat(0.0f));
+        const auto fellBack = ~newtonLanes<Sat>(state, x, g, k, out) & 0xFU;
+        if (fellBack == 0U)
+        {
+            return 0U;
+        }
+        for (std::size_t l = 0; l < simd::laneCount; ++l)
+        {
+            if (((fellBack >> l) & 1U) == 0U)
+            {
+                continue;
+            }
+            auto scalar = laneState(state, l);
+            const auto solution = solveNested<Sat>(scalar, simd::lane(x, l), simd::lane(g, l), simd::lane(k, l));
+            setLaneState(state, l, scalar);
+            out.u = simd::withLane(out.u, l, solution.u);
+            for (std::size_t i = 0; i < 4; ++i)
+            {
+                out.y[i] = simd::withLane(out.y[i], l, solution.y[i]);
+            }
+        }
+        return fellBack;
+    }
+
 private:
+    /// newton<Sat, maxNewtonIterations>() over four lanes, operation for
+    /// operation, a * b + c as mulAdd() (simd.hpp). Returns the lanes that
+    /// converged, as bits: their solutions are in `out` and their states
+    /// updated. The others' states are untouched, for the nested solve.
+    /// Like newton(), it calls nothing that isn't inlined.
+    template <typename Sat, simd::Lanes V>
+    [[nodiscard]] static std::uint32_t newtonLanes(LadderLaneState<V>& state, V x, V g, V k,
+                                                   LadderLaneSolution<V>& out) noexcept
+    {
+        using M = simd::MaskOf<V>;
+        auto& s = state.s;
+        auto& y = out.y;
+        const V one = V::splat(1.0f);
+
+        // The first guess: the loop linearised at the state.
+        {
+            V a = one;
+            V b = V::splat(0.0f);
+            std::array<V, 4> ai{};
+            std::array<V, 4> bi{};
+            V inSecant = Sat::secant(state.previousU);
+            for (std::size_t i = 0; i < 4; ++i)
+            {
+                const V stageSecant = Sat::secant(s[i]);
+                const V scale = one / mulAdd(g, stageSecant, one);
+                ai[i] = g * inSecant * scale;
+                bi[i] = s[i] * scale;
+                a = a * ai[i];
+                b = mulAdd(ai[i], b, bi[i]);
+                inSecant = stageSecant;
+            }
+            V in = negMulAdd(k, b, x) / mulAdd(k, a, one);
+            for (std::size_t i = 0; i < 4; ++i)
+            {
+                y[i] = mulAdd(ai[i], in, bi[i]);
+                in = y[i];
+            }
+        }
+
+        M active = M::all();
+        M converged = M::none();
+        const V tolerance = V::splat(newtonTolerance);
+        for (std::uint32_t iteration = 0; iteration < maxNewtonIterations; ++iteration)
+        {
+            const V u = negMulAdd(k, y[3], x);
+            const V tu = Sat::value(u);
+            const V du = Sat::slope(u, tu);
+            std::array<V, 4> p{};
+            std::array<V, 4> q{};
+            V previousT = tu;
+            V previousSlope = du;
+            for (std::size_t i = 0; i < 4; ++i)
+            {
+                const V t = Sat::value(y[i]);
+                const V d = Sat::slope(y[i], t);
+                const V residual = negMulAdd(g, previousT - t, y[i] - s[i]);
+                const V diagonal = one / mulAdd(g, d, one);
+                if (i == 0)
+                {
+                    p[0] = (-residual) * diagonal;
+                    q[0] = (-(g * k * du)) * diagonal;
+                }
+                else
+                {
+                    p[i] = mulAdd(g * previousSlope, p[i - 1], -residual) * diagonal;
+                    q[i] = g * previousSlope * q[i - 1] * diagonal;
+                }
+                previousT = t;
+                previousSlope = d;
+            }
+            const V delta4 = p[3] / (one - q[3]);
+            V largest = V::splat(0.0f);
+            for (std::size_t i = 0; i < 4; ++i)
+            {
+                const V delta = i == 3 ? delta4 : mulAdd(q[i], delta4, p[i]);
+                y[i] = select(active, y[i] + delta, y[i]); // a converged lane stays where it converged
+                const V magnitude = abs(delta);
+                largest = select(largest < magnitude, magnitude, largest); // std::max(largest, |delta|)
+            }
+            const M now = active & (largest < tolerance);
+            converged = converged | now;
+            active = andNot(active, now);
+            if (!any(active))
+            {
+                break;
+            }
+        }
+
+        // The converged lanes' finish: the loop input's saturator, the states
+        // (flushDenormal() as a select).
+        const V u = negMulAdd(k, y[3], x);
+        out.u = Sat::value(u);
+        const V smallest = V::splat(std::numeric_limits<float>::min());
+        const V zero = V::splat(0.0f);
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            const V next = mulAdd(V::splat(2.0f), y[i], -s[i]); // (2 y) - s: 2 y is exact, so fused or not alike
+            s[i] = select(converged, select(abs(next) < smallest, zero, next), s[i]);
+        }
+        state.previousU = select(converged, select(abs(u) < smallest, zero, u), state.previousU);
+        return bits(converged);
+    }
+
     /// The loop linearised at the state, then up to Iterations Newton steps.
     /// If one converges, finishes the sample (the state updated) and returns
     /// the iterations taken; otherwise returns 0 with the state untouched and

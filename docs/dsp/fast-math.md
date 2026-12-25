@@ -62,6 +62,7 @@ Both values come from the same reduction. At the quarter cycles the folded angle
 - **`fastExp2(x)`** clamps x to [−126, 127], so the result is always a normal float: no denormals, no inf. It takes the floor with a truncating conversion and a correction, because `std::floor` is a library call on x86-64 without SSE4.1. It builds 2^i from bits and returns 2^i + 2^i·q(f).
 - **`fastTanh(x)`** works on |x| and restores the sign with `copysign`, so it is exactly odd. It uses the cancellation-free m / (m + 2). It saturates to exactly ±1 at |x| ≥ 8.6. That limit has a reason: above about 8.66, m exceeds 2²⁵. The sum m + 2 then rounds to even, alternately up and down, which would make the output wobble between 1 and 0.99999994, a monotonicity failure that the tests caught during design. Below 8.6, m + 2 is exact.
 - **`fastSinCos(phase)`** (added for the chorus, M1.7 task 3, [chorus.md](chorus.md#as-built)) returns a `SinCos` for a 64-bit phase. It reduces exactly in integers as above. It takes the folded angle's top 30 bits as a float, then runs Horner in y² on degree-9 sin and degree-10 cos Taylor polynomials. Float only: the chorus prototype's double `std::sin` would be software double arithmetic on a Cortex-M4F.
+- **`fastTanh` over four lanes** (Phase 3, [filter-simd.md](../performance/filter-simd.md)): a template on a lane type (`simd::Floats` or `simd::portable::Floats`, [simd.hpp](../../libs/dsp/include/anoesis/dsp/core/simd.hpp)) beside the scalar function, operation for operation: the `min` and the saturation test as selects, the truncation and 2^i as one lane step, each `c + f·(…)` of the polynomial and the final `(2^i − 1) + 2^i·q` as `mulAdd()`, which fuses exactly where the compiler fuses the scalar expression. So every lane is `fastTanh(float)` to the bit; the ladder's lane solve depends on it.
 - **NaN never causes undefined behaviour.** Clamps are written as `std::max(lo, x)`, which returns `lo` for NaN. A NaN is therefore never converted to an integer, which C++ leaves undefined. NaN gives 2^-126 or ±1: finite, bounded, and visible in a test.
 
 ### Measured accuracy
@@ -80,7 +81,7 @@ These come from [tests/dsp/math/fast_math_test.cpp](../../tests/dsp/math/fast_ma
 The bounds are derived from the design error plus float rounding, with the derivation written in the tests, not fitted to the measurement. The tests also check:
 
 - `fastExp2`: monotonic on a dense grid, continuous just below each integer, and correct clamping for ±200, ±inf, and NaN;
-- `fastTanh`: bitwise odd symmetry, |y| ≤ 1, monotonic over [−12, 12], and exact ±1 saturation, including for ±inf and NaN;
+- `fastTanh`: bitwise odd symmetry, |y| ≤ 1, monotonic over [−12, 12], and exact ±1 saturation, including for ±inf and NaN; over lanes, every lane the scalar function to the bit on 200,000 values (signed zeros, ±inf, NaN, the saturation point and its neighbours, the denormal minimum), on both backends;
 - `fastSinCos`: both values within 6e-7 of the unit circle and never past ±1.
 
 The speed side of the trade, from the [CPU baselines](../performance/baselines.md): `fastExp2` is 0.34 ns/sample against 1.79 for `std::exp2` (5.2×), and `fastTanh` is 0.45 against 2.48 for `std::tanh` (5.6×), on Apple M1 (arm64).

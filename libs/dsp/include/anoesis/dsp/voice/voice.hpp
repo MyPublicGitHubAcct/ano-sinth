@@ -2149,12 +2149,15 @@ private:
             }
         }
 
-        // 3. Each filter that runs gets its input, in its own buffer; 4. the
-        // filter, in place; 5. its output through its part's envelope, Mix and
-        // Solo, into `out`. A skipped filter's grid and ramps advance; a
-        // filter whose gain is 0 adds nothing.
-        const auto left = out.channel(0);
-        const auto right = out.channel(1);
+        // 3. Each filter that runs gets its input, in its own buffer (from the
+        // parts alone, never the other filter's output); 4. the two filters
+        // together, in place, in one solve (processFilters(): each filter's
+        // output its own process()'s to the bit); 5. each output through its
+        // part's envelope, Mix and Solo, into `out`, A's then B's. A skipped
+        // filter's grid and ramps advance; a filter whose gain is 0 adds
+        // nothing.
+        std::array<AudioBlock, partCount> filterBlocks{};
+        std::array<const AudioBlock*, partCount> filtered{}; // null: not run
         for (std::size_t f = 0; f < partCount; ++f)
         {
             if (!routes[f].active)
@@ -2170,9 +2173,20 @@ private:
             {
                 continue; // bypassed, and its gain is 0
             }
-            const auto input = block(filterBuffers[f], filterPointers[f], length, channels);
+            filterBlocks[f] = block(filterBuffers[f], filterPointers[f], length, channels);
             buildInput(f, length, channels, plan.crossing[1 - f]);
-            filters[f].process(input);
+            filtered[f] = &filterBlocks[f];
+        }
+        processFilters(filters[0], filtered[0], filters[1], filtered[1]);
+        const auto left = out.channel(0);
+        const auto right = out.channel(1);
+        for (std::size_t f = 0; f < partCount; ++f)
+        {
+            if (filtered[f] == nullptr)
+            {
+                continue;
+            }
+            const auto& input = *filtered[f];
             const auto& e = envelopeBuffers[f];
             const auto& g = mixGains[f];
             // On the mono path both channels take channel 0, through the

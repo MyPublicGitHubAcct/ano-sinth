@@ -283,6 +283,17 @@ tools/bench.sh                      # every benchmark in both executables
 
 Phase 3's targets against these (the decision): `everything` under 45% of a core, `pad` under 32% (a pad voice under 213 µs), `modulation` under 26%, and the rest no slower.
 
+### After Phase 3's first item (2026-12-25)
+
+The ladder filter's solve in SIMD lanes ([filter-simd.md](filter-simd.md#what-it-measured)), measured against the commit before it, alternating, the fastest of three runs each (the machine was unsteady that day, so not against the table above). 2×, keys held:
+
+| Patch | Before | After | Against the target |
+|---|---:|---:|---|
+| `pad` | 10,340 (96.9%) | **4,637 (43.5%)**, a voice 289 µs | 32% (213 µs a voice): the oscillators next |
+| `modulation` | 8,475 (79.5%) | **3,434 (32.2%)** | 26% |
+| `everything` | 15,028 (140.9%) | **8,044 (75.4%)** | 45% |
+| `init`, `effects`, `arp-bass`, `init-patch` | | no slower: one mono filter keeps the scalar solve (+0.3% in a standalone test, within its spread) | no slower |
+
 ## What this pushes on
 
 - **M1.10:** the engine as constructed plays four slots at one voice, both parts heard; the init patch must set every slot it doesn't want. *Done (M1.10 task 5, [init-patch.md](../interop/init-patch.md#as-built)): the table's defaults are sent at construction, and `init-patch` is the new row.*

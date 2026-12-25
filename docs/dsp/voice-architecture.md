@@ -306,9 +306,9 @@ How `process()` runs:
 - **Per chunk:**
   1. The heard parts' slots are added into their buffers, at the note plus drift, in drift's runs.
   2. Both envelopes run.
-  3. Each running filter's input is built in its own buffer: its own part, or its own part plus the other through the other's envelope, then × the input level when it isn't 1.
-  4. The filter runs in place.
-  5. Its output × its part's envelope (× 1/level) is added to `out`.
+  3. Each running filter's input is built in its own buffer: its own part, or its own part plus the other through the other's envelope, then × the input level when it isn't 1. The inputs come from the parts alone, never from the other filter's output, so both are built before either filter runs.
+  4. Both filters run in place, together: `processFilters()` solves their channels in one four-lane SIMD solve (Phase 3, brought forward on 2026-12-24, [filter-simd.md](../performance/filter-simd.md)). Each filter's output is what its own `process()` gives, to the bit.
+  5. Each output × its part's envelope (× 1/level) is added to `out`, A's then B's, the order the sums had before.
 - **No fused multiply-add on the crossing part:** its product sits in its own statement, so it is rounded before the sum on every compiler.
 
 Two things were settled in the build:

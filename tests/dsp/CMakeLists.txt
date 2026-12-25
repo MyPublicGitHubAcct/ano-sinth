@@ -44,6 +44,7 @@ add_executable(anoesis_dsp_tests
     core/audio_block_test.cpp
     core/denormals_test.cpp
     core/processor_test.cpp
+    core/simd_test.cpp
     engine/effect_internals.cpp
     engine/effects_candidates_test.cpp
     engine/effects_report.cpp
@@ -105,6 +106,7 @@ add_executable(anoesis_dsp_tests
     filters/ladder_filter_test.cpp
     filters/ladder_lanes_candidates_test.cpp
     filters/ladder_lanes_report.cpp
+    filters/ladder_lanes_test.cpp
     filters/ladder_stability_test.cpp
     generators/held_noise_test.cpp
     generators/white_noise_test.cpp

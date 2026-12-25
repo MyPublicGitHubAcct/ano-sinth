@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <anoesis/dsp/core/simd.hpp>
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -17,6 +19,9 @@
 ///   fastExp2    relative error < 5e-7 over [-126, 127]; exact at integers
 ///   fastTanh    absolute error < 2e-7, relative error < 1e-6 everywhere
 ///   fastSinCos  absolute error < 1.2e-7 (9.6e-8 measured); exact at the quarter cycles
+///
+/// fastTanh also comes over four lanes (simd.hpp), each lane the scalar
+/// function to the bit.
 ///
 /// Design and derivation: docs/dsp/fast-math.md
 namespace anoesis::dsp
@@ -88,6 +93,35 @@ namespace detail
     const auto m = (scale - 1.0f) + (scale * detail::exp2MinusOneUnit(y - static_cast<float>(i)));
     const auto t = magnitude < saturationPoint ? m / (m + 2.0f) : 1.0f;
     return std::copysign(t, x);
+}
+
+/// fastTanh over four lanes, each lane fastTanh(float) to the bit: the same
+/// operations in the same order, a * b + c written as mulAdd() wherever the
+/// scalar code has it (simd.hpp), the branches as selects. Keep the two in
+/// step: tests/dsp/math/fast_math_test.cpp compares them.
+template <simd::Lanes V>
+[[nodiscard]] inline V fastTanh(V x) noexcept
+{
+    constexpr float saturationPoint = 8.6f;
+    constexpr float twoLog2e = 2.0f * std::numbers::log2e_v<float>;
+    const V saturation = V::splat(saturationPoint);
+    const V magnitudeIn = abs(x);
+    // std::min(saturationPoint, |x|): the second unless it is less, so NaN -> saturationPoint.
+    const V magnitude = select(magnitudeIn < saturation, magnitudeIn, saturation);
+    const V y = V::splat(twoLog2e) * magnitude;
+    V truncated{};
+    V scale{};
+    truncatedAndPower(y, truncated, scale);
+    const V f = y - truncated;
+    // detail::exp2MinusOneUnit(f): each c + f * (...) fused, the outer product not.
+    V q = mulAdd(f, V::splat(1.795225531e-03f), V::splat(9.189177681e-03f));
+    q = mulAdd(f, q, V::splat(5.566123860e-02f));
+    q = mulAdd(f, q, V::splat(2.402067909e-01f));
+    q = mulAdd(f, q, V::splat(6.931475673e-01f)); // NOLINT(modernize-use-std-numbers): the minimax value
+    q = f * q;
+    const V m = mulAdd(scale, q, scale - V::splat(1.0f));
+    const V t = select(magnitude < saturation, m / (m + V::splat(2.0f)), V::splat(1.0f));
+    return copySign(t, x);
 }
 
 /// sin and cos of a phase in fixed point, 2^64 a cycle (the LFOs' 32.32

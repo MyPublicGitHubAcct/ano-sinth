@@ -17,6 +17,7 @@
 #include <anoesis/dsp/core/denormals.hpp>
 #include <anoesis/dsp/core/process_spec.hpp>
 #include <anoesis/dsp/core/processor.hpp>
+#include <anoesis/dsp/core/simd.hpp>
 #include <anoesis/dsp/effects/chorus.hpp>
 #include <anoesis/dsp/effects/compressor.hpp>
 #include <anoesis/dsp/effects/delay.hpp>

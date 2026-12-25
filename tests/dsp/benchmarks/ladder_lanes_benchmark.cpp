@@ -7,8 +7,10 @@
 // real-time default (1,024 samples at 96 kHz), in each layout, backend and
 // convergence, Warm on and off; a mono voice (two lanes filled); one mono
 // filter (one lane), with and without the scalar solve for a lone channel;
-// and 16 voices, the engine's pad. Tagged [!benchmark][ladder-lanes]: run
-// with tools/bench.sh "[ladder-lanes]" in relwithdebinfo.
+// and 16 voices, the engine's pad. Each also as built: dsp::processFilters()
+// (stage 2, the voice layout, native, masked). Tagged
+// [!benchmark][ladder-lanes]: run with tools/bench.sh "[ladder-lanes]" in
+// relwithdebinfo.
 
 #include "../filters/ladder_lanes_candidates.hpp"
 
@@ -115,6 +117,17 @@ TEST_CASE("Ladder lanes: CPU", "[!benchmark][ladder-lanes]")
             return buffers[1].channel(1)[blockSize - 1];
         };
 
+        auto built = today(2, warm);
+        BENCHMARK("lanes: a voice's 2 stereo filters, processFilters() as built" + tag + ", x1024")
+        {
+            fill(buffers[0], in, 0);
+            fill(buffers[1], in, 1);
+            const auto a = buffers[0].block();
+            const auto b = buffers[1].block();
+            dsp::processFilters(built[0], &a, built[1], &b);
+            return buffers[1].channel(1)[blockSize - 1];
+        };
+
         const std::array candidates{
             Candidate{.name = "voice, native, masked", .settings = {}},
             Candidate{.name = "voice, native, unmasked", .settings = {.convergence = ll::Convergence::unmasked}},
@@ -154,6 +167,16 @@ TEST_CASE("Ladder lanes: CPU", "[!benchmark][ladder-lanes]")
             }
             return buffers[1].channel(0)[blockSize - 1];
         };
+        auto built = today(1, true);
+        BENCHMARK("lanes: a mono voice's 2 filters, processFilters() as built, x1024")
+        {
+            fill(buffers[0], in, 0);
+            fill(buffers[1], in, 1);
+            const auto a = buffers[0].block();
+            const auto b = buffers[1].block();
+            dsp::processFilters(built[0], &a, built[1], &b);
+            return buffers[1].channel(0)[blockSize - 1];
+        };
         auto pair = candidate({}, 1, true);
         BENCHMARK("lanes: a mono voice's 2 filters, voice, native, masked, x1024")
         {
@@ -175,6 +198,31 @@ TEST_CASE("Ladder lanes: CPU", "[!benchmark][ladder-lanes]")
             fill(buffer, in, 0);
             filters[0].process(buffer.block());
             return buffer.channel(0)[blockSize - 1];
+        };
+        auto built = today(1, true);
+        BENCHMARK("lanes: one mono filter, processFilters() as built, x1024")
+        {
+            fill(buffer, in, 0);
+            const auto a = buffer.block();
+            dsp::processFilters(built[0], &a, built[1], nullptr);
+            return buffer.channel(0)[blockSize - 1];
+        };
+        // One stereo filter: two lanes.
+        test::Buffer stereo{2, blockSize};
+        auto oneStereo = today(2, true);
+        BENCHMARK("lanes: one stereo filter, LadderFilter today, x1024")
+        {
+            fill(stereo, in, 0);
+            oneStereo[0].process(stereo.block());
+            return stereo.channel(1)[blockSize - 1];
+        };
+        auto builtStereo = today(2, true);
+        BENCHMARK("lanes: one stereo filter, processFilters() as built, x1024")
+        {
+            fill(stereo, in, 0);
+            const auto a = stereo.block();
+            dsp::processFilters(builtStereo[0], &a, builtStereo[1], nullptr);
+            return stereo.channel(1)[blockSize - 1];
         };
         for (const std::size_t minLanes : {std::size_t{1}, std::size_t{2}})
         {
@@ -208,6 +256,24 @@ TEST_CASE("Ladder lanes: CPU", "[!benchmark][ladder-lanes]")
                     fill(buffers[f], in, f);
                     v[f].process(buffers[f].block());
                 }
+            }
+            return buffers[1].channel(1)[blockSize - 1];
+        };
+        std::vector<std::array<dsp::LadderFilter, 2>> built;
+        built.reserve(voiceCount);
+        for (std::size_t v = 0; v < voiceCount; ++v)
+        {
+            built.push_back(today(2, true));
+        }
+        BENCHMARK("lanes: 16 voices x 2 stereo filters, processFilters() as built, x1024")
+        {
+            for (auto& v : built)
+            {
+                fill(buffers[0], in, 0);
+                fill(buffers[1], in, 1);
+                const auto a = buffers[0].block();
+                const auto b = buffers[1].block();
+                dsp::processFilters(v[0], &a, v[1], &b);
             }
             return buffers[1].channel(1)[blockSize - 1];
         };

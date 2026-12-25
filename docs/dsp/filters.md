@@ -307,6 +307,8 @@ filter.setResonanceModulation(filterResonanceK(resonanceTerms));
 filter.process(partBlock);                      // stereo, in place
 ```
 
+The voice doesn't call `process()` itself: it builds both filters' inputs, then calls `processFilters(filterA, &blockA, filterB, &blockB)` ([ladder_filter.hpp](../../libs/dsp/include/anoesis/dsp/filters/ladder_filter.hpp); a null block for a filter not run), which solves both filters' channels together in four SIMD lanes. Each filter's output and state are its own `process()`'s to the bit, at a third of the cost on a stereo voice using both ([filter-simd.md](../performance/filter-simd.md)). `process()` stays the scalar reference, and the path for one mono channel.
+
 The voice decides the rate the filter runs at (M1.8): it is prepared at whatever rate it is given, so the v3 Realtime and Render oversampling wrap the whole voice.
 
 ## Results, as built

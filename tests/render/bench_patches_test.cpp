@@ -70,7 +70,14 @@ TEST_CASE("The benchmark patches, in their order", "[render][bench-patches]")
     CHECK(findPatch(patches, "nothing") == nullptr);
 }
 
-TEST_CASE("Each benchmark patch plays what it says, without clipping", "[render][bench-patches]")
+namespace
+{
+
+/// The patches' expectations, checked at one factor. Split by factor into two
+/// test cases: in a debug build the voice's lane solve is slower than the
+/// scalar one (docs/performance/filter-simd.md), and the 14 renders together
+/// passed CTest's 600 s limit on a slow machine.
+void checkPatchesPlay(std::size_t factor)
 {
     // The init patch is one saw per note (the tests' init patch); the pad and everything are four
     // slots of 8 unison voices per note; the bass is one note at a time
@@ -87,7 +94,6 @@ TEST_CASE("Each benchmark patch plays what it says, without clipping", "[render]
         // docs/interop/init-patch.md's table 2), under +6 dBFS.
         {"init-patch", 3, 3, 2.0f},
     }));
-    const auto factor = GENERATE(std::size_t{1}, std::size_t{2});
     CAPTURE(expected.name, factor);
     const auto patches = benchmarkPatches();
     const auto* patch = findPatch(patches, expected.name);
@@ -111,6 +117,18 @@ TEST_CASE("Each benchmark patch plays what it says, without clipping", "[render]
     CHECK(peak < expected.peakBelow); // and below full scale, or the allowance
     CHECK(run.synth().guardCount() == 0);
     CHECK(run.synth().dropped() == 0);
+}
+
+} // namespace
+
+TEST_CASE("Each benchmark patch plays what it says, without clipping, at 1x", "[render][bench-patches]")
+{
+    checkPatchesPlay(1);
+}
+
+TEST_CASE("Each benchmark patch plays what it says, without clipping, at 2x", "[render][bench-patches]")
+{
+    checkPatchesPlay(2);
 }
 
 TEST_CASE("With no notes held, a benchmark patch is silent but for its effects", "[render][bench-patches]")

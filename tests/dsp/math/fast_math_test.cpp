@@ -4,6 +4,7 @@
 
 #include <anoesis/dsp/math/fast_math.hpp>
 
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -14,7 +15,9 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <random>
 #include <utility>
+#include <vector>
 
 using anoesis::dsp::fastExp2;
 using anoesis::dsp::fastTanh;
@@ -151,6 +154,39 @@ TEST_CASE("fastTanh: saturates to +-1 for large, infinite, and NaN inputs", "[ds
     CHECK_THAT(fastTanh(inf), WithinULP(1.0f, 0));
     CHECK_THAT(fastTanh(-inf), WithinULP(-1.0f, 0));
     CHECK(std::abs(fastTanh(qnan)) <= 1.0f); // defined and bounded; never propagates NaN
+}
+
+TEMPLATE_TEST_CASE("fastTanh over lanes: every lane is fastTanh(float) to the bit", "[dsp][math][approximation][simd]",
+                   anoesis::dsp::simd::Floats, anoesis::dsp::simd::portable::Floats)
+{
+    using V = TestType;
+    using Quad = std::array<float, anoesis::dsp::simd::laneCount>;
+    // The specials, the saturation point and its neighbours, the small-x
+    // branch's edge, then random values over many magnitudes.
+    std::vector<Quad> cases{
+        {0.0f, -0.0f, inf, -inf},
+        {qnan, -qnan, 8.6f, -8.6f},
+        {std::nextafter(8.6f, 0.0f), std::nextafter(8.6f, 9.0f), 1e-30f, -std::numeric_limits<float>::denorm_min()},
+        {0.5f / std::numbers::log2e_v<float>, 1.0f, -1.0f, 12.0f},
+    };
+    std::mt19937 rng{5}; // NOLINT(bugprone-random-generator-seed): a fixed seed makes the test repeatable
+    std::uniform_real_distribution<float> wide{-12.0f, 12.0f};
+    while (cases.size() < 50000)
+    {
+        cases.push_back({wide(rng), wide(rng) * 0.01f, wide(rng) * 1e-5f, wide(rng)});
+    }
+    std::size_t mismatches = 0;
+    for (const auto& x : cases)
+    {
+        Quad got{};
+        fastTanh(V::load(x.data())).store(got.data());
+        for (std::size_t l = 0; l < x.size(); ++l)
+        {
+            const float expected = fastTanh(x[l]);
+            mismatches += std::bit_cast<std::uint32_t>(got[l]) == std::bit_cast<std::uint32_t>(expected) ? 0 : 1;
+        }
+    }
+    CHECK(mismatches == 0);
 }
 
 TEST_CASE("fastSinCos: error against sin and cos over the cycle", "[dsp][math][approximation]")

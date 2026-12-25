@@ -7,6 +7,7 @@
 #include <anoesis/dsp/core/audio_block.hpp>
 #include <anoesis/dsp/core/denormals.hpp>
 #include <anoesis/dsp/core/process_spec.hpp>
+#include <anoesis/dsp/core/simd.hpp>
 #include <anoesis/dsp/filters/ladder_solver.hpp>
 
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
+#include <span>
 
 /// The filter: Sylenth1's per-part filter (inventory §3): four stages, each
 /// with a saturator, in a resonant loop, with six responses, a true bypass,
@@ -59,6 +61,12 @@
 ///   the bit; copyChannel() sets one channel's state from the other's, to
 ///   leave a mono path.
 ///
+/// - Two filters together (processFilters(), below): a voice's two filters,
+///   each with up to two channels, solved at once in four SIMD lanes
+///   (LadderSolver::solveLanes(); docs/performance/filter-simd.md), each
+///   filter's output what its own process() gives, to the bit, at a third
+///   of the cost on a stereo voice using both.
+///
 /// Up to two channels (a stereo voice), filtered independently with shared
 /// controls. The DSP takes physical units (Hz, the loop gain k, a linear
 /// drive gain); the knob laws are the parameter table's (M1.9). Satisfies
@@ -88,6 +96,26 @@ using FilterTapMix = std::array<float, 5>;
 /// by FilterResponse. With p = 1 + s and D = p^4 + k, u = x p^4 / D and
 /// y_i = x p^(4-i) / D, so a mix is (sum c_i p^(4-i)) / D: the numerators
 /// below over the shared, resonant denominator.
+class LadderFilter;
+
+/// Two filters' process() at once (docs/performance/filter-simd.md): each
+/// block, or nullptr for a filter not processed this time (its controls and
+/// state untouched, as if not called), filtered in place. Each filter's
+/// output and its state afterwards are its own process()'s to the bit.
+///
+/// The filters' channels share one solve in V's four lanes (filter a's
+/// channels in lanes 0 and 1, b's in 2 and 3): each run, up to the nearer
+/// of the two filters' grid points, takes each filter's own controls, then
+/// solves the lanes together (LadderSolver::solveLanes()). A bypassed
+/// filter counts as not processed. Fewer than two channels to solve (one
+/// filter, mono) take the scalar solve, which is faster for one; so do the
+/// two filters if their Warm Drive differs (each solves its own lanes).
+/// The blocks should be the same length; the longer's rest is processed
+/// alone. V is simd::Floats, or simd::portable::Floats for the tests.
+/// Nothing allocates.
+template <simd::Lanes V = simd::Floats>
+void processFilters(LadderFilter& a, const AudioBlock* blockA, LadderFilter& b, const AudioBlock* blockB) noexcept;
+
 inline constexpr std::array<FilterTapMix, filterResponseCount> filterTapMixes{
     FilterTapMix{0.0f, 0.0f, 0.0f, 0.0f, 1.0f},   // LP24: 1
     FilterTapMix{0.0f, 0.0f, 1.0f, 0.0f, 0.0f},   // LP12: p^2
@@ -243,23 +271,24 @@ public:
         }
         const auto numChannels = std::min(block.numChannels(), channelCount);
         const auto numSamples = block.numSamples();
+        auto& run = scratch;
         std::size_t done = 0;
         while (done < numSamples)
         {
-            if (gridPosition == 0)
+            const auto length = std::min(numSamples - done, toGridPoint());
+            fillRun(run, length);
+            for (std::size_t ch = 0; ch < numChannels; ++ch)
             {
-                beginSegment();
+                const auto io = block.channel(ch).subspan(done, length);
+                if (warm)
+                {
+                    solveChannel<TanhSaturator>(run, channels[ch], io);
+                }
+                else
+                {
+                    solveChannel<CubicSaturator>(run, channels[ch], io);
+                }
             }
-            const auto length = std::min(numSamples - done, gridSamples - gridPosition);
-            if (warm)
-            {
-                processRun<TanhSaturator>(block, numChannels, done, length);
-            }
-            else
-            {
-                processRun<CubicSaturator>(block, numChannels, done, length);
-            }
-            gridPosition = (gridPosition + length) % gridSamples;
             done += length;
         }
     }
@@ -305,6 +334,23 @@ public:
     }
 
 private:
+    template <simd::Lanes V>
+    friend void processFilters(LadderFilter& a, const AudioBlock* blockA, LadderFilter& b,
+                               const AudioBlock* blockB) noexcept;
+
+    /// Fewer channels to solve than this take the scalar solve: one channel
+    /// in four lanes is 10% slower than alone (docs/performance/filter-simd.md).
+    static constexpr std::size_t minLanes = 2;
+
+    /// A run's per-sample controls: up to a grid segment's.
+    struct Run
+    {
+        std::array<float, gridSamples> g{};
+        std::array<float, gridSamples> k{};
+        std::array<float, gridSamples> gain{};
+        std::array<FilterTapMix, gridSamples> mix{};
+    };
+
     [[nodiscard]] float cutoffAt(float log2Hz) const noexcept
     {
         const float hz = std::exp2(std::clamp(log2Hz + modulationOctaves, -40.0f, 40.0f));
@@ -335,41 +381,183 @@ private:
         return mix;
     }
 
-    template <typename Sat>
-    void processRun(const AudioBlock& block, std::size_t numChannels, std::size_t offset, std::size_t length) noexcept
+    /// The samples to the next grid point (32 at one).
+    [[nodiscard]] std::size_t toGridPoint() const noexcept
     {
-        std::array<float, gridSamples> g{};
-        std::array<float, gridSamples> k{};
-        std::array<float, gridSamples> gain{};
-        std::array<float, gridSamples> fade{};
+        return gridSamples - gridPosition;
+    }
+
+    /// The next `length` samples' controls, length <= toGridPoint(): the
+    /// grid point's segment taken if the run starts at one, the ramps moved
+    /// on, the grid advanced.
+    void fillRun(Run& run, std::size_t length) noexcept
+    {
+        if (gridPosition == 0)
+        {
+            beginSegment();
+        }
         const float gainStep = (segmentEndGain - segmentStartGain) * (1.0f / static_cast<float>(gridSamples));
         const float resonanceStep =
             (segmentEndResonance - segmentStartResonance) * (1.0f / static_cast<float>(gridSamples));
         for (std::size_t i = 0; i < length; ++i)
         {
-            g[i] = segmentStartGain + (gainStep * static_cast<float>(gridPosition + i));
-            k[i] = std::min(64.0f, resonance.next() + (segmentStartResonance +
-                                                       (resonanceStep * static_cast<float>(gridPosition + i))));
-            gain[i] = drive.next();
-            fade[i] = tapFade.next();
+            run.g[i] = segmentStartGain + (gainStep * static_cast<float>(gridPosition + i));
+            run.k[i] = std::min(64.0f, resonance.next() + (segmentStartResonance +
+                                                           (resonanceStep * static_cast<float>(gridPosition + i))));
+            run.gain[i] = drive.next();
+            run.mix[i] = blendedTaps(tapFade.next());
         }
-        for (std::size_t ch = 0; ch < numChannels; ++ch)
+        gridPosition = (gridPosition + length) % gridSamples;
+    }
+
+    /// One channel through a run, in place, scalar.
+    template <typename Sat>
+    static void solveChannel(const Run& run, LadderState& state, std::span<float> io) noexcept
+    {
+        for (std::size_t i = 0; i < io.size(); ++i)
         {
-            auto& state = channels[ch];
-            const auto io = block.channel(ch).subspan(offset, length);
-            for (std::size_t i = 0; i < length; ++i)
+            // LadderSolver::solve(), in its two halves, so that the hot one
+            // stays a leaf (ladder_solver.hpp).
+            const float x = io[i] * run.gain[i];
+            auto [solution, iterations] = LadderSolver::solveByNewton<Sat>(state, x, run.g[i], run.k[i]);
+            if (iterations == 0)
             {
-                // LadderSolver::solve(), in its two halves, so that the hot one
-                // stays a leaf (ladder_solver.hpp).
-                auto [solution, iterations] = LadderSolver::solveByNewton<Sat>(state, io[i] * gain[i], g[i], k[i]);
-                if (iterations == 0)
+                solution = LadderSolver::solveNested<Sat>(state, x, run.g[i], run.k[i]);
+            }
+            const auto& mix = run.mix[i];
+            const float out = (mix[0] * solution.u) + (mix[1] * solution.y[0]) + (mix[2] * solution.y[1]) +
+                              (mix[3] * solution.y[2]) + (mix[4] * solution.y[3]);
+            io[i] = flushDenormal(out);
+        }
+    }
+
+    /// The tap mix and the flush over lanes: solveChannel()'s expression,
+    /// ((((m0 u) + m1 y1) + m2 y2) + m3 y3) + m4 y4, whose first product
+    /// Clang fuses into the second sum (it prefers the left product), then
+    /// each later product into its sum.
+    template <simd::Lanes V>
+    [[nodiscard]] static V mixLanes(const std::array<V, 5>& m, const LadderLaneSolution<V>& s) noexcept
+    {
+        V out = mulAdd(m[0], s.u, m[1] * s.y[0]);
+        out = mulAdd(m[2], s.y[1], out);
+        out = mulAdd(m[3], s.y[2], out);
+        out = mulAdd(m[4], s.y[3], out);
+        return select(abs(out) < V::splat(std::numeric_limits<float>::min()), V::splat(0.0f), out);
+    }
+
+    /// The channels of the filters `which` selects through one run, in place:
+    /// in lanes if there are at least minLanes, else scalar. The filters
+    /// share a saturator. Lane 2 f + ch is filter f's channel ch.
+    template <simd::Lanes V>
+    static void solveRun(const std::array<LadderFilter*, 2>& filters, const std::array<Run*, 2>& runs,
+                         const std::array<const AudioBlock*, 2>& blocks, std::array<bool, 2> which, std::size_t offset,
+                         std::size_t length) noexcept
+    {
+        std::array<LadderState*, simd::laneCount> states{};
+        std::array<std::span<float>, simd::laneCount> io{};
+        std::size_t count = 0;
+        bool warmOn = true;
+        for (std::size_t f = 0; f < 2; ++f)
+        {
+            if (!which[f])
+            {
+                continue;
+            }
+            warmOn = filters[f]->warm;
+            const auto numChannels = std::min(blocks[f]->numChannels(), filters[f]->channelCount);
+            for (std::size_t ch = 0; ch < numChannels; ++ch)
+            {
+                states[(2 * f) + ch] = &filters[f]->channels[ch];
+                io[(2 * f) + ch] = blocks[f]->channel(ch).subspan(offset, length);
+                ++count;
+            }
+        }
+        if (count >= minLanes)
+        {
+            if (warmOn)
+            {
+                laneRun<V, TanhSaturator>(runs, states, io, length);
+            }
+            else
+            {
+                laneRun<V, CubicSaturator>(runs, states, io, length);
+            }
+            return;
+        }
+        for (std::size_t l = 0; l < simd::laneCount; ++l)
+        {
+            if (states[l] == nullptr)
+            {
+                continue;
+            }
+            if (warmOn)
+            {
+                solveChannel<TanhSaturator>(*runs[l / 2], *states[l], io[l]);
+            }
+            else
+            {
+                solveChannel<CubicSaturator>(*runs[l / 2], *states[l], io[l]);
+            }
+        }
+    }
+
+    /// The lanes with a state through one run. An empty lane is at rest with
+    /// x, g and k 0: it converges at once, so it costs no Newton step.
+    template <simd::Lanes V, typename Sat>
+    static void laneRun(const std::array<Run*, 2>& runs, const std::array<LadderState*, simd::laneCount>& states,
+                        const std::array<std::span<float>, simd::laneCount>& io, std::size_t length) noexcept
+    {
+        LadderLaneState<V> state;
+        for (std::size_t l = 0; l < simd::laneCount; ++l)
+        {
+            if (states[l] != nullptr)
+            {
+                setLaneState(state, l, *states[l]);
+            }
+        }
+        std::array<float, simd::laneCount> x{};
+        std::array<float, simd::laneCount> g{};
+        std::array<float, simd::laneCount> k{};
+        std::array<std::array<float, simd::laneCount>, 5> m{};
+        std::array<float, simd::laneCount> y{};
+        for (std::size_t i = 0; i < length; ++i)
+        {
+            for (std::size_t l = 0; l < simd::laneCount; ++l)
+            {
+                if (states[l] == nullptr)
                 {
-                    solution = LadderSolver::solveNested<Sat>(state, io[i] * gain[i], g[i], k[i]);
+                    continue; // x, g, k and the mix stay 0
                 }
-                const auto mix = blendedTaps(fade[i]);
-                const float out = (mix[0] * solution.u) + (mix[1] * solution.y[0]) + (mix[2] * solution.y[1]) +
-                                  (mix[3] * solution.y[2]) + (mix[4] * solution.y[3]);
-                io[i] = flushDenormal(out);
+                const auto& r = *runs[l / 2];
+                x[l] = io[l][i] * r.gain[i];
+                g[l] = r.g[i];
+                k[l] = r.k[i];
+                for (std::size_t t = 0; t < 5; ++t)
+                {
+                    m[t][l] = r.mix[i][t];
+                }
+            }
+            LadderLaneSolution<V> solution;
+            static_cast<void>(LadderSolver::solveLanes<Sat>(state, V::load(x.data()), V::load(g.data()),
+                                                            V::load(k.data()), solution));
+            const std::array<V, 5> mix{
+                V::load(m[0].data()), V::load(m[1].data()), V::load(m[2].data()),
+                V::load(m[3].data()), V::load(m[4].data()),
+            };
+            mixLanes(mix, solution).store(y.data());
+            for (std::size_t l = 0; l < simd::laneCount; ++l)
+            {
+                if (states[l] != nullptr)
+                {
+                    io[l][i] = y[l];
+                }
+            }
+        }
+        for (std::size_t l = 0; l < simd::laneCount; ++l)
+        {
+            if (states[l] != nullptr)
+            {
+                *states[l] = laneState(state, l);
             }
         }
     }
@@ -386,6 +574,10 @@ private:
     bool warm = true;
     bool bypassed = false;
     std::array<LadderState, maxChannels> channels{};
+    /// One run's controls, filled by fillRun(): kept here, not on the stack,
+    /// so that a call (the voice makes one every 32 samples or fewer)
+    /// doesn't initialise 1 KB each time.
+    Run scratch{};
     std::size_t gridPosition = 0;
     float segmentStartGain = 0.0f;
     float segmentEndGain = 0.0f;
@@ -393,5 +585,70 @@ private:
     float segmentStartResonance = 0.0f;
     float segmentEndResonance = 0.0f;
 };
+
+template <simd::Lanes V>
+void processFilters(LadderFilter& a, const AudioBlock* blockA, LadderFilter& b, const AudioBlock* blockB) noexcept
+{
+    const std::array<LadderFilter*, 2> filters{&a, &b};
+    const std::array<const AudioBlock*, 2> blocks{blockA, blockB};
+    std::array<bool, 2> on{}; // a block, and not bypassed: every use below checks it
+    for (std::size_t f = 0; f < 2; ++f)
+    {
+        on[f] = blocks[f] != nullptr && !filters[f]->bypassed;
+    }
+    std::size_t numSamples = 0;
+    if (on[0] && on[1])
+    {
+        numSamples = std::min(blocks[0]->numSamples(), blocks[1]->numSamples());
+    }
+    else if (on[0] || on[1])
+    {
+        numSamples = blocks[on[0] ? 0 : 1]->numSamples();
+    }
+    else
+    {
+        return;
+    }
+    // The two share lanes when they share a saturator.
+    const bool together = !(on[0] && on[1]) || filters[0]->warm == filters[1]->warm;
+    const std::array<LadderFilter::Run*, 2> runs{&a.scratch, &b.scratch};
+    std::size_t done = 0;
+    while (done < numSamples)
+    {
+        std::size_t length = numSamples - done;
+        for (std::size_t f = 0; f < 2; ++f)
+        {
+            if (on[f])
+            {
+                length = std::min(length, filters[f]->toGridPoint());
+            }
+        }
+        for (std::size_t f = 0; f < 2; ++f)
+        {
+            if (on[f])
+            {
+                filters[f]->fillRun(*runs[f], length);
+            }
+        }
+        if (together)
+        {
+            LadderFilter::solveRun<V>(filters, runs, blocks, on, done, length);
+        }
+        else
+        {
+            LadderFilter::solveRun<V>(filters, runs, blocks, {true, false}, done, length);
+            LadderFilter::solveRun<V>(filters, runs, blocks, {false, true}, done, length);
+        }
+        done += length;
+    }
+    // Blocks of different lengths: the longer's rest alone.
+    for (std::size_t f = 0; f < 2; ++f)
+    {
+        if (on[f] && blocks[f]->numSamples() > numSamples)
+        {
+            filters[f]->process(blocks[f]->subBlock(numSamples, blocks[f]->numSamples() - numSamples));
+        }
+    }
+}
 
 } // namespace anoesis::dsp
