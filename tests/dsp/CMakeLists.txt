@@ -27,6 +27,7 @@ add_executable(anoesis_dsp_tests
     benchmarks/filter_control_benchmark.cpp
     benchmarks/filter_stability_benchmark.cpp
     benchmarks/keytrack_benchmark.cpp
+    benchmarks/ladder_lanes_benchmark.cpp
     benchmarks/legato_benchmark.cpp
     benchmarks/lfo_benchmark.cpp
     benchmarks/mixer_benchmark.cpp
@@ -102,6 +103,8 @@ add_executable(anoesis_dsp_tests
     filters/keytrack_report.cpp
     filters/keytrack_test.cpp
     filters/ladder_filter_test.cpp
+    filters/ladder_lanes_candidates_test.cpp
+    filters/ladder_lanes_report.cpp
     filters/ladder_stability_test.cpp
     generators/held_noise_test.cpp
     generators/white_noise_test.cpp

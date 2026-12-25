@@ -6,6 +6,37 @@ Compare only rows from the same machine and build. Percentages are of one core, 
 
 ---
 
+## 2026-12-24: Phase 3's first item, stage 1: the ladder filter's solve in SIMD lanes (the `lanes:` rows)
+
+- **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; RelWithDebInfo, commit c44c833 (modified: the stage). `tools/bench.sh "[ladder-lanes]"`, 100 samples per benchmark, one run.
+- **What is measured** ([filter-simd.md](filter-simd.md#4-cpu)): the prototype's candidates against `LadderFilter` today, on the pad's four filter inputs (eight unison saws on C3), for a host block of 512 at the 2× real-time default (1,024 samples at 96 kHz). The "% of a core" column is each row's µs over the 10,667 µs the block lasts. `libs/dsp` unchanged.
+
+| Benchmark | ns / block | % of a core |
+|---|---:|---:|
+| lanes: a voice's 2 stereo filters, LadderFilter today, Warm on, x1024 | 380,529 | 3.57 |
+| lanes: a voice's 2 stereo filters, voice, native, masked, Warm on, x1024 | 127,482 | 1.20 |
+| lanes: a voice's 2 stereo filters, voice, native, unmasked, Warm on, x1024 | 125,533 | 1.18 |
+| lanes: a voice's 2 stereo filters, voice, portable, masked, Warm on, x1024 | 255,314 | 2.39 |
+| lanes: a voice's 2 stereo filters, stereo, native, masked, Warm on, x1024 | 226,984 | 2.13 |
+| lanes: a voice's 2 stereo filters, scalar (the prototype's own), Warm on, x1024 | 388,184 | 3.64 |
+| lanes: a voice's 2 stereo filters, LadderFilter today, Warm off, x1024 | 252,917 | 2.37 |
+| lanes: a voice's 2 stereo filters, voice, native, masked, Warm off, x1024 | 83,826 | 0.79 |
+| lanes: a voice's 2 stereo filters, voice, portable, masked, Warm off, x1024 | 132,241 | 1.24 |
+| lanes: a voice's 2 stereo filters, stereo, native, masked, Warm off, x1024 | 145,707 | 1.37 |
+| lanes: a voice's 2 stereo filters, scalar (the prototype's own), Warm off, x1024 | 252,260 | 2.36 |
+| lanes: a mono voice's 2 filters, LadderFilter today, x1024 | 188,208 | 1.76 |
+| lanes: a mono voice's 2 filters, voice, native, masked, x1024 | 114,501 | 1.07 |
+| lanes: one mono filter, LadderFilter today, x1024 | 99,619 | 0.93 |
+| lanes: one mono filter, voice, native, masked, minLanes 1, x1024 | 110,976 | 1.04 |
+| lanes: one mono filter, voice, native, masked, minLanes 2, x1024 | 101,306 | 0.95 |
+| lanes: 16 voices x 2 stereo filters, LadderFilter today, x1024 | 6,187,770 | 58.01 |
+| lanes: 16 voices x 2 stereo filters, voice, native, masked, x1024 | 2,052,880 | 19.25 |
+
+- **A stereo voice's two filters, solved in four lanes, cost a third of today's**, Warm on (127.5 µs against 380.5) or off (83.8 against 252.9), and the result is the same to the bit.
+- **16 voices' pad filters go from 6,188 µs a block to 2,053: from 58.0% of a core to 19.2%.** The block's 1,024 samples last 10,667 µs. `bench.sh`'s own "% of one core" column counts them as 48 kHz samples and reads half, so this table gives the share of the block instead.
+
+---
+
 ## 2026-12-12: M1.10 task 5, the init patch as decided (the `init-patch` rows)
 
 - **Machine, compiler, build:** Apple M1 Ultra, virtualised; Apple clang 21.0.0; RelWithDebInfo, commit 5b72f93 (modified: task 5's stage 2). `tools/bench.sh "[engine-patches]"`, 100 samples per benchmark, three runs; the table gives each run and each row's median. % of one core is of a stereo block of 512 at 48 kHz (10,667 µs).

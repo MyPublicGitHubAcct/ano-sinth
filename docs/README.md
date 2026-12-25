@@ -154,6 +154,7 @@ This section fills up during Phase 1 (oscillators, filters, envelopes, effects, 
 1. [Benchmarking: measuring CPU cost](performance/benchmarking.md): the harness, its pitfalls, and the real-time budget.
 2. [CPU baselines](performance/baselines.md): recorded results, newest first. Phase 3 starts from these.
 3. [The engine's CPU baselines](performance/engine-baselines.md): what a baseline is for; a steady-state benchmark of a whole patch, the cost per voice as a slope, and what a sampling profile can and can't see; what is known about Sylenth1's CPU (SSE and assembler, no numbers); six patches of our own timed at every oversampling factor, the costliest profiled and checked by an ablation (the ladder filter's Newton solve two thirds of the time, and its cost rising with what it is fed); the decision (every patch at 1× and 2× tracked, Phase 3's targets three times cheaper at 2×, the Newton solve first), and how `tools/bench.sh` runs both test executables.
+4. [The ladder filter's solve in SIMD lanes](performance/filter-simd.md): why the solve vectorises across channels and not within one; lanes, masks and fused multiply-adds, and how a lane solve stays bit for bit the scalar one; Newton's iterations per sample (today's first guess already at the floor); a voice's two filters in four lanes, three times cheaper, measured against the other layouts and backends; Phase 3's first item, brought forward when the Pad overloaded Logic Pro.
 
 ### 4. Reference material
 

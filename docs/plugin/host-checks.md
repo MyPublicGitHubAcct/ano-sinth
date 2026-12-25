@@ -9,7 +9,7 @@ M1.12 task 4: Brutalis played, automated, saved and reopened in the DAWs users w
 - What isn't seen: what no host on macOS can show, and what no check by hand can.
 - What writing the procedure found, and what happens next.
 
-**Status:** stage 1 written (2026-12-21): the procedure below, every expectation read against the code as built, which found one gap, now fixed ([below](#found-while-writing-the-procedure)). REAPER run on the development Mac (2026-12-22, [below](#reaper)). Only REAPER is tested in this project; Logic Pro, Live and the Standalone are run by a tester on another Mac ([the tester's brief](remote-host-checks.md)). **Next:** the project owner runs what is left in REAPER, and the tester runs the brief and reports what each host did; the results go in the tables; every failure becomes a fix, test first where a test can reach it, and its check is run again.
+**Status:** stage 1 written (2026-12-21): the procedure below, every expectation read against the code as built, which found one gap, now fixed ([below](#found-while-writing-the-procedure)). REAPER run on the development Mac (2026-12-22, [below](#reaper)). Logic Pro begun (2026-12-24, [below](#logic-pro)): A2 fails, the factory Pad out of CPU at a 128-sample buffer, and Phase 3's filter work was brought forward for it. Only REAPER is tested in this project; Logic Pro, Live and the Standalone are run by a tester on another Mac ([the tester's brief](remote-host-checks.md)). **Next:** the project owner runs what is left in REAPER, and the tester runs the brief and reports what each host did; the results go in the tables; every failure becomes a fix, test first where a test can reach it, and its check is run again.
 
 ## Theory
 
@@ -449,12 +449,12 @@ Notes:
 
 ### Logic Pro
 
-Run by the tester on another Mac ([the brief](remote-host-checks.md)). Setup: macOS —; Mac —; Logic Pro —; commit —.
+Run by the project owner on another Mac ([the brief](remote-host-checks.md)). Setup: macOS 27.2.1; Mac Studio (M1 Ultra, Mac13,2); Logic Pro 12.4; I/O buffer 128, process buffer range Medium; commit — (not recorded).
 
 | Check | AU | | Check | AU |
 |---|---|---|---|---|
 | A1 scan | | | D4 Insert, Delete | |
-| A2 load, play | | | D5 MIDI program change | |
+| A2 load, play | fail | | D5 MIDI program change | |
 | A3 editor while playing | | | D6 offline bounce, programs | |
 | A4 two instances | | | E1 reopened | |
 | A5 rebuilt, same version | | | E2 editor open, closed | |
@@ -470,7 +470,14 @@ Run by the tester on another Mac ([the brief](remote-host-checks.md)). Setup: ma
 | D2 host's selection | | | F9 editor's CPU | |
 | D3 names after bank load | | | F10 keyboard focus | |
 
-Notes: none yet.
+Notes:
+
+- **A2, fail (2026-12-24): the factory Pad overloads Logic at a 128-sample buffer.** Playing the Pad patch with several notes sounding, Logic stopped with "System Overload" (two tracks, Pad and Arp Bass) and with "Error while trying to synchronize Audio and MIDI. Sample Rate 18,196 recognized" (the Pad track alone). It repeats wherever several notes sound. Logic's CPU meter showed little load. A 10 s spindump taken while it happened showed:
+  - **Logic 12.4 runs Brutalis out of process**, in Apple's `AUHostingServiceXPC_arrow`, not in Logic. Logic's meter counts only Logic's own threads, which is why it showed little: Logic's audio thread used 0.13 s of CPU in the 10 s.
+  - **The thread rendering Brutalis (`AUOOPRenderingServer`) used 6.65 s of CPU in the 10 s** (66% of a core at 3.1 GHz). It was rendering in 613 of 1,001 samples and waiting for Logic in the other 388, never on a lock.
+  - **82% of its rendering was the ladder filter's Newton solve** (505 of 613 samples in `LadderSolver::solveByNewton`), 14% the oscillators.
+
+  So the plugin ran out of CPU at the 128-sample deadline (2.9 ms a render, less the trip between processes). It wasn't blocking. The same patch rendered through the AU by a scratch host at 44.1 kHz in blocks of 128 on the development machine took 45% of each block's time with eight notes sounding, and never overran. The cost is the Pad's, recorded in [engine-baselines.md](../performance/engine-baselines.md). **Response:** the project owner brought Phase 3's first item forward (2026-12-24; [filter-simd.md](../performance/filter-simd.md)), over a lighter factory Pad or a 1× real-time default. A2 runs again on that work's build.
 
 ### Ableton Live
 
