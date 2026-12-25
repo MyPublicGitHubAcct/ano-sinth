@@ -7,7 +7,7 @@ Phase 3's first item, brought forward on 2026-12-24. This page covers:
 - the candidates, measured;
 - the recommendations for the project owner.
 
-**Status:** stage 1 (2026-12-24): the prototype, its tests, its report and its benchmark, all in `tests/`; no library code. **Next:** the project owner's decision, then stage 2 builds it in `libs/dsp`.
+**Status:** stage 1 (2026-12-24): the prototype, its tests, its report and its benchmark, all in `tests/`; no library code. The project owner chose every recommendation on 2026-12-24 ([the decision](#the-project-owners-decision-2026-12-24)). **Next:** stage 2 builds it in `libs/dsp`.
 
 ## Why now
 
@@ -206,6 +206,26 @@ For the project owner to choose:
    - **The voice calls it** once both filters' inputs are built.
 
    The prototype's bit-for-bit test becomes the library's, against two filters processed alone. *The alternative:* a new `LadderFilterPair` class that replaces the voice's two filters. That would put both filters' controls in one class and change every call site in the voice.
+
+## The project owner's decision (2026-12-24)
+
+The project owner chose every recommendation (Decisions log):
+- **The voice layout (1):** a voice's two filters × two channels in one four-lane solve. Across voices is measured later, after the oscillators.
+- **The native backend with the portable fallback (2):** NEON on AArch64, SSE2 on x86-64, the portable backend everywhere else and as the tests' second witness.
+- **Masked convergence (3):** the lanes are LadderSolver to the bit; no golden render, hash or fingerprint changes.
+- **Two lanes at least (4):** a lone channel keeps the scalar solve.
+- **Today's first guess kept, step 3 dropped (5).**
+- **The placement (6):** `core/simd.hpp`, `LadderSolver::solveLanes()`, `LadderFilter`'s API kept, and a free `processFilters()` that the voice calls once both filters' inputs are built.
+
+## What stage 2 needs
+
+- **`core/simd.hpp`**, test first: each backend's operations against scalar arithmetic, `mulAdd` fused exactly when the scalar build fuses, the portable backend compiled and tested on every target beside the native one.
+- **`LadderSolver::solveLanes()`**, test first: every lane LadderSolver's `solve()` to the bit, the fallback lane included, on both saturators and both backends.
+- **`processFilters()` and what `LadderFilter` exposes for it**, test first: two filters processed together equal to the bit two processed alone, every case of the prototype's test.
+- **The voice calling it**, every golden hash unchanged, and the engine patches' baselines re-measured.
+- **Each check made to fail first** by a deliberate break, the four of stage 1 included.
+- **Docs:** this page as built; [engine-baselines.md](engine-baselines.md) and [baselines.md](baselines.md); the component how-to's pitfall of a break not caught until the test was strengthened; [filters.md](../dsp/filters.md) and [voice-architecture.md](../dsp/voice-architecture.md) where they describe the solve and the voice's calls.
+- **The prototype** retired from `tests/` once the library's tests cover it, or kept as the report's and benchmark's candidates.
 
 ## What this pushes on
 
